@@ -26,3 +26,6 @@ Thumbs.db
 frontend/dev-dist/
 backend/dist/
 frontend/dist/
+
+.vercel
+.env*
