@@ -1,4 +1,5 @@
 import { createUserAuthClient, supabase } from '../lib/supabase';
+import { UserRole } from '../types/profile';
 import { ServiceError } from '../utils/service-error';
 
 export interface SignupInput {
@@ -75,5 +76,89 @@ export async function login(email: string, password: string): Promise<LoginResul
       id: data.user?.id,
       email: data.user?.email,
     },
+  };
+}
+
+export interface UserWithProfile {
+  id: string;
+  email: string | undefined;
+  name: string;
+  role: UserRole;
+}
+
+// RF12 — lista usuários (auth.users + profiles mesclados por id) para a tela
+// de gerenciamento de usuários no Admin. MVP: uma única página (perPage alto)
+// — suficiente para a escala de um RU de uma unidade; paginação real fica
+// para quando o volume de usuários justificar.
+export async function listUsersWithProfiles(): Promise<UserWithProfile[]> {
+  const { data: authData, error: authError } = await supabase.auth.admin.listUsers({
+    page: 1,
+    perPage: 200,
+  });
+
+  if (authError) {
+    console.error('Erro ao listar usuários (auth):', authError);
+    throw new ServiceError(500, 'Não foi possível listar os usuários');
+  }
+
+  const { data: profiles, error: profilesError } = await supabase
+    .from('profiles')
+    .select('id, name, role');
+
+  if (profilesError) {
+    console.error('Erro ao listar perfis:', profilesError);
+    throw new ServiceError(500, 'Não foi possível listar os usuários');
+  }
+
+  const profileById = new Map((profiles ?? []).map((p) => [p.id, p]));
+
+  return authData.users
+    .map((authUser) => {
+      const profile = profileById.get(authUser.id);
+      if (!profile) return null; // usuário órfão (auth sem profile) — não deveria acontecer, ver signup()
+      return {
+        id: authUser.id,
+        email: authUser.email,
+        name: profile.name,
+        role: profile.role as UserRole,
+      };
+    })
+    .filter((u): u is UserWithProfile => u !== null)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// RF12 — promove/rebaixa um usuário (troca o papel em profiles). Chamado só
+// por rotas admin-only (requireAuth + requireAdmin, ver middleware/auth.ts);
+// usa o cliente de service role, que ignora a policy de RLS que impede um
+// usuário comum de alterar o próprio papel (ver sql/001_create_profiles.sql).
+export async function updateUserRole(id: string, role: UserRole): Promise<UserWithProfile> {
+  const { data: profile, error } = await supabase
+    .from('profiles')
+    .update({ role })
+    .eq('id', id)
+    .select('id, name, role')
+    .maybeSingle();
+
+  if (error) {
+    console.error('Erro ao atualizar papel do usuário:', error);
+    throw new ServiceError(500, 'Não foi possível atualizar o papel do usuário');
+  }
+
+  if (!profile) {
+    throw new ServiceError(404, 'Usuário não encontrado');
+  }
+
+  const { data: authUser, error: authError } = await supabase.auth.admin.getUserById(id);
+
+  if (authError) {
+    console.error('Erro ao buscar e-mail do usuário:', authError);
+    throw new ServiceError(500, 'Não foi possível atualizar o papel do usuário');
+  }
+
+  return {
+    id: profile.id,
+    email: authUser.user?.email,
+    name: profile.name,
+    role: profile.role as UserRole,
   };
 }
