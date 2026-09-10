@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "format": "prettier --write .",
+    "test": "vitest run",
     "preview": "vite preview",
     "generate:icons": "node scripts/generate-icons.mjs"
   },
@@ -33,6 +34,7 @@
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.70.0",
     "vite": "^8.2.2",
-    "vite-plugin-pwa": "^1.3.0"
+    "vite-plugin-pwa": "^1.3.0",
+    "vitest": "^5.0.0"
   }
 }
