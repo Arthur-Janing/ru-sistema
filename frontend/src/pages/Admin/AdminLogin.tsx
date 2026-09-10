@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { LogIn, TriangleAlert } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 
 // RF12 — login real (Supabase Auth via API), sem senha fixa.
@@ -23,17 +24,24 @@ export function AdminLogin() {
   }
 
   return (
-    <div style={{ padding: '1rem', maxWidth: 360, margin: '0 auto' }}>
-      <header style={{ marginBottom: '1rem' }}>
-        <h1 style={{ fontSize: '1.4rem' }}>Painel administrativo</h1>
+    <div className="page" style={{ maxWidth: 380, minHeight: '60vh', justifyContent: 'center' }}>
+      <header className="page-head" style={{ textAlign: 'center' }}>
+        <span
+          className="brand-mark"
+          style={{
+            margin: '0 auto var(--space-3)',
+            color: 'var(--color-mustard-ink)',
+            borderColor: 'var(--color-mustard-ink)',
+          }}
+          aria-hidden="true"
+        >
+          RU
+        </span>
+        <h1>Painel administrativo</h1>
         <p className="muted">Entre com sua conta para gerenciar o cardápio e ver os relatórios.</p>
       </header>
 
-      <form
-        onSubmit={handleSubmit}
-        className="panel"
-        style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}
-      >
+      <form onSubmit={handleSubmit} className="panel panel--accent stack">
         <div className="field">
           <label htmlFor="admin-email">E-mail</label>
           <input
@@ -60,12 +68,21 @@ export function AdminLogin() {
           />
         </div>
 
-        {error && <p className="error-text">{error}</p>}
+        {error && (
+          <p className="notice notice--error">
+            <TriangleAlert size={18} />
+            {error}
+          </p>
+        )}
 
-        <button type="submit" className="btn btn-primary" disabled={submitting}>
-          {submitting ? 'Entrando…' : 'Entrar'}
+        <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
+          <LogIn size={16} /> {submitting ? 'Entrando…' : 'Entrar'}
         </button>
       </form>
+
+      <p className="muted" style={{ textAlign: 'center' }}>
+        Avaliações e consulta ao cardápio não exigem login.
+      </p>
     </div>
   );
 }
