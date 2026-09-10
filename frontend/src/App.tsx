@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import { NavBar } from './components/NavBar';
+import { NotificationBanner } from './components/NotificationBanner';
 import { CardapioPage } from './pages/Cardapio';
 import { AvaliarPage } from './pages/Avaliar';
 import { AdminPage } from './pages/Admin';
+import { useMenuNotifications } from './hooks/useMenuNotifications';
 
 export type Tab = 'cardapio' | 'avaliar' | 'admin';
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('cardapio');
+  const { hasNewMenu, dismiss } = useMenuNotifications();
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
@@ -21,6 +24,16 @@ export default function App() {
       >
         <h1 style={{ fontSize: '1.1rem', color: 'var(--color-paper)' }}>RU Sistema</h1>
       </header>
+
+      {hasNewMenu && (
+        <NotificationBanner
+          onView={() => {
+            setTab('cardapio');
+            dismiss();
+          }}
+          onDismiss={dismiss}
+        />
+      )}
 
       <main style={{ flex: 1, maxWidth: 720, width: '100%', margin: '0 auto' }}>
         {tab === 'cardapio' && <CardapioPage />}
