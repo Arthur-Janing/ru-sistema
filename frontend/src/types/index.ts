@@ -37,6 +37,14 @@ export interface Review {
   created_at: string;
 }
 
+// Resposta de GET /auth/users (RF12 — gerenciamento de usuários)
+export interface AdminUser {
+  id: string;
+  email?: string;
+  name: string;
+  role: Role;
+}
+
 // Resposta de GET /reviews/summary
 export interface ReviewSummary {
   date: string;
