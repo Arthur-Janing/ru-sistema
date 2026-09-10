@@ -1,30 +1,29 @@
 # RU Sistema
 
-Cardápio, pesquisa de satisfação e gestão do Restaurante Universitário — projeto
-da disciplina de Engenharia de Software (UFSC). Dupla: Arthur (Kobetech) e
-Arthur Janing.
+O RU Sistema é uma plataforma web (com abordagem PWA para uso mobile) para
+divulgação do cardápio do Restaurante Universitário, coleta de avaliações de
+satisfação dos usuários (almoço e jantar) e um painel administrativo com
+dashboards e relatórios para apoiar a gestão do restaurante. É o projeto da
+disciplina de Engenharia de Software (UFSC), da dupla Arthur (Kobetech) e
+Arthur Janing, e cobre o ciclo completo pedido pela proposta da disciplina —
+levantamento de requisitos, modelagem de dados e implementação de um backend
+próprio sobre banco relacional, no lugar do protótipo de referência (que usa
+armazenamento em memória).
 
 Visão geral do projeto, stack e requisitos funcionais/não funcionais: ver
 [CLAUDE.md](CLAUDE.md). Arquitetura, rastreabilidade de requisitos e decisões
 técnicas: ver [docs/](docs/).
 
-## Estrutura
-
-```
-/backend  -> backend Express + TypeScript (camadas: routes/controllers/services)
-/frontend -> frontend React + Vite (PWA)
-/docs     -> arquitetura, rastreabilidade de requisitos, decisões técnicas
-/backend/sql -> migrations SQL do Supabase, numeradas
-```
-
-Monorepo com **npm workspaces** (`backend` e `frontend`) — um único
-`node_modules`/`package-lock.json` na raiz, um `npm install` só.
-
 ## Pré-requisitos
 
 - Node.js 20+ e npm 10+.
-- Acesso ao projeto Supabase do RU Sistema (URL + chaves) — peça para quem já
-  tem acesso se você não tiver.
+- Uma conta/projeto no [Supabase](https://supabase.com) (gratuito). Para
+  rodar o sistema é preciso ter as chaves de um projeto Supabase — ou peça
+  acesso ao projeto Supabase da dupla para quem já tem, ou crie um projeto
+  Supabase próprio (gratuito) e rode as migrations de `backend/sql/` nele
+  (ver seção [Migrations do banco](#migrations-do-banco) abaixo). Essa
+  segunda opção é a recomendada para quem só precisa rodar/avaliar o
+  projeto pontualmente.
 
 ## Clonar e instalar
 
@@ -34,8 +33,10 @@ cd ru-sistema
 npm install    # instala as dependências de backend e frontend de uma vez (workspaces)
 ```
 
-Não é preciso rodar `npm install` dentro de `backend` ou `frontend`
-separadamente — o `npm install` na raiz já resolve os dois workspaces.
+Monorepo com **npm workspaces** (`backend` e `frontend`) — um único
+`node_modules`/`package-lock.json` na raiz. Não é preciso rodar
+`npm install` dentro de `backend` ou `frontend` separadamente — o
+`npm install` na raiz já resolve os dois workspaces.
 
 ## Configurar variáveis de ambiente
 
@@ -46,7 +47,8 @@ cp backend/.env.example backend/.env
 cp frontend/.env.example frontend/.env
 ```
 
-Preencha `backend/.env` com as chaves do Supabase:
+Preencha `backend/.env` com as chaves do seu projeto Supabase (Project
+Settings → API, no painel do Supabase):
 
 ```
 SUPABASE_URL=
@@ -56,8 +58,8 @@ PORT=3333
 ```
 
 `SUPABASE_SERVICE_ROLE_KEY` é secreta — só existe em `backend/.env`, que
-está no `.gitignore` e nunca deve ser commitada. `frontend/.env` só precisa de
-`VITE_API_URL` (aponta para o backend; o padrão já é
+está no `.gitignore` e nunca deve ser commitada. `frontend/.env` só precisa
+de `VITE_API_URL` (aponta para o backend; o padrão já é
 `http://localhost:3333`, então em dev local geralmente nem precisa mudar).
 
 ## Subir os dois servidores
@@ -75,6 +77,28 @@ seu prefixo colorido no terminal. Para subir só um dos dois:
 npm run dev -w backend
 npm run dev -w frontend
 ```
+
+## Migrations do banco
+
+As tabelas (`profiles`, `menu_entries`, `reviews`) não são criadas
+automaticamente — antes do primeiro `npm run dev`, rode as migrations SQL
+de [`backend/sql/`](backend/sql/) no **SQL Editor** do seu projeto Supabase,
+**na ordem numérica dos arquivos** (`001_...`, `002_...`, `003_...`). Cada
+arquivo é idempotente quando possível, mas ainda assim deve ser aplicado na
+ordem. Detalhes de cada migration (o que cria, RF relacionado) e a
+convenção para adicionar novas: ver [backend/sql/README.md](backend/sql/README.md).
+
+## Estrutura de pastas
+
+```
+/backend  -> backend Express + TypeScript: rotas finas (routes/) que só ligam ao
+             controller, que valida a request e chama o service com a regra de negócio
+/frontend -> frontend React + Vite (PWA): uma pasta por tela em src/pages/
+/docs     -> arquitetura, rastreabilidade de requisitos (RF01-RF16) e decisões técnicas
+```
+
+Dentro de `backend/`, a pasta [`sql/`](backend/sql/) guarda as migrations
+SQL do Supabase, numeradas (ver seção acima).
 
 ## Lint e formatação
 
