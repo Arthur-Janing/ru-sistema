@@ -7,11 +7,13 @@ arquivo: crie uma nova migration numerada para alterar o schema.
 
 ## Ordem
 
-| Arquivo                       | O que cria                                         | RF relacionado              |
-| ----------------------------- | -------------------------------------------------- | --------------------------- |
-| `001_create_profiles.sql`     | tabela `profiles` (papéis admin/usuario) + RLS     | RF12                        |
-| `002_create_menu_entries.sql` | tabela `menu_entries` (`unique(date, meal)`) + RLS | RF01–RF04                   |
-| `003_create_reviews.sql`      | tabela `reviews` + RLS                             | RF05–RF09, RF11, RF13, RF14 |
+| Arquivo                         | O que cria                                                   | RF relacionado              |
+| ------------------------------- | ------------------------------------------------------------ | --------------------------- |
+| `001_create_profiles.sql`       | tabela `profiles` (papéis admin/usuario) + RLS               | RF12                        |
+| `002_create_menu_entries.sql`   | tabela `menu_entries` (`unique(date, meal)`) + RLS           | RF01–RF04                   |
+| `003_create_reviews.sql`        | tabela `reviews` + RLS                                       | RF05–RF09, RF11, RF13, RF14 |
+| `004_add_fk_indexes.sql`        | índices de cobertura para as FKs de `menu_entries`/`reviews` | RNF Desempenho              |
+| `005_optimize_profiles_rls.sql` | otimiza as policies de `profiles` (`(select auth.uid())`)    | RNF Desempenho              |
 
 ## Convenção para novas migrations
 
