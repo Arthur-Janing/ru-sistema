@@ -5,8 +5,9 @@ import { AdminLogin } from './AdminLogin';
 import { AdminMenuManager } from './AdminMenuManager';
 import { AdminDashboard } from './AdminDashboard';
 import { AdminReviewsHistory } from './AdminReviewsHistory';
+import { AdminUsers } from './AdminUsers';
 
-type AdminTab = 'dashboard' | 'cardapio' | 'historico';
+type AdminTab = 'dashboard' | 'cardapio' | 'historico' | 'usuarios';
 
 // RF12 Gerenciamento de Usuários (gate por papel) + RF01/02/09/10/11/13/16.
 // A checagem de papel aqui é só conveniência de UI — toda rota sensível
@@ -58,6 +59,7 @@ export function AdminPage() {
             { id: 'dashboard', label: 'Dashboard' },
             { id: 'cardapio', label: 'Cardápio' },
             { id: 'historico', label: 'Histórico' },
+            { id: 'usuarios', label: 'Usuários' },
           ] as { id: AdminTab; label: string }[]
         ).map(({ id, label }) => (
           <button
@@ -80,6 +82,7 @@ export function AdminPage() {
       {tab === 'dashboard' && <AdminDashboard />}
       {tab === 'cardapio' && <AdminMenuManager />}
       {tab === 'historico' && <AdminReviewsHistory />}
+      {tab === 'usuarios' && <AdminUsers />}
     </div>
   );
 }
