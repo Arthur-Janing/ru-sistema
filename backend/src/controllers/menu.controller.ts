@@ -1,0 +1,87 @@
+import { Request, Response } from 'express';
+import * as menuService from '../services/menu.service';
+import { handleServiceError } from '../utils/service-error';
+import { isValidDate, isValidMeal } from '../utils/validation';
+
+// RF01/RF02 — só admin pode cadastrar/atualizar cardápio (requireAdmin na rota,
+// validado no backend, não só no frontend).
+export async function create(req: Request, res: Response) {
+  const { date, meal, mainDish, sides, dessert, nutritionInfo } = req.body ?? {};
+
+  if (!isValidDate(date)) {
+    return res.status(400).json({ error: 'date é obrigatório no formato YYYY-MM-DD' });
+  }
+
+  if (!isValidMeal(meal)) {
+    return res.status(400).json({ error: "meal é obrigatório e deve ser 'almoco' ou 'jantar'" });
+  }
+
+  if (!mainDish || typeof mainDish !== 'string') {
+    return res.status(400).json({ error: 'mainDish é obrigatório' });
+  }
+
+  try {
+    const entry = await menuService.upsertMenuEntry(
+      { date, meal, mainDish, sides, dessert, nutritionInfo },
+      req.user!.id
+    );
+    return res.status(201).json(entry);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF03/RF04 — consulta pública (sem autenticação) do cardápio.
+// ?date=YYYY-MM-DD consulta um dia específico; ?from=&to= consulta um intervalo
+// (usado para popular a grade semanal).
+export async function list(req: Request, res: Response) {
+  const { date, from, to } = req.query;
+
+  if (date !== undefined) {
+    if (!isValidDate(date)) {
+      return res.status(400).json({ error: 'date deve estar no formato YYYY-MM-DD' });
+    }
+
+    try {
+      return res.json(await menuService.findMenuByDate(date));
+    } catch (err) {
+      return handleServiceError(res, err);
+    }
+  }
+
+  if (from !== undefined || to !== undefined) {
+    if (!isValidDate(from) || !isValidDate(to)) {
+      return res
+        .status(400)
+        .json({ error: 'from e to são obrigatórios juntos, no formato YYYY-MM-DD' });
+    }
+
+    try {
+      return res.json(await menuService.findMenuByRange(from, to));
+    } catch (err) {
+      return handleServiceError(res, err);
+    }
+  }
+
+  return res.status(400).json({ error: 'Informe date=YYYY-MM-DD ou from=&to=YYYY-MM-DD' });
+}
+
+// Remove uma entrada de cardápio. Só admin.
+export async function remove(req: Request, res: Response) {
+  // req.params tipa como string | string[] só por causa de padrões de rota
+  // com múltiplos segmentos (ex.: "/:id*"); "/:id" sempre entrega um único
+  // valor em tempo de execução.
+  const id = req.params.id as string;
+
+  try {
+    const deleted = await menuService.deleteMenuEntry(id);
+
+    if (!deleted) {
+      return res.status(404).json({ error: 'Entrada de cardápio não encontrada' });
+    }
+
+    return res.status(204).send();
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}

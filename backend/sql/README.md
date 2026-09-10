@@ -1,0 +1,27 @@
+# Migrations SQL
+
+Scripts para rodar no SQL Editor do Supabase (projeto ru-sistema), **na ordem
+numérica dos arquivos**. Cada arquivo é uma migration imutável — depois de
+aplicada em algum ambiente (mesmo que só o de desenvolvimento), não editar o
+arquivo: crie uma nova migration numerada para alterar o schema.
+
+## Ordem
+
+| Arquivo                       | O que cria                                         | RF relacionado              |
+| ----------------------------- | -------------------------------------------------- | --------------------------- |
+| `001_create_profiles.sql`     | tabela `profiles` (papéis admin/usuario) + RLS     | RF12                        |
+| `002_create_menu_entries.sql` | tabela `menu_entries` (`unique(date, meal)`) + RLS | RF01–RF04                   |
+| `003_create_reviews.sql`      | tabela `reviews` + RLS                             | RF05–RF09, RF11, RF13, RF14 |
+
+## Convenção para novas migrations
+
+- Nome: `NNN_verbo_descricao.sql` (ex.: `004_add_index_reviews_date.sql`), com
+  `NNN` sequencial e sem reaproveitar números já usados.
+- Cada arquivo deve ser idempotente quando possível (`create table if not
+exists`, `create index if not exists`) para poder ser reaplicado sem erro.
+- RLS fica sempre ligado nas tabelas novas, mesmo que o backend acesse via
+  service role (que ignora RLS) — é defesa em profundidade caso a chave
+  anônima algum dia leia/escreva direto numa tabela (ver
+  `docs/decisoes-tecnicas.md` na raiz do repo).
+- Depois de aplicar no Supabase, commitar o arquivo `sql/NNN_*.sql`
+  correspondente no mesmo PR da mudança de código que depende dele.

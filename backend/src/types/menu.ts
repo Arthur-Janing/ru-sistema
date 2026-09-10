@@ -1,0 +1,27 @@
+// Tipos ligados a MenuEntry (RF01/RF02/RF03/RF04).
+// Espelha a tabela public.menu_entries (ver sql/002_create_menu_entries.sql).
+
+export type Meal = 'almoco' | 'jantar';
+
+export interface MenuEntry {
+  id: string;
+  date: string;
+  meal: Meal;
+  main_dish: string;
+  sides: string | null;
+  dessert: string | null;
+  nutrition_info: Record<string, unknown> | null;
+  created_by_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// Payload aceito em POST /menu (nomes em camelCase, como chega do frontend).
+export interface CreateMenuEntryInput {
+  date: string;
+  meal: Meal;
+  mainDish: string;
+  sides?: string | null;
+  dessert?: string | null;
+  nutritionInfo?: Record<string, unknown> | null;
+}

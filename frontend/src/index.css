@@ -1,0 +1,192 @@
+/* Identidade visual do RU Sistema — ver CLAUDE.md (paleta e tipografia). */
+
+:root {
+  --color-paper: #ede8d8;
+  --color-panel: #f8f5ea;
+  --color-ink: #23241e;
+  --color-steel: #c9ccc0;
+  --color-charcoal: #22241f;
+  --color-mustard: #d9a62e;
+  --color-green: #3f6b4a;
+  --color-red: #b5432f;
+
+  --font-display: 'Oswald', 'Arial Narrow', sans-serif;
+  --font-body: 'Work Sans', system-ui, sans-serif;
+
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin: 0;
+  color: var(--color-charcoal);
+}
+
+p {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: 1rem;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+/* Painéis quase retos, bordas finas — sem o kit genérico de cards com sombra */
+.panel {
+  background: var(--color-panel);
+  border: 1px solid var(--color-steel);
+  border-radius: 2px;
+  padding: 1rem;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 1px solid var(--color-charcoal);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--color-charcoal);
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.85rem;
+  padding: 0.6rem 1.1rem;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--color-charcoal);
+  color: var(--color-panel);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--color-mustard);
+  border-color: var(--color-mustard);
+  color: var(--color-charcoal);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--color-charcoal);
+  border-color: var(--color-charcoal);
+  color: var(--color-mustard);
+}
+
+.btn-danger {
+  border-color: var(--color-red);
+  color: var(--color-red);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--color-red);
+  color: var(--color-panel);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.field label {
+  font-family: var(--font-display);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-charcoal);
+}
+
+.input,
+select.input,
+textarea.input {
+  border: 1px solid var(--color-steel);
+  border-radius: 2px;
+  background: #fff;
+  padding: 0.55rem 0.65rem;
+  color: var(--color-ink);
+}
+
+.input:focus,
+select.input:focus,
+textarea.input:focus {
+  outline: 2px solid var(--color-mustard);
+  outline-offset: -1px;
+}
+
+.badge {
+  display: inline-block;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  padding: 0.15rem 0.5rem;
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.badge-green {
+  color: var(--color-green);
+}
+
+.badge-red {
+  color: var(--color-red);
+}
+
+.badge-mustard {
+  color: #8a6412;
+}
+
+.error-text {
+  color: var(--color-red);
+  font-size: 0.85rem;
+}
+
+.success-text {
+  color: var(--color-green);
+  font-size: 0.85rem;
+}
+
+.muted {
+  color: #5c5e52;
+  font-size: 0.9rem;
+}
