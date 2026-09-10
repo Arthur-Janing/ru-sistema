@@ -1,0 +1,46 @@
+export type Meal = 'almoco' | 'jantar';
+
+export type Role = 'admin' | 'usuario';
+
+// Espelha a tabela profiles / resposta de GET /auth/me
+export interface Profile {
+  id: string;
+  email?: string;
+  name: string;
+  role: Role;
+}
+
+// Espelha a tabela menu_entries (backend/sql) — o backend devolve as linhas
+// do Supabase como estão no banco, em snake_case.
+export interface MenuEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  meal: Meal;
+  main_dish: string;
+  sides: string | null;
+  dessert: string | null;
+  nutrition_info: Record<string, unknown> | null;
+  created_by_id: string | null;
+  created_at?: string;
+  updated_at: string;
+}
+
+// Espelha a tabela reviews
+export interface Review {
+  id: string;
+  date: string;
+  meal: Meal;
+  rating: number;
+  comment: string | null;
+  anonymous: boolean;
+  user_id: string | null;
+  created_at: string;
+}
+
+// Resposta de GET /reviews/summary
+export interface ReviewSummary {
+  date: string;
+  meal: Meal;
+  averageRating: number;
+  count: number;
+}

@@ -36,15 +36,40 @@ armazenamento local por uma API HTTP de verdade com banco relacional.
 
 ## Estrutura do monorepo
 
+Monorepo com npm workspaces (`backend` + `frontend`) — um `package.json` na
+raiz, um único `node_modules`/`package-lock.json`, `npm install` uma vez só
+(ver README.md para o passo a passo completo).
+
 ```
-/apps
-  /web   -> frontend React (Vite)
-  /api   -> backend Express + Prisma
+/backend                  -> backend Express + TypeScript, em camadas:
+  /src
+    /routes             -> só define o endpoint e liga ao controller, sem lógica
+    /controllers        -> request/response, validação de input, chama o service
+    /services           -> regra de negócio pura + chamadas ao Supabase
+    /middleware          -> auth (valida token Supabase, carrega papel do usuário)
+    /lib                -> clientes externos (cliente Supabase)
+    /types              -> tipos compartilhados (Menu, Review, Profile)
+    /utils              -> validação de input, CSV, erro de serviço padronizado
+  /sql                  -> migrations SQL numeradas (ver sql/README.md pra ordem)
+/frontend                 -> frontend React + Vite (PWA)
+  /src
+    /pages              -> uma pasta por tela (Cardapio, Avaliar, Admin)
+    /components         -> componentes reutilizáveis (NavBar, RatingStars)
+    /hooks              -> hooks customizados (useAuth)
+    /lib                -> cliente HTTP pra API (api.ts) e utilidades (dates.ts)
+    /types              -> tipos compartilhados com o backend (mesma forma dos dados)
+    /styles             -> theme.ts (tokens de cor/tipografia espelhando index.css)
 /docs
+  arquitetura.md               -> diagrama frontend -> backend -> Supabase e o porquê
+  requisitos-rastreabilidade.md -> RF01-RF16 -> endpoint/tela
+  decisoes-tecnicas.md          -> decisões não óbvias e o raciocínio por trás delas
   /prototipo -> protótipo de referência (não editar, só consultar)
 README.md
 CLAUDE.md
 ```
+
+Ver [docs/arquitetura.md](docs/arquitetura.md) para o detalhamento de cada
+camada e o porquê da separação.
 
 ## Requisitos funcionais (RF) — escopo obrigatório
 
@@ -78,7 +103,7 @@ modernos + mobile).
 auth.users  { id, email, ... }  -- gerenciado pelo Supabase Auth, não recriar
 Profile     { id (= auth.users.id), name, role: 'admin' | 'usuario', createdAt }
 MenuEntry   { id, date, meal: 'almoco' | 'jantar', mainDish, sides, dessert,
-              nutritionInfo?, createdById (-> Profile.id), updatedAt }
+              nutritionInfo? (jsonb), createdById (-> Profile.id), updatedAt }
 Review      { id, date, meal, rating (1-5), comment?, anonymous: boolean,
               userId? (nulo se anônimo, -> Profile.id), createdAt }
 ```
@@ -106,4 +131,9 @@ Review      { id, date, meal, rating (1-5), comment?, anonymous: boolean,
   a rastreabilidade no relatório do trabalho.
 - Nunca commitar chaves do Supabase. `SUPABASE_URL` e `SUPABASE_ANON_KEY` ficam em
   `.env` no frontend (se necessário); `SUPABASE_SERVICE_ROLE_KEY` e a connection
-  string do banco ficam só em `apps/api/.env`, que deve estar no `.gitignore`.
+  string do banco ficam só em `backend/.env`, que deve estar no `.gitignore`.
+- Rodar `npm run lint` e `npm run format` (raiz) antes de commitar — ESLint e
+  Prettier já configurados nos dois apps com a mesma config base.
+- Convenção de branches e commits documentada no README.md raiz
+  (`feature/rf01-...`, `fix(api): ...`) — seguir para manter a dupla sem
+  conflitos e o histórico rastreável por RF.
