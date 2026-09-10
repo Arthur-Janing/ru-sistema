@@ -26,8 +26,9 @@ armazenamento local por uma API HTTP de verdade com banco relacional.
   tabela `profiles` (ligada ao `auth.users` do Supabase). O backend valida o token
   do Supabase em cada rota protegida antes de executar qualquer lógica.
 - **Gráficos**: Recharts (mesma lib do protótipo).
-- **Hospedagem sugerida**: backend em Railway/Render (SSL incluso); frontend na
-  Vercel; banco + auth no Supabase.
+- **Hospedagem**: backend e frontend na Vercel (zero-config Express desde
+  ago/2026 — ver [docs/decisoes-tecnicas.md](docs/decisoes-tecnicas.md));
+  banco + auth no Supabase.
 
 > Importante: manter o backend Express como camada obrigatória — a Lista de
 > Materiais da proposta pede um backend separado (Node.js/Django/Laravel), então

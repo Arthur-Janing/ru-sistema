@@ -67,6 +67,98 @@ Regra prática daqui pra frente: **nunca** chamar `signInWithPassword`,
 `signUp` ou `setSession` no cliente `supabase` exportado de `lib/supabase.ts`
 — sempre via `createUserAuthClient()`.
 
+## Backup do banco via GitHub Actions, em vez de backup automático do Supabase
+
+O Supabase só oferece backup automático (diário + point-in-time recovery) a
+partir do plano **Pro**; no plano **Free**, usado neste projeto, não existe
+backup gerenciado pela plataforma. Como o RNF de backup/confiabilidade não
+pode depender de um upgrade pago, a solução foi trazer o backup para o
+próprio repositório: [`.github/workflows/backup-database.yml`](../.github/workflows/backup-database.yml)
+roda `pg_dump` uma vez por dia (agendado via `schedule`, mais
+`workflow_dispatch` para rodar manualmente quando quiser) e publica o dump
+gerado como **artifact do GitHub Actions** — sem custo adicional, já que não
+há um bucket de armazenamento externo (S3, R2, etc.) configurado para o
+projeto.
+
+Trade-offs conscientes dessa escolha, para deixar claro que não é "backup de
+verdade" no sentido de alta disponibilidade:
+
+- Artifacts do GitHub Actions expiram pela retenção padrão do repositório
+  (normalmente 90 dias) — não é um arquivamento de longo prazo. Suficiente
+  para o horizonte de um projeto de disciplina, mas não para produção real
+  sem revisão.
+- É um backup lógico (`pg_dump`), não point-in-time recovery — restaura o
+  estado do momento em que o dump foi tirado, não um instante arbitrário
+  entre dois dumps.
+- A connection string do Postgres (`SUPABASE_DB_URL`) precisa estar
+  cadastrada como **secret** do repositório (Settings → Secrets and
+  variables → Actions) — nunca commitada no código. Sem esse secret
+  configurado, o workflow falha explicitamente (ver o step "Gera o dump do
+  banco" no workflow) em vez de rodar silenciosamente sem backup.
+
+### Como restaurar a partir de um dump baixado
+
+1. No GitHub, abrir a aba **Actions** → o workflow **Backup do banco
+   (Supabase)** → a execução (run) do dia desejado → baixar o artifact
+   listado em "Artifacts" (um `.zip` contendo o arquivo `.dump`).
+2. Ter o `pg_restore` disponível localmente (pacote `postgresql-client` no
+   Linux, `libpq` via Homebrew no Mac, ou rodar via Docker com a imagem
+   `postgres`).
+3. Ter a connection string do projeto Supabase de destino (o mesmo projeto,
+   em caso de perda de dados, ou um projeto novo em caso de recuperação de
+   desastre) — Project Settings → Database → Connection string → URI.
+4. Restaurar:
+
+   ```bash
+   pg_restore \
+     --no-owner --no-privileges \
+     --clean --if-exists \
+     -d "postgresql://postgres:<senha>@<host>:5432/postgres" \
+     caminho/para/ru-sistema-AAAA-MM-DD.dump
+   ```
+
+   `--clean --if-exists` derruba os objetos existentes antes de recriá-los a
+   partir do dump (evita erros de "already exists"); `--no-owner
+--no-privileges` evita falhas de permissão quando o dono das tabelas no
+   projeto de origem não é o mesmo usuário do projeto de destino.
+
+5. Conferir no painel do Supabase (Table Editor) que os dados voltaram, e
+   reaplicar migrations mais novas que o dump (ver `backend/sql/`) se
+   alguma tiver sido criada depois da data do backup restaurado.
+
+## Hospedagem: Vercel para frontend e backend, em vez de Railway/Render para a API
+
+A proposta original (ver [CLAUDE.md](../CLAUDE.md)) sugeria backend em
+Railway/Render e frontend na Vercel — dois provedores. Trocamos para
+hospedar os dois na Vercel.
+
+Motivo: desde agosto de 2026 a Vercel suporta **Express com zero
+configuração** — basta um arquivo `app`/`index`/`server` (`.js`/`.ts`) na
+raiz do projeto ou em `src/` que exporte o app Express (`export default
+app`), sem pasta `api/` nem `vercel.json` ([Express on Vercel](https://vercel.com/docs/frameworks/backend/express)).
+`backend/src/index.ts` já se encaixa nessa convenção (raiz do projeto
+Vercel apontada para `backend/`, arquivo em `src/index.ts`) — foi só
+ajustado para não chamar `app.listen()` quando `VERCEL` estiver definido
+(setado automaticamente pela plataforma) e sempre exportar `app` como
+default export; localmente (`npm run dev`, via `ts-node-dev`) continua
+chamando `app.listen()` normalmente.
+
+Vantagens de consolidar num único provedor: uma conta/dashboard só para
+gerenciar variáveis de ambiente e deploys dos dois apps, preview
+deployments também para o backend a cada PR, e rollback instantâneo
+igual em produção — sem precisar manter chaves/configuração duplicadas em
+dois provedores diferentes para o mesmo projeto de disciplina.
+
+**Detalhe importante para quem for configurar o deploy:** o mecanismo
+"zero-config" da Vercel compila e empacota o `backend/src/index.ts`
+diretamente (é o próprio bundler da Vercel que faz isso) — ele **não**
+depende do nosso `npm run build` (`tsc`, que gera `backend/dist/`). Rodar
+`tsc` continua útil localmente e no CI para checagem de tipos, mas não é
+o que a Vercel efetivamente publica; não é necessário (nem esperado)
+configurar a Vercel para rodar `tsc` ou apontar para `dist/index.js` — o
+Root Directory do projeto Vercel deve ser `backend/`, sem Build Command
+customizado, para não atrapalhar a detecção automática.
+
 ## Estrutura em camadas no backend (routes → controllers → services)
 
 `backend/src` começou com toda a lógica dentro das rotas (`routes/menu.ts`
