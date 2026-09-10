@@ -67,6 +67,24 @@ export async function findMenuByRange(from: string, to: string): Promise<MenuEnt
   return data ?? [];
 }
 
+// RF15 — devolve a data/hora da última publicação/atualização de cardápio,
+// para o frontend detectar (via polling) quando avisar sobre um cardápio novo.
+export async function getLatestMenuUpdate(): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('menu_entries')
+    .select('updated_at')
+    .order('updated_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    console.error('Erro ao consultar última atualização de cardápio:', error);
+    throw new ServiceError(500, 'Não foi possível consultar a última atualização do cardápio');
+  }
+
+  return data?.updated_at ?? null;
+}
+
 // Remove uma entrada de cardápio. Devolve null se o id não existir.
 export async function deleteMenuEntry(id: string): Promise<MenuEntry | null> {
   const { data, error } = await supabase

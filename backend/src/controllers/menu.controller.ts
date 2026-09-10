@@ -66,6 +66,18 @@ export async function list(req: Request, res: Response) {
   return res.status(400).json({ error: 'Informe date=YYYY-MM-DD ou from=&to=YYYY-MM-DD' });
 }
 
+// RF15 — data/hora da última publicação de cardápio, pública (sem
+// autenticação, igual ao GET /menu), usada pelo frontend pra saber quando
+// mostrar o aviso de "novo cardápio publicado" sem baixar a lista inteira.
+export async function latest(_req: Request, res: Response) {
+  try {
+    const updatedAt = await menuService.getLatestMenuUpdate();
+    return res.json({ updatedAt });
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
 // Remove uma entrada de cardápio. Só admin.
 export async function remove(req: Request, res: Response) {
   // req.params tipa como string | string[] só por causa de padrões de rota
