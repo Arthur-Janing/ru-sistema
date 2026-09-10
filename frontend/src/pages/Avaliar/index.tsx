@@ -1,9 +1,12 @@
 import { useState, type FormEvent } from 'react';
+import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { useAuth } from '../../hooks/useAuth';
 import { todayISO } from '../../lib/dates';
 import { RatingStars } from '../../components/RatingStars';
 import type { Meal } from '../../types';
+
+const COMMENT_MAX = 280;
 
 // RF05 Pesquisa de Satisfação / RF06 Avaliação do Almoço / RF07 Avaliação do
 // Jantar / RF08 Comentários / RF14 Pesquisa Anônima.
@@ -49,18 +52,14 @@ export function AvaliarPage() {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1rem' }}>
-      <header>
-        <h1 style={{ fontSize: '1.4rem' }}>Avaliar refeição</h1>
+    <div className="page">
+      <header className="page-head">
+        <h1>Avaliar refeição</h1>
         <p className="muted">Sua opinião ajuda a melhorar o cardápio do RU.</p>
       </header>
 
-      <form
-        onSubmit={handleSubmit}
-        className="panel"
-        style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
-      >
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+      <form onSubmit={handleSubmit} className="panel stack">
+        <div className="grid-2">
           <div className="field">
             <label htmlFor="review-date">Data</label>
             <input
@@ -74,16 +73,23 @@ export function AvaliarPage() {
           </div>
 
           <div className="field">
-            <label htmlFor="review-meal">Refeição</label>
-            <select
-              id="review-meal"
-              className="input"
-              value={meal}
-              onChange={(e) => setMeal(e.target.value as Meal)}
-            >
-              <option value="almoco">Almoço</option>
-              <option value="jantar">Jantar</option>
-            </select>
+            <label id="review-meal-label">Refeição</label>
+            <div className="segmented" role="group" aria-labelledby="review-meal-label">
+              <button
+                type="button"
+                aria-pressed={meal === 'almoco'}
+                onClick={() => setMeal('almoco')}
+              >
+                Almoço
+              </button>
+              <button
+                type="button"
+                aria-pressed={meal === 'jantar'}
+                onClick={() => setMeal('jantar')}
+              >
+                Jantar
+              </button>
+            </div>
           </div>
         </div>
 
@@ -99,15 +105,17 @@ export function AvaliarPage() {
             className="input"
             rows={3}
             value={comment}
+            maxLength={COMMENT_MAX}
             onChange={(e) => setComment(e.target.value)}
             placeholder="Conte o que achou da refeição…"
           />
+          <span className="muted" style={{ alignSelf: 'flex-end', fontSize: '0.75rem' }}>
+            {comment.length}/{COMMENT_MAX}
+          </span>
         </div>
 
         {user ? (
-          <label
-            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.9rem' }}
-          >
+          <label className="checkbox-field">
             <input
               type="checkbox"
               checked={anonymous}
@@ -119,10 +127,20 @@ export function AvaliarPage() {
           <p className="muted">Você não está logado — esta avaliação será enviada como anônima.</p>
         )}
 
-        {error && <p className="error-text">{error}</p>}
-        {success && <p className="success-text">Avaliação enviada. Obrigado pelo retorno!</p>}
+        {error && (
+          <p className="notice notice--error">
+            <TriangleAlert size={18} />
+            {error}
+          </p>
+        )}
+        {success && (
+          <p className="notice notice--success">
+            <CircleCheck size={18} />
+            Avaliação enviada. Obrigado pelo retorno!
+          </p>
+        )}
 
-        <button type="submit" className="btn btn-primary" disabled={submitting}>
+        <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
           {submitting ? 'Enviando…' : 'Enviar avaliação'}
         </button>
       </form>

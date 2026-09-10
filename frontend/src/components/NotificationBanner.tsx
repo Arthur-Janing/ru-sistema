@@ -11,36 +11,29 @@ export function NotificationBanner({ onView, onDismiss }: NotificationBannerProp
   return (
     <div
       role="status"
+      className="row row--between row--wrap"
       style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: '0.75rem',
-        padding: '0.6rem 1rem',
+        gap: 'var(--space-3)',
+        padding: '0.6rem var(--space-4)',
         background: 'var(--color-mustard)',
         color: 'var(--color-charcoal)',
         borderBottom: '1px solid var(--color-charcoal)',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+      <div className="row" style={{ gap: 'var(--space-2)' }}>
         <Bell size={18} />
         <span style={{ fontWeight: 600 }}>Novo cardápio publicado</span>
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+      <div className="row" style={{ gap: 'var(--space-2)' }}>
         <button
           type="button"
           onClick={onView}
+          className="btn btn-sm"
           style={{
-            border: '1px solid var(--color-charcoal)',
+            borderColor: 'var(--color-charcoal)',
             background: 'var(--color-charcoal)',
             color: 'var(--color-mustard)',
-            padding: '0.3rem 0.7rem',
-            fontFamily: 'var(--font-display)',
-            fontSize: '0.75rem',
-            textTransform: 'uppercase',
-            letterSpacing: '0.03em',
-            cursor: 'pointer',
           }}
         >
           Ver cardápio
@@ -49,13 +42,8 @@ export function NotificationBanner({ onView, onDismiss }: NotificationBannerProp
           type="button"
           onClick={onDismiss}
           aria-label="Dispensar aviso"
-          style={{
-            border: 'none',
-            background: 'transparent',
-            color: 'var(--color-charcoal)',
-            cursor: 'pointer',
-            display: 'flex',
-          }}
+          className="btn btn-sm btn-ghost"
+          style={{ borderColor: 'transparent', color: 'var(--color-charcoal)' }}
         >
           <X size={18} />
         </button>

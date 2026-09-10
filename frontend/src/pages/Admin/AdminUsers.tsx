@@ -1,5 +1,5 @@
-import { useEffect, useState, type CSSProperties } from 'react';
-import { ShieldCheck, ShieldOff } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ShieldCheck, ShieldOff, TriangleAlert, Users } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { useAuth } from '../../hooks/useAuth';
 import type { AdminUser, Role } from '../../types';
@@ -46,77 +46,84 @@ export function AdminUsers() {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+    <div className="stack">
       <h2 style={{ fontSize: '1rem' }}>Usuários</h2>
 
-      {error && <p className="error-text">{error}</p>}
+      {error && (
+        <p className="notice notice--error">
+          <TriangleAlert size={18} />
+          {error}
+        </p>
+      )}
 
-      <div className="panel" style={{ padding: 0, overflowX: 'auto' }}>
+      <div className="panel" style={{ padding: 0 }}>
         {loading ? (
-          <p className="muted" style={{ padding: '1rem' }}>
-            Carregando…
-          </p>
+          <div className="stack--tight" style={{ padding: 'var(--space-4)' }} aria-busy="true">
+            <div className="skeleton" style={{ height: 32 }} />
+            <div className="skeleton" style={{ height: 32 }} />
+          </div>
         ) : users.length === 0 ? (
-          <p className="muted" style={{ padding: '1rem' }}>
-            Nenhum usuário cadastrado ainda.
-          </p>
+          <div className="empty-state">
+            <Users size={28} />
+            <p>Nenhum usuário cadastrado ainda.</p>
+          </div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-            <thead>
-              <tr style={{ background: 'var(--color-steel)', textAlign: 'left' }}>
-                <th style={cellStyle}>Nome</th>
-                <th style={cellStyle}>E-mail</th>
-                <th style={cellStyle}>Papel</th>
-                <th style={cellStyle}>Ação</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((user) => {
-                const isSelf = user.id === currentUser?.id;
-                const isUpdating = updatingId === user.id;
-                const nextRole: Role = user.role === 'admin' ? 'usuario' : 'admin';
+          <div className="table-wrap">
+            <table className="table table--stack">
+              <thead>
+                <tr>
+                  <th>Nome</th>
+                  <th>E-mail</th>
+                  <th>Papel</th>
+                  <th>Ação</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((user) => {
+                  const isSelf = user.id === currentUser?.id;
+                  const isUpdating = updatingId === user.id;
+                  const nextRole: Role = user.role === 'admin' ? 'usuario' : 'admin';
 
-                return (
-                  <tr key={user.id} style={{ borderBottom: '1px solid var(--color-steel)' }}>
-                    <td style={cellStyle}>{user.name}</td>
-                    <td style={cellStyle}>{user.email ?? <span className="muted">—</span>}</td>
-                    <td style={cellStyle}>
-                      <span className={user.role === 'admin' ? 'badge badge-mustard' : 'badge'}>
-                        {user.role === 'admin' ? 'Admin' : 'Usuário'}
-                      </span>
-                    </td>
-                    <td style={cellStyle}>
-                      {isSelf ? (
-                        <span className="muted">Sua conta</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn"
-                          disabled={isUpdating}
-                          onClick={() => handleRoleChange(user.id, nextRole)}
-                        >
-                          {user.role === 'admin' ? (
-                            <ShieldOff size={16} />
-                          ) : (
-                            <ShieldCheck size={16} />
-                          )}
-                          {isUpdating
-                            ? 'Salvando…'
-                            : user.role === 'admin'
-                              ? 'Rebaixar a usuário'
-                              : 'Promover a admin'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                  return (
+                    <tr key={user.id}>
+                      <td data-label="Nome">{user.name}</td>
+                      <td data-label="E-mail">{user.email ?? <span className="muted">—</span>}</td>
+                      <td data-label="Papel">
+                        <span className={user.role === 'admin' ? 'badge badge-mustard' : 'badge'}>
+                          {user.role === 'admin' ? 'Admin' : 'Usuário'}
+                        </span>
+                      </td>
+                      <td data-label="Ação">
+                        {isSelf ? (
+                          <span className="muted">Sua conta</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={isUpdating}
+                            onClick={() => handleRoleChange(user.id, nextRole)}
+                          >
+                            {user.role === 'admin' ? (
+                              <ShieldOff size={16} />
+                            ) : (
+                              <ShieldCheck size={16} />
+                            )}
+                            {isUpdating
+                              ? 'Salvando…'
+                              : user.role === 'admin'
+                                ? 'Rebaixar a usuário'
+                                : 'Promover a admin'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>
   );
 }
-
-const cellStyle: CSSProperties = { padding: '0.5rem 0.75rem' };

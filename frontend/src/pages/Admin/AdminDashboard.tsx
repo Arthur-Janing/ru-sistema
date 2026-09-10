@@ -11,6 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr } from '../../lib/dates';
 import { colors } from '../../styles/theme';
@@ -58,35 +59,95 @@ export function AdminDashboard() {
     const weightedSum = summary.reduce((acc, row) => acc + row.averageRating * row.count, 0);
     const overallAverage =
       totalReviews > 0 ? Math.round((weightedSum / totalReviews) * 100) / 100 : 0;
-    return { totalReviews, overallAverage };
+
+    const byMeal = { almoco: { sum: 0, count: 0 }, jantar: { sum: 0, count: 0 } };
+    for (const row of summary) {
+      byMeal[row.meal].sum += row.averageRating * row.count;
+      byMeal[row.meal].count += row.count;
+    }
+    const mealAverage = (meal: 'almoco' | 'jantar') =>
+      byMeal[meal].count > 0 ? byMeal[meal].sum / byMeal[meal].count : 0;
+
+    const bestMeal = mealAverage('almoco') >= mealAverage('jantar') ? 'almoco' : 'jantar';
+
+    return {
+      totalReviews,
+      overallAverage,
+      bestMeal,
+      bestMealAverage: mealAverage(bestMeal),
+    };
   }, [summary]);
 
-  if (loading) return <p className="muted">Carregando dashboard…</p>;
-  if (error) return <p className="error-text">{error}</p>;
+  if (loading) {
+    return (
+      <div className="stack" aria-busy="true">
+        <div className="stat-grid">
+          <div className="skeleton" style={{ height: 92 }} />
+          <div className="skeleton" style={{ height: 92 }} />
+          <div className="skeleton" style={{ height: 92 }} />
+        </div>
+        <div className="skeleton" style={{ height: 260 }} />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <p className="notice notice--error">
+        <TriangleAlert size={18} />
+        {error}
+      </p>
+    );
+  }
 
   if (summary.length === 0) {
-    return <p className="muted">Ainda não há avaliações registradas.</p>;
+    return (
+      <div className="empty-state panel">
+        <p>Ainda não há avaliações registradas.</p>
+      </div>
+    );
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-        <div className="panel">
-          <span className="badge badge-mustard">Total de avaliações</span>
-          <p style={{ fontSize: '2rem', fontFamily: 'var(--font-display)' }}>
-            {totals.totalReviews}
-          </p>
+    <div className="stack">
+      <div className="stat-grid">
+        <div className="stat-card">
+          <span className="badge badge-mustard" style={{ alignSelf: 'flex-start' }}>
+            Total
+          </span>
+          <span className="stat-card__value">{totals.totalReviews}</span>
+          <span className="stat-card__hint">avaliações recebidas no período</span>
         </div>
-        <div className="panel">
-          <span className="badge badge-green">Nota média geral</span>
-          <p style={{ fontSize: '2rem', fontFamily: 'var(--font-display)' }}>
-            {totals.overallAverage.toFixed(2)}
-          </p>
+        <div className="stat-card">
+          <span className="badge badge-green" style={{ alignSelf: 'flex-start' }}>
+            Nota média geral
+          </span>
+          <span className="stat-card__value">{totals.overallAverage.toFixed(2)}</span>
+          <span className="stat-card__hint">de 5 estrelas, ponderada por volume</span>
+        </div>
+        <div className="stat-card">
+          <span className="badge badge-mustard" style={{ alignSelf: 'flex-start' }}>
+            Melhor avaliada
+          </span>
+          <span className="stat-card__value">
+            {totals.bestMeal === 'almoco' ? 'Almoço' : 'Jantar'}
+          </span>
+          <span className="stat-card__hint">média {totals.bestMealAverage.toFixed(2)}</span>
         </div>
       </div>
 
       <div className="panel">
-        <h2 style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>Nota média por dia</h2>
+        <div className="panel-head">
+          <h2>Nota média por dia</h2>
+          <div className="row" style={{ gap: 'var(--space-3)' }}>
+            <span className="chip">
+              <span className="chip-dot" style={{ background: COLORS.almoco }} /> Almoço
+            </span>
+            <span className="chip">
+              <span className="chip-dot" style={{ background: COLORS.jantar }} /> Jantar
+            </span>
+          </div>
+        </div>
         <div style={{ width: '100%', height: 260 }}>
           <ResponsiveContainer>
             <LineChart data={chartData} margin={{ left: -20 }}>
@@ -94,13 +155,14 @@ export function AdminDashboard() {
               <XAxis dataKey="label" tick={{ fontSize: 11 }} />
               <YAxis domain={[0, 5]} tick={{ fontSize: 11 }} />
               <Tooltip />
-              <Legend />
+              <Legend wrapperStyle={{ display: 'none' }} />
               <Line
                 type="monotone"
                 dataKey="almoco"
                 name="Almoço"
                 stroke={COLORS.almoco}
                 strokeWidth={2}
+                dot={{ r: 3 }}
                 connectNulls
               />
               <Line
@@ -109,6 +171,7 @@ export function AdminDashboard() {
                 name="Jantar"
                 stroke={COLORS.jantar}
                 strokeWidth={2}
+                dot={{ r: 3 }}
                 connectNulls
               />
             </LineChart>
@@ -117,7 +180,9 @@ export function AdminDashboard() {
       </div>
 
       <div className="panel">
-        <h2 style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>Volume de avaliações por dia</h2>
+        <div className="panel-head">
+          <h2>Volume de avaliações por dia</h2>
+        </div>
         <div style={{ width: '100%', height: 220 }}>
           <ResponsiveContainer>
             <BarChart data={chartData} margin={{ left: -20 }}>
@@ -125,7 +190,12 @@ export function AdminDashboard() {
               <XAxis dataKey="label" tick={{ fontSize: 11 }} />
               <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
               <Tooltip />
-              <Bar dataKey="totalAvaliacoes" name="Avaliações" fill={colors.charcoal} />
+              <Bar
+                dataKey="totalAvaliacoes"
+                name="Avaliações"
+                fill={colors.charcoal}
+                radius={[2, 2, 0, 0]}
+              />
             </BarChart>
           </ResponsiveContainer>
         </div>
