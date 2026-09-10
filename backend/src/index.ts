@@ -7,7 +7,16 @@ import { reviewsRouter } from './routes/reviews';
 
 const app = express();
 
-app.use(cors());
+// Origens do frontend autorizadas a chamar a API, via ALLOWED_ORIGINS (lista
+// separada por vírgula). Padrão de desenvolvimento: só o Vite dev server
+// (localhost:5173). Em produção, configurar com a(s) URL(s) real(is) do
+// frontend implantado (ver backend/.env.example).
+const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
 
 app.get('/health', (_req, res) => {
@@ -20,6 +29,16 @@ app.use('/reviews', reviewsRouter);
 
 const PORT = process.env.PORT ?? 3333;
 
-app.listen(PORT, () => {
-  console.log(`API rodando em http://localhost:${PORT}`);
-});
+// Na Vercel (zero-config Express: https://vercel.com/docs/frameworks/backend/express),
+// a variável VERCEL é definida automaticamente no ambiente de build/runtime.
+// Lá o app roda como Vercel Function a partir do "export default app" abaixo
+// — chamar app.listen() não faz sentido nesse ambiente (não há porta fixa
+// para escutar) e é evitado. Localmente (npm run dev / ts-node-dev)
+// continuamos escutando numa porta, como antes.
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`API rodando em http://localhost:${PORT}`);
+  });
+}
+
+export default app;

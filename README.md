@@ -55,12 +55,26 @@ SUPABASE_URL=
 SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
 PORT=3333
+ALLOWED_ORIGINS=http://localhost:5173
 ```
 
 `SUPABASE_SERVICE_ROLE_KEY` é secreta — só existe em `backend/.env`, que
-está no `.gitignore` e nunca deve ser commitada. `frontend/.env` só precisa
-de `VITE_API_URL` (aponta para o backend; o padrão já é
+está no `.gitignore` e nunca deve ser commitada. `ALLOWED_ORIGINS` controla
+o CORS da API (lista separada por vírgula); em produção, trocar pela(s)
+URL(s) real(is) do frontend implantado. `frontend/.env` só precisa de
+`VITE_API_URL` (aponta para o backend; o padrão já é
 `http://localhost:3333`, então em dev local geralmente nem precisa mudar).
+
+## Backup do banco
+
+Como o projeto está no plano gratuito do Supabase (sem backup automático da
+plataforma), [`.github/workflows/backup-database.yml`](.github/workflows/backup-database.yml)
+roda um `pg_dump` diário e guarda o resultado como artifact do GitHub
+Actions. Para funcionar, precisa do secret **`SUPABASE_DB_URL`** cadastrado
+em Settings → Secrets and variables → Actions do repositório (connection
+string do Postgres do Supabase — Project Settings → Database → Connection
+string → URI). Raciocínio da escolha e passo a passo de restauração: ver
+[docs/decisoes-tecnicas.md](docs/decisoes-tecnicas.md).
 
 ## Subir os dois servidores
 
