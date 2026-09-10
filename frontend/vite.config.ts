@@ -22,10 +22,17 @@ export default defineConfig({
         theme_color: '#22241F',
         icons: [
           {
-            // Ícone provisório (SVG) — trocar por artes finais (PNG 192/512) antes do deploy.
-            src: '/icons/icon.svg',
-            sizes: 'any',
-            type: 'image/svg+xml',
+            // PNGs gerados a partir de public/icons/icon.svg — ver
+            // frontend/scripts/generate-icons.mjs (npm run generate:icons -w frontend).
+            src: '/icons/icon-192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
+          {
+            src: '/icons/icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
             purpose: 'any maskable',
           },
         ],
