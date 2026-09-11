@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import * as authService from '../services/auth.service';
 import { handleServiceError } from '../utils/service-error';
-import { isValidRole } from '../utils/validation';
+import { isValidPassword, isValidRole } from '../utils/validation';
 
 export async function signup(req: Request, res: Response) {
   const { email, password, name } = req.body ?? {};
@@ -35,6 +35,41 @@ export async function login(req: Request, res: Response) {
 
 export function me(req: Request, res: Response) {
   return res.json(req.user);
+}
+
+// RF12 — solicita o e-mail de redefinição de senha. Sempre responde com a
+// mesma mensagem genérica, exista ou não o e-mail (evita enumeração de contas).
+export async function forgotPassword(req: Request, res: Response) {
+  const { email } = req.body ?? {};
+
+  if (!email || typeof email !== 'string') {
+    return res.status(400).json({ error: 'email é obrigatório' });
+  }
+
+  await authService.forgotPassword(email);
+  return res.json({ message: 'Se o e-mail existir, enviamos um link de redefinição de senha.' });
+}
+
+// RF12 — troca a senha a partir do token de recuperação recebido por e-mail.
+export async function resetPassword(req: Request, res: Response) {
+  const { accessToken, newPassword } = req.body ?? {};
+
+  if (!accessToken || typeof accessToken !== 'string') {
+    return res.status(400).json({ error: 'accessToken é obrigatório' });
+  }
+
+  if (!isValidPassword(newPassword)) {
+    return res
+      .status(400)
+      .json({ error: 'newPassword é obrigatório e deve ter pelo menos 8 caracteres' });
+  }
+
+  try {
+    await authService.resetPassword(accessToken, newPassword);
+    return res.json({ message: 'Senha redefinida com sucesso.' });
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
 }
 
 // RF12 — lista usuários para a tela de gerenciamento de usuários. Admin only
