@@ -79,6 +79,43 @@ export async function login(email: string, password: string): Promise<LoginResul
   };
 }
 
+// RF12 — dispara o e-mail de redefinição de senha do Supabase Auth. Nunca
+// revela se o e-mail existe ou não (evita enumeração de contas): o controller
+// sempre responde com a mesma mensagem genérica, dando erro ou não aqui.
+export async function forgotPassword(email: string): Promise<void> {
+  const authClient = createUserAuthClient();
+  const redirectTo = process.env.FRONTEND_URL ?? 'http://localhost:5173';
+
+  const { error } = await authClient.auth.resetPasswordForEmail(email, { redirectTo });
+
+  if (error) {
+    // Logado só para diagnóstico interno — nunca repassado ao cliente.
+    console.error('Erro ao solicitar redefinição de senha:', error);
+  }
+}
+
+// RF12 — troca a senha a partir do access_token de recuperação que o
+// Supabase manda no link do e-mail (ver forgotPassword acima). O frontend
+// nunca fala com o Supabase direto: ele só extrai o token da URL de retorno
+// e manda pra cá, que valida o token (igual ao middleware requireAuth) e
+// troca a senha com a service role key.
+export async function resetPassword(accessToken: string, newPassword: string): Promise<void> {
+  const { data, error } = await supabase.auth.getUser(accessToken);
+
+  if (error || !data?.user) {
+    throw new ServiceError(401, 'Link de redefinição inválido ou expirado');
+  }
+
+  const { error: updateError } = await supabase.auth.admin.updateUserById(data.user.id, {
+    password: newPassword,
+  });
+
+  if (updateError) {
+    console.error('Erro ao redefinir senha:', updateError);
+    throw new ServiceError(500, 'Não foi possível redefinir a senha');
+  }
+}
+
 export interface UserWithProfile {
   id: string;
   email: string | undefined;
