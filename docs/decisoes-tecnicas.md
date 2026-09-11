@@ -225,3 +225,33 @@ simultâneos colidirem no mesmo arquivo. Separar em camadas também deixa a
 regra de negócio testável isoladamente (sem precisar subir o Express e
 montar um request HTTP) e facilita mostrar a arquitetura na apresentação sem
 precisar ler 150 linhas de um arquivo só.
+
+## Rate limiting em memória (`express-rate-limit`), sem store distribuído
+
+`POST /reviews` é pública (RF14 aceita envio anônimo) e `POST
+/auth/login`/`signup`/`forgot-password`/`reset-password` também não exigem
+nada além de um e-mail — nenhuma delas tinha qualquer limite de taxa até
+esta rodada, então um script conseguia spammar avaliações falsas (contamina
+o dashboard gerencial, RF09/RF11) ou tentar força bruta de senha sem
+nenhuma fricção. Adicionado `express-rate-limit`
+(`backend/src/middleware/rateLimit.ts`): 10 requisições/15 min por IP nas
+rotas de auth, 20/hora nas avaliações.
+
+Trade-off consciente: o store padrão da lib é em memória, por instância do
+processo Node. Na Vercel (Fluid Compute reaproveita instâncias entre
+requisições, mas ainda existem múltiplas instâncias em paralelo sob carga)
+isso não é um limite global perfeitamente distribuído — na pior hipótese,
+um atacante batendo em instâncias diferentes consegue mais tentativas do
+que o limite nominal. Um store compartilhado (Redis/Upstash) resolveria
+isso de vez, mas é infraestrutura extra que não se justifica na escala de
+um RU de uma unidade para o MVP da disciplina; mesmo imperfeito, o limite
+por instância já corta os scripts de abuso mais simples (que são o cenário
+realista aqui), então o custo-benefício não fechou para adicionar mais uma
+peça de infra agora. Fica documentado como próximo passo caso o volume real
+justifique.
+
+Detalhe de configuração: `app.set('trust proxy', 1)` em `backend/src/index.ts`
+é necessário para o `express-rate-limit` (que usa `req.ip`) enxergar o IP
+real do cliente em vez do IP do proxy da Vercel — sem isso, todas as
+requisições pareceriam vir do mesmo IP e o rate limit afetaria todo mundo
+junto.
