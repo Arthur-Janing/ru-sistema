@@ -1,17 +1,20 @@
 import { Router } from 'express';
 import * as authController from '../controllers/auth.controller';
 import { requireAdmin, requireAuth } from '../middleware/auth';
+import { authLimiter } from '../middleware/rateLimit';
 
 export const authRouter = Router();
 
-authRouter.post('/signup', authController.signup);
-authRouter.post('/login', authController.login);
+// authLimiter em toda rota de login/cadastro/recuperação — evita força
+// bruta de senha e spam de contas (ver middleware/rateLimit.ts).
+authRouter.post('/signup', authLimiter, authController.signup);
+authRouter.post('/login', authLimiter, authController.login);
 authRouter.get('/me', requireAuth, authController.me);
 
 // RF12 — recuperação de senha (Supabase Auth). Ambas públicas: a primeira só
 // dispara um e-mail, a segunda exige o token de recuperação recebido nele.
-authRouter.post('/forgot-password', authController.forgotPassword);
-authRouter.post('/reset-password', authController.resetPassword);
+authRouter.post('/forgot-password', authLimiter, authController.forgotPassword);
+authRouter.post('/reset-password', authLimiter, authController.resetPassword);
 
 // RF12 — gerenciamento de usuários (promover/rebaixar a admin). Admin only.
 authRouter.get('/users', requireAuth, requireAdmin, authController.listUsers);
