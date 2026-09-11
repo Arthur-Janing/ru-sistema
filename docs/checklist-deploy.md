@@ -1,27 +1,35 @@
 # Checklist de deploy (Vercel + Supabase)
 
-Passo a passo pra colocar o RU Sistema no ar. Ninguém rodou isso ainda de
-verdade — este documento existe pra vocês seguirem uma vez só e depois usarem
-como referência em caso de reconfiguração (ex.: outro integrante, nova
-máquina).
+Passo a passo do deploy do RU Sistema. **Já em produção**: Vercel CLI linkada
+nos dois diretórios (`backend/` e `frontend/`) e deploy automático via
+integração com o GitHub a cada push em `main`. Este documento fica como
+referência em caso de reconfiguração (ex.: outro integrante, nova máquina,
+projeto Vercel recriado).
 
-> Por que este checklist existe em vez de já estar implantado: o ambiente que
-> preparou o código (Claude Code) não tem uma sessão da Vercel autenticada
-> nem acesso interativo pra fazer o login OAuth — só quem tem a conta pode
-> rodar os passos abaixo.
+> Por que este checklist foi escrito por fora do deploy em si: o ambiente que
+> preparou boa parte do código (Claude Code) não tem sessão da Vercel
+> autenticada nem acesso interativo pra login OAuth — os passos de link/login
+> abaixo foram rodados por vocês, não por ele.
 
 ## 1. Migrations pendentes no Supabase
 
-Antes do primeiro deploy, conferir se todas as migrations de
-`backend/sql/` já foram rodadas no SQL Editor do projeto Supabase, **na
-ordem numérica** (ver `backend/sql/README.md`). Neste momento existe uma
-migration nova pendente:
+Conferir se todas as migrations de `backend/sql/` já foram rodadas no SQL
+Editor do projeto Supabase, **na ordem numérica** (ver
+`backend/sql/README.md`). Neste momento existem duas migrations novas
+pendentes — nenhuma delas muda comportamento nem é bloqueante pro app
+funcionar, então rodar quando for conveniente:
 
 - `backend/sql/004_add_fk_indexes.sql` — índices de cobertura para as
   foreign keys `menu_entries.created_by_id` e `reviews.user_id` (apontado
   pelo advisor de performance do Supabase, `unindexed_foreign_keys`).
-  Idempotente (`create index if not exists`), segura de rodar a qualquer
-  momento.
+  Idempotente (`create index if not exists`).
+- `backend/sql/005_optimize_profiles_rls.sql` — reescreve as duas policies
+  de `profiles` trocando `auth.uid()` por `(select auth.uid())`, mesmo
+  comportamento, plano de execução melhor em escala (advisor
+  `auth_rls_initplan`). Não apliquei nenhuma das duas direto no banco —
+  o Claude Code bloqueia DDL em produção mesmo sob instrução explícita na
+  conversa (ver nota no topo deste arquivo); é por isso que ficaram só como
+  arquivo aqui.
 
 ## 2. Deploy do backend na Vercel
 
@@ -98,30 +106,12 @@ vocês decidirem o que tratar.
 
 **Performance**
 
-- ✅ **Índices de FK ausentes** — corrigido nesta rodada, ver seção 1
-  acima (`backend/sql/004_add_fk_indexes.sql`, ainda por rodar no SQL
-  Editor).
-- 📝 **RLS re-avalia `auth.uid()` por linha** nas duas policies de
-  `public.profiles` (`sql/001_create_profiles.sql`). Otimização sugerida
-  pelo Supabase: trocar `auth.uid()` por `(select auth.uid())` nas
-  policies, sem mudar o comportamento, só o plano de execução. Baixo
-  impacto na escala de um RU (poucas linhas em `profiles`) — não apliquei
-  porque mexe em policy existente em produção e o combinado foi não
-  alterar policy sem mostrar antes. Fica registrado aqui pra quando
-  fizerem uma passada de otimização; SQL de referência:
-
-  ```sql
-  drop policy "profiles: usuário lê o próprio perfil" on public.profiles;
-  create policy "profiles: usuário lê o próprio perfil"
-    on public.profiles for select
-    using ((select auth.uid()) = id);
-
-  drop policy "profiles: usuário atualiza o próprio perfil" on public.profiles;
-  create policy "profiles: usuário atualiza o próprio perfil"
-    on public.profiles for update
-    using ((select auth.uid()) = id)
-    with check ((select auth.uid()) = id);
-  ```
+- 📝 **Índices de FK ausentes** e **RLS re-avaliando `auth.uid()` por
+  linha** em `public.profiles` — as duas correções viraram migration
+  (`004_add_fk_indexes.sql` e `005_optimize_profiles_rls.sql`, seção 1
+  acima), ainda por rodar no SQL Editor. Baixo impacto na escala de um RU
+  (poucas linhas em `profiles`, poucas centenas de linhas em
+  `menu_entries`/`reviews`), sem urgência.
 
 ## 6. Checklist manual de PWA (não dá pra automatizar daqui)
 

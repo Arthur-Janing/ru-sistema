@@ -15,6 +15,8 @@ export const colors = {
   mustard: '#D9A62E',
   green: '#3F6B4A',
   red: '#B5432F',
+  mustardSoft: '#F6E6BF',
+  greenSoft: '#DFE9E0',
 } as const;
 
 export const fonts = {

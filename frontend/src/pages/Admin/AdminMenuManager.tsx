@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Moon, TriangleAlert, Trash2, Utensils, UtensilsCrossed } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
-import { formatDatePtBr, todayISO, weekRange } from '../../lib/dates';
+import { formatDatePtBr, formatWeekdayLong, todayISO, weekRange } from '../../lib/dates';
 import type { Meal, MenuEntry } from '../../types';
 
 const emptyForm = {
@@ -85,16 +85,16 @@ export function AdminMenuManager() {
     }
   }
 
+  const sortedEntries = [...entries].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.meal.localeCompare(b.meal)
+  );
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      <form
-        onSubmit={handleSubmit}
-        className="panel"
-        style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}
-      >
+    <div className="split">
+      <form onSubmit={handleSubmit} className="panel stack">
         <h2 style={{ fontSize: '1rem' }}>Cadastrar / atualizar cardápio</h2>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+        <div className="grid-2">
           <div className="field">
             <label htmlFor="menu-form-date">Data</label>
             <input
@@ -106,16 +106,23 @@ export function AdminMenuManager() {
             />
           </div>
           <div className="field">
-            <label htmlFor="menu-form-meal">Refeição</label>
-            <select
-              id="menu-form-meal"
-              className="input"
-              value={form.meal}
-              onChange={(e) => setForm((f) => ({ ...f, meal: e.target.value as Meal }))}
-            >
-              <option value="almoco">Almoço</option>
-              <option value="jantar">Jantar</option>
-            </select>
+            <label id="menu-form-meal-label">Refeição</label>
+            <div className="segmented" role="group" aria-labelledby="menu-form-meal-label">
+              <button
+                type="button"
+                aria-pressed={form.meal === 'almoco'}
+                onClick={() => setForm((f) => ({ ...f, meal: 'almoco' }))}
+              >
+                Almoço
+              </button>
+              <button
+                type="button"
+                aria-pressed={form.meal === 'jantar'}
+                onClick={() => setForm((f) => ({ ...f, meal: 'jantar' }))}
+              >
+                Jantar
+              </button>
+            </div>
           </div>
         </div>
 
@@ -149,53 +156,67 @@ export function AdminMenuManager() {
           />
         </div>
 
-        {error && <p className="error-text">{error}</p>}
-        {success && <p className="success-text">{success}</p>}
+        {error && (
+          <p className="notice notice--error">
+            <TriangleAlert size={18} />
+            {error}
+          </p>
+        )}
+        {success && <p className="notice notice--success">{success}</p>}
 
-        <button type="submit" className="btn btn-primary" disabled={saving}>
+        <button type="submit" className="btn btn-primary btn-block" disabled={saving}>
           {saving ? 'Salvando…' : 'Salvar cardápio'}
         </button>
       </form>
 
       <div className="panel">
-        <h2 style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>Próximos dias cadastrados</h2>
+        <div className="panel-head">
+          <h2>Próximos dias cadastrados</h2>
+        </div>
         {loading ? (
-          <p className="muted">Carregando…</p>
-        ) : entries.length === 0 ? (
-          <p className="muted">Nenhuma entrada cadastrada nas próximas duas semanas.</p>
+          <div className="stack--tight" aria-busy="true">
+            <div className="skeleton" style={{ height: 56 }} />
+            <div className="skeleton" style={{ height: 56 }} />
+            <div className="skeleton" style={{ height: 56 }} />
+          </div>
+        ) : sortedEntries.length === 0 ? (
+          <div className="empty-state">
+            <UtensilsCrossed size={28} />
+            <p>Nenhuma entrada cadastrada nas próximas duas semanas.</p>
+          </div>
         ) : (
-          <ul
-            style={{
-              listStyle: 'none',
-              margin: 0,
-              padding: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '0.5rem',
-            }}
-          >
-            {entries.map((entry) => (
+          <ul className="stack--tight" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            {sortedEntries.map((entry) => (
               <li
                 key={entry.id}
+                className="row row--between"
                 style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
                   borderBottom: '1px solid var(--color-steel)',
-                  paddingBottom: '0.5rem',
+                  paddingBottom: 'var(--space-2)',
                 }}
               >
-                <div>
-                  <span className="badge badge-mustard">
-                    {entry.meal === 'almoco' ? 'Almoço' : 'Jantar'}
-                  </span>{' '}
-                  <strong>{formatDatePtBr(entry.date)}</strong>
-                  <p className="muted">{entry.main_dish}</p>
+                <div className="row" style={{ gap: 'var(--space-3)', alignItems: 'flex-start' }}>
+                  <span
+                    style={{
+                      color:
+                        entry.meal === 'almoco' ? 'var(--color-mustard-ink)' : 'var(--color-green)',
+                    }}
+                    aria-hidden="true"
+                  >
+                    {entry.meal === 'almoco' ? <Utensils size={18} /> : <Moon size={18} />}
+                  </span>
+                  <div>
+                    <div className="row" style={{ gap: '0.4rem' }}>
+                      <strong>{formatWeekdayLong(entry.date)}</strong>
+                      <span className="muted">{formatDatePtBr(entry.date)}</span>
+                    </div>
+                    <p className="muted">{entry.main_dish}</p>
+                  </div>
                 </div>
                 <button
-                  className="btn btn-danger"
+                  className="btn btn-danger btn-sm"
                   onClick={() => handleDelete(entry.id)}
-                  aria-label="Remover entrada"
+                  aria-label={`Remover ${entry.meal === 'almoco' ? 'almoço' : 'jantar'} de ${formatDatePtBr(entry.date)}`}
                   type="button"
                 >
                   <Trash2 size={16} />

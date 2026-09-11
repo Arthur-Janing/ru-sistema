@@ -1,7 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Moon,
+  TriangleAlert,
+  Utensils,
+  UtensilsCrossed,
+} from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
-import { formatDatePtBr, formatWeekdayLong, todayISO, weekRange } from '../../lib/dates';
+import { formatDatePtBr, formatWeekdayLong, toISO, todayISO, weekRange } from '../../lib/dates';
 import type { MenuEntry } from '../../types';
+
+const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+function dayNumber(iso: string) {
+  return iso.slice(8, 10);
+}
+
+function weekdayShort(iso: string) {
+  const [year, month, day] = iso.split('-').map(Number);
+  return WEEKDAY_SHORT[new Date(year, (month ?? 1) - 1, day ?? 1).getDay()];
+}
+
+function shiftWeek(iso: string, weeks: number) {
+  const [year, month, day] = iso.split('-').map(Number);
+  const date = new Date(year, (month ?? 1) - 1, day ?? 1);
+  date.setDate(date.getDate() + weeks * 7);
+  return toISO(date);
+}
 
 // RF03 Consulta de Cardápio / RF04 Consulta por Data.
 // Pública — não exige login, espelha GET /menu (sem auth) da API.
@@ -36,77 +62,127 @@ export function CardapioPage() {
     };
   }, [from, to]);
 
-  function entriesFor(date: string) {
-    return {
-      almoco: entries.find((e) => e.date === date && e.meal === 'almoco'),
-      jantar: entries.find((e) => e.date === date && e.meal === 'jantar'),
-    };
-  }
+  const almoco = entries.find((e) => e.date === selectedDate && e.meal === 'almoco');
+  const jantar = entries.find((e) => e.date === selectedDate && e.meal === 'jantar');
+  const today = todayISO();
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1rem' }}>
-      <header>
-        <h1 style={{ fontSize: '1.4rem' }}>Cardápio da semana</h1>
+    <div className="page">
+      <header className="page-head">
+        <h1>Cardápio da semana</h1>
         <p className="muted">Consulte o que será servido no almoço e no jantar.</p>
       </header>
 
-      <div className="field" style={{ maxWidth: 220 }}>
-        <label htmlFor="menu-date">Ver semana de</label>
-        <input
-          id="menu-date"
-          type="date"
-          className="input"
-          value={selectedDate}
-          onChange={(e) => setSelectedDate(e.target.value || todayISO())}
-        />
+      <div className="row row--between">
+        <div className="row" style={{ gap: 'var(--space-1)' }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="Semana anterior"
+            onClick={() => setSelectedDate((d) => shiftWeek(d, -1))}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="Próxima semana"
+            onClick={() => setSelectedDate((d) => shiftWeek(d, 1))}
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+
+        <div className="field" style={{ maxWidth: 190 }}>
+          <label htmlFor="menu-date" className="visually-hidden">
+            Ir para data
+          </label>
+          <input
+            id="menu-date"
+            type="date"
+            className="input"
+            value={selectedDate}
+            onChange={(e) => setSelectedDate(e.target.value || todayISO())}
+          />
+        </div>
       </div>
 
-      {loading && <p className="muted">Carregando cardápio…</p>}
-      {error && <p className="error-text">{error}</p>}
+      <div className="day-pills" role="tablist" aria-label="Dias da semana">
+        {days.map((date) => (
+          <button
+            key={date}
+            type="button"
+            role="tab"
+            className={`day-pill${date === today ? ' day-pill--today' : ''}`}
+            aria-current={date === selectedDate ? 'true' : undefined}
+            onClick={() => setSelectedDate(date)}
+          >
+            <span>{weekdayShort(date)}</span>
+            <strong>{dayNumber(date)}</strong>
+          </button>
+        ))}
+      </div>
+
+      {loading && (
+        <div className="meal-grid" aria-busy="true">
+          <div className="skeleton" style={{ height: 110 }} />
+          <div className="skeleton" style={{ height: 110 }} />
+        </div>
+      )}
+
+      {!loading && error && (
+        <p className="notice notice--error">
+          <TriangleAlert size={18} />
+          {error}
+        </p>
+      )}
 
       {!loading && !error && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          {days.map((date) => {
-            const { almoco, jantar } = entriesFor(date);
-            const isToday = date === todayISO();
-            return (
-              <section
-                key={date}
-                className="panel"
-                style={isToday ? { borderColor: 'var(--color-mustard)' } : undefined}
-              >
-                <h2 style={{ fontSize: '1rem', marginBottom: '0.5rem' }}>
-                  {formatWeekdayLong(date)}{' '}
-                  <span className="muted" style={{ textTransform: 'none' }}>
-                    · {formatDatePtBr(date)}
-                  </span>
-                </h2>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                  <MealCell label="Almoço" entry={almoco} />
-                  <MealCell label="Jantar" entry={jantar} />
-                </div>
-              </section>
-            );
-          })}
-        </div>
+        <section className="stack">
+          <h2 style={{ fontSize: '1rem' }}>
+            {formatWeekdayLong(selectedDate)}{' '}
+            <span className="muted" style={{ textTransform: 'none' }}>
+              · {formatDatePtBr(selectedDate)}
+              {selectedDate === today ? ' · hoje' : ''}
+            </span>
+          </h2>
+
+          <div className="meal-grid">
+            <MealCard label="Almoço" icon={<Utensils size={16} />} entry={almoco} />
+            <MealCard label="Jantar" icon={<Moon size={16} />} entry={jantar} variant="jantar" />
+          </div>
+        </section>
       )}
     </div>
   );
 }
 
-function MealCell({ label, entry }: { label: string; entry?: MenuEntry }) {
+function MealCard({
+  label,
+  icon,
+  entry,
+  variant,
+}: {
+  label: string;
+  icon: ReactNode;
+  entry?: MenuEntry;
+  variant?: 'jantar';
+}) {
   return (
-    <div style={{ borderLeft: '2px solid var(--color-steel)', paddingLeft: '0.6rem' }}>
-      <span className="badge badge-mustard">{label}</span>
+    <div className={`meal-card${variant ? ` meal-card--${variant}` : ''}`}>
+      <div className="meal-card__head">
+        {icon}
+        {label}
+      </div>
       {entry ? (
-        <div style={{ marginTop: '0.35rem' }}>
-          <p style={{ fontWeight: 600 }}>{entry.main_dish}</p>
+        <div>
+          <p className="meal-card__dish">{entry.main_dish}</p>
           {entry.sides && <p className="muted">{entry.sides}</p>}
           {entry.dessert && <p className="muted">Sobremesa: {entry.dessert}</p>}
         </div>
       ) : (
-        <p className="muted" style={{ marginTop: '0.35rem' }}>
-          Cardápio não divulgado
+        <p className="muted row" style={{ gap: '0.4rem' }}>
+          <UtensilsCrossed size={15} /> Cardápio não divulgado
         </p>
       )}
     </div>
