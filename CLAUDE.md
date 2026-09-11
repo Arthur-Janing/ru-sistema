@@ -109,12 +109,37 @@ Review      { id, date, meal, rating (1-5), comment?, anonymous: boolean,
               userId? (nulo se anônimo, -> Profile.id), createdAt }
 ```
 
-## Identidade visual (herdada do protótipo)
+## Identidade visual (herdada do protótipo + camada institucional UFSC)
 
-- Paleta: papel `#EDE8D8`, painel `#F8F5EA`, tinta `#23241E`, aço `#C9CCC0`,
-  carvão `#22241F`, mostarda `#D9A62E` (accent), verde `#3F6B4A`, vermelho `#B5432F`.
+- Paleta base (herdada do protótipo, personalidade do RU): papel `#EDE8D8`,
+  painel `#F8F5EA`, tinta `#23241E`, aço `#C9CCC0`, carvão `#22241F`, mostarda
+  `#D9A62E` (estrelas, badges, destaques), verde `#3F6B4A` (jantar/sucesso),
+  vermelho `#B5432F` (erro).
+- Camada institucional (adicionada no redesign "premium" — ver
+  [decisoes-tecnicas.md](docs/decisoes-tecnicas.md#camada-institucional-ufsc-azul-oficial-sobre-a-paleta-do-protótipo)):
+  azul UFSC `#004F80` como cor de "chrome" oficial — cabeçalho, barra de
+  identificação institucional, ações primárias, navegação ativa, foco. Valor
+  extraído do CSS público de `identidade.ufsc.br`/`ru.ufsc.br` (mesmo tema
+  WordPress institucional nos dois domínios), não do manual de marca em PDF
+  (não foi possível extrair o Pantone/CMYK exato de lá) — se alguém tiver
+  acesso ao manual oficial, vale conferir e ajustar `--color-ufsc-blue` em
+  `frontend/src/index.css` se o valor exato divergir.
+- Regra de uso: mostarda/verde/vermelho continuam como a "personalidade" do
+  RU (estrelas, badges de refeição, sucesso/erro); azul é reservado para
+  elementos que comunicam autoridade institucional (cabeçalho, botão
+  primário, item de navegação ativo, aba ativa, foco de teclado). Não
+  misturar os dois papéis.
+- Rodapé institucional (`Footer.tsx`) cita o vínculo real do RU à
+  Pró-Reitoria de Permanência e Assuntos Estudantis (PRAE) e o endereço do
+  campus principal (Campus Universitário Reitor João David Ferreira Lima,
+  Trindade, Florianópolis/SC) — dados públicos verificados, não inventados.
+  Inclui também um aviso discreto de que é um protótipo acadêmico, não um
+  canal oficial de comunicação da UFSC — importante manter esse aviso: a
+  identidade visual ficou próxima da oficial, então a transparência sobre a
+  natureza do projeto evita confundir usuário real do RU.
 - Tipografia: display em Oswald (condensada, remete a quadro de cardápio de
-  refeitório), corpo em Work Sans.
+  refeitório), corpo em Work Sans. Não encontramos exigência de fonte
+  institucional específica no material público da UFSC, então mantivemos.
 - Linguagem visual: painéis quase retos (sem cantos muito arredondados), bordas
   finas, sem o kit genérico de cards com sombra suave.
 

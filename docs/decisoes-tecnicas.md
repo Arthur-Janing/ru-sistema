@@ -159,6 +159,57 @@ configurar a Vercel para rodar `tsc` ou apontar para `dist/index.js` — o
 Root Directory do projeto Vercel deve ser `backend/`, sem Build Command
 customizado, para não atrapalhar a detecção automática.
 
+## Camada institucional UFSC (azul oficial) sobre a paleta do protótipo
+
+O redesign visual inicial (branch `feature/redesign-ui-frontend`) manteve 100%
+a paleta herdada do protótipo (papel/mostarda/verde/vermelho, estilo "quadro
+de cardápio de refeitório"). Num segundo pedido explícito — "mais premium,
+considerando que é para uma universidade federal" — decidimos incorporar a
+identidade institucional real da UFSC por cima dessa base, em vez de só
+polir a execução dentro da paleta antiga (as duas opções foram apresentadas
+ao usuário, que escolheu incorporar a identidade da UFSC).
+
+**Como validamos a cor institucional**, já que o manual de marca oficial
+(PDF em `identidade.ufsc.br`) não teve o Pantone/CMYK exato extraível por
+aqui:
+
+- O snippet de busca do manual cita a cor primária como CMYK aproximado
+  `C=100 M=69` (sem o K completo).
+- Baixamos o CSS público servido em `identidade.ufsc.br` **e** `ru.ufsc.br`
+  (o site oficial do próprio Restaurante Universitário) — os dois usam o
+  mesmo tema WordPress institucional (`brasilGovInterno`) e o mesmo azul
+  aparece como cor dominante nos dois: **`#004F80`**. A conversão do CMYK do
+  manual bate no canal G (`255 × (1 − 0,69) ≈ 79 = 0x4F`), o que reforça que
+  é o mesmo azul, não coincidência.
+- Tratamos `#004F80` como valor de trabalho confiável (dois domínios oficiais
+  independentes, mesma cor, coerente com o CMYK parcial do manual), mas
+  documentamos que não é o Pantone exato do manual — se alguém tiver acesso
+  ao PDF completo, vale conferir `frontend/src/index.css` (`--color-ufsc-blue`).
+
+**Divisão de papéis na paleta**, para não virar uma sopa de cores:
+
+- **Azul institucional** (`--color-ufsc-blue` e variantes): "chrome" do
+  sistema — barra de identificação institucional, cabeçalho, botão primário,
+  item de navegação/aba ativa, foco de teclado. Comunica "isto é um sistema
+  oficial de universidade federal".
+- **Mostarda/verde/vermelho** (paleta original): continuam como a
+  personalidade do RU — estrelas de avaliação, badges de almoço/jantar,
+  sucesso/erro. Não foram substituídos por azul nesses usos porque
+  descaracterizaria a identidade "quadro de cardápio" que é parte do
+  requisito original (ver CLAUDE.md).
+
+**Rodapé institucional**: adicionamos `Footer.tsx` citando o vínculo real do
+RU à Pró-Reitoria de Permanência e Assuntos Estudantis (PRAE) — confirmado
+via busca (`prae.ufsc.br/restaurante-universitario/`) — e o endereço do
+campus principal (Campus Universitário Reitor João David Ferreira Lima,
+Trindade, Florianópolis/SC — endereço público, não inventado). Também
+incluímos, no mesmo rodapé, um aviso discreto de que o sistema é um
+protótipo acadêmico (disciplina de Engenharia de Software) e não um canal
+oficial de comunicação da UFSC — consciente de que, quanto mais a identidade
+visual se aproxima da oficial, mais importa deixar claro que não é
+operado pela universidade, para não confundir um usuário real do RU que
+eventualmente chegue nesse deploy.
+
 ## Estrutura em camadas no backend (routes → controllers → services)
 
 `backend/src` começou com toda a lógica dentro das rotas (`routes/menu.ts`

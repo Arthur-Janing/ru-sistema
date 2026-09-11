@@ -52,7 +52,12 @@ Ver o raciocínio completo em
    - `ALLOWED_ORIGINS` — a URL do frontend implantado (passo 3), ex.:
      `https://ru-sistema.vercel.app`. Pode ter mais de uma origem
      separada por vírgula (ex.: incluir também a URL de preview).
-4. Deploy. Validar: `GET https://<backend>.vercel.app/health` deve
+   - `FRONTEND_URL` — mesma URL do frontend implantado, usada como
+     `redirectTo` no e-mail de redefinição de senha (RF12).
+4. No painel do Supabase: Authentication → URL Configuration → Redirect
+   URLs → adicionar essa mesma URL do frontend. Sem isso o Supabase recusa
+   o redirect e o link de redefinição de senha quebra silenciosamente.
+5. Deploy. Validar: `GET https://<backend>.vercel.app/health` deve
    devolver `{"status":"ok"}`.
 
 ## 3. Deploy do frontend na Vercel
