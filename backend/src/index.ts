@@ -7,6 +7,15 @@ import { reviewsRouter } from './routes/reviews';
 
 const app = express();
 
+// Na Vercel (e atrás de qualquer proxy reverso) a requisição chega ao
+// processo Node com o IP do proxy, não do cliente real — o IP de verdade
+// vem no header X-Forwarded-For. "trust proxy" avisa o Express (e o
+// express-rate-limit, que lê req.ip) pra confiar nesse header em vez de
+// aplicar o limite de taxa ao proxy inteiro. Seguro aqui porque só
+// confiamos no primeiro proxy (a própria Vercel), não em qualquer header
+// que o cliente mande.
+app.set('trust proxy', 1);
+
 // Origens do frontend autorizadas a chamar a API, via ALLOWED_ORIGINS (lista
 // separada por vírgula). Padrão de desenvolvimento: só o Vite dev server
 // (localhost:5173). Em produção, configurar com a(s) URL(s) real(is) do
