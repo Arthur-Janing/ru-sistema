@@ -19,3 +19,7 @@ export function isValidDate(date: unknown): date is string {
 export function isValidRating(rating: unknown): rating is number {
   return typeof rating === 'number' && Number.isInteger(rating) && rating >= 1 && rating <= 5;
 }
+
+export function isValidPassword(password: unknown): password is string {
+  return typeof password === 'string' && password.length >= 8;
+}

@@ -80,10 +80,11 @@ export function AdminPage() {
             style={{
               flex: 'none',
               border: 'none',
-              borderBottom: tab === id ? '2px solid var(--color-mustard)' : '2px solid transparent',
+              borderBottom:
+                tab === id ? '2px solid var(--color-ufsc-blue)' : '2px solid transparent',
               borderRadius: 0,
               background: 'transparent',
-              color: tab === id ? 'var(--color-charcoal)' : '#5c5e52',
+              color: tab === id ? 'var(--color-ufsc-blue)' : '#5c5e52',
             }}
           >
             <Icon size={16} /> {label}

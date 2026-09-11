@@ -17,6 +17,10 @@ export const colors = {
   red: '#B5432F',
   mustardSoft: '#F6E6BF',
   greenSoft: '#DFE9E0',
+  // Azul institucional UFSC — "chrome" oficial, não usar em elementos de
+  // personalidade do RU (estrelas, badges de refeição). Ver CLAUDE.md.
+  ufscBlue: '#004F80',
+  ufscBlueDeep: '#021A33',
 } as const;
 
 export const fonts = {
