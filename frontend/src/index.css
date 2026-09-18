@@ -1026,6 +1026,10 @@ textarea.input {
     padding-bottom: 0;
   }
 
+  .appfooter {
+    padding-bottom: var(--space-5);
+  }
+
   .page {
     padding: var(--space-6);
   }
@@ -1038,6 +1042,7 @@ textarea.input {
   border-top: 3px solid var(--color-ufsc-blue);
   background: var(--color-panel);
   padding: var(--space-5) var(--space-4);
+  padding-bottom: calc(var(--nav-size) + var(--space-4));
   display: flex;
   flex-direction: column;
   gap: var(--space-2);

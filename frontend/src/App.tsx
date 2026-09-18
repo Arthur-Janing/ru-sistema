@@ -101,9 +101,10 @@ export default function App() {
           {tab === 'cardapio' && <CardapioPage />}
           {tab === 'avaliar' && <AvaliarPage />}
           {tab === 'admin' && <AdminPage />}
-          <Footer />
         </main>
       </div>
+
+      <Footer />
     </div>
   );
 }
