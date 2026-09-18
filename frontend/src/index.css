@@ -1026,10 +1026,6 @@ textarea.input {
     padding-bottom: 0;
   }
 
-  .appfooter {
-    padding-bottom: var(--space-5);
-  }
-
   .page {
     padding: var(--space-6);
   }
@@ -1073,5 +1069,6 @@ textarea.input {
 @media (min-width: 960px) {
   .appfooter {
     margin-top: 0;
+    padding-bottom: var(--space-5);
   }
 }
