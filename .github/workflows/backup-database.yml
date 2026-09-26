@@ -12,9 +12,13 @@ name: Backup do banco (Supabase)
 # variables > Actions do repositório — não existe no código):
 #
 #   SUPABASE_DB_URL
-#     Connection string do Postgres do Supabase. No painel do projeto:
-#     Project Settings > Database > Connection string > URI, no formato
-#     postgresql://postgres:<senha>@<host>:5432/postgres
+#     Connection string do Postgres do Supabase, na variante SESSION POOLER
+#     (não a conexão direta): os runners do GitHub Actions só têm IPv4 e o host
+#     direto (db.<ref>.supabase.co) só tem endereço IPv6 no plano gratuito,
+#     então a conexão direta falha com "Network is unreachable". No painel:
+#     botão "Connect" > aba "Connection String" > Method: "Session pooler",
+#     e troque [YOUR-PASSWORD] pela senha do banco. Formato:
+#     postgresql://postgres.<ref>:<senha>@<host-do-pooler>:5432/postgres
 
 on:
   schedule:
