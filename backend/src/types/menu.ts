@@ -3,6 +3,17 @@
 
 export type Meal = 'almoco' | 'jantar';
 
+// Informação nutricional opcional de uma refeição (coluna jsonb nutrition_info).
+// Todos os campos são opcionais; valores numéricos >= 0. Validado em
+// utils/validation.ts (isValidNutritionInfo) antes de gravar.
+export interface NutritionInfo {
+  calorias?: number; // kcal
+  proteinas?: number; // g
+  carboidratos?: number; // g
+  gorduras?: number; // g
+  alergenos?: string[];
+}
+
 export interface MenuEntry {
   id: string;
   date: string;
@@ -23,5 +34,5 @@ export interface CreateMenuEntryInput {
   mainDish: string;
   sides?: string | null;
   dessert?: string | null;
-  nutritionInfo?: Record<string, unknown> | null;
+  nutritionInfo?: NutritionInfo | null;
 }

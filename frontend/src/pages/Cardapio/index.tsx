@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr, formatWeekdayLong, toISO, todayISO, weekRange } from '../../lib/dates';
+import { formatAllergens, formatNutritionSummary } from '../../lib/nutrition';
 import type { MenuEntry } from '../../types';
 
 const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -168,6 +169,9 @@ function MealCard({
   entry?: MenuEntry;
   variant?: 'jantar';
 }) {
+  const nutritionSummary = formatNutritionSummary(entry?.nutrition_info);
+  const allergens = formatAllergens(entry?.nutrition_info);
+
   return (
     <div className={`meal-card${variant ? ` meal-card--${variant}` : ''}`}>
       <div className="meal-card__head">
@@ -179,6 +183,8 @@ function MealCard({
           <p className="meal-card__dish">{entry.main_dish}</p>
           {entry.sides && <p className="muted">{entry.sides}</p>}
           {entry.dessert && <p className="muted">Sobremesa: {entry.dessert}</p>}
+          {nutritionSummary && <p className="muted">{nutritionSummary}</p>}
+          {allergens && <p className="muted">Alérgenos: {allergens}</p>}
         </div>
       ) : (
         <p className="muted row" style={{ gap: '0.4rem' }}>
