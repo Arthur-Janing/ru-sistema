@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { LogIn, Mail, TriangleAlert } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { api, ApiError } from '../../lib/api';
+import { loginErrorMessage } from '../../lib/authErrors';
 
 // RF12 — login real (Supabase Auth via API), sem senha fixa. Também cobre a
 // recuperação de senha (esqueci minha senha), via /auth/forgot-password.
@@ -20,8 +21,8 @@ export function AdminLogin() {
     setSubmitting(true);
     try {
       await login(email, password);
-    } catch {
-      setError('E-mail ou senha inválidos.');
+    } catch (err) {
+      setError(loginErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
