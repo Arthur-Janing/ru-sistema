@@ -1,0 +1,38 @@
+name: CI
+
+# Roda lint, testes e build a cada push na main e em todo Pull Request. Sem
+# isso a Vercel publica qualquer commit da main, mesmo com teste quebrado.
+# Nenhum teste depende de rede, do Supabase ou de variáveis de ambiente (o
+# Supabase e a API são sempre mockados — ver README, seção Testes).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instala as dependências (workspaces backend + frontend)
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Testes
+        run: npm run test
+
+      - name: Build
+        run: npm run build
