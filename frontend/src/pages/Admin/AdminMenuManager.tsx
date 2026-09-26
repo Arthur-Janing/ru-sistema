@@ -2,6 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Moon, TriangleAlert, Trash2, Utensils, UtensilsCrossed } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr, formatWeekdayLong, todayISO, weekRange } from '../../lib/dates';
+import {
+  emptyNutritionFields,
+  parseNutritionForm,
+  type NutritionFormFields,
+} from '../../lib/nutrition';
 import type { Meal, MenuEntry } from '../../types';
 
 const emptyForm = {
@@ -10,7 +15,18 @@ const emptyForm = {
   mainDish: '',
   sides: '',
   dessert: '',
+  nutrition: emptyNutritionFields,
 };
+
+const NUTRITION_AMOUNT_INPUTS: {
+  key: Exclude<keyof NutritionFormFields, 'alergenos'>;
+  label: string;
+}[] = [
+  { key: 'calorias', label: 'Calorias (kcal)' },
+  { key: 'proteinas', label: 'Proteínas (g)' },
+  { key: 'carboidratos', label: 'Carboidratos (g)' },
+  { key: 'gorduras', label: 'Gorduras (g)' },
+];
 
 // RF01 Cadastro de Cardápio / RF02 Atualização de Cardápio.
 // POST /menu faz upsert por (date, meal), então o mesmo formulário serve
@@ -56,6 +72,12 @@ export function AdminMenuManager() {
       return;
     }
 
+    const nutrition = parseNutritionForm(form.nutrition);
+    if (nutrition.error) {
+      setError(nutrition.error);
+      return;
+    }
+
     setSaving(true);
     try {
       await api.post('/menu', {
@@ -64,6 +86,7 @@ export function AdminMenuManager() {
         mainDish: form.mainDish.trim(),
         sides: form.sides.trim() || undefined,
         dessert: form.dessert.trim() || undefined,
+        nutritionInfo: nutrition.info,
       });
       setSuccess('Cardápio salvo com sucesso.');
       setForm((f) => ({ ...emptyForm, date: f.date, meal: f.meal }));
@@ -155,6 +178,59 @@ export function AdminMenuManager() {
             onChange={(e) => setForm((f) => ({ ...f, dessert: e.target.value }))}
           />
         </div>
+
+        <details>
+          <summary
+            style={{
+              cursor: 'pointer',
+              fontFamily: 'var(--font-display)',
+              fontSize: '0.75rem',
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em',
+            }}
+          >
+            Informação nutricional (opcional)
+          </summary>
+          <div className="stack" style={{ marginTop: 'var(--space-3)' }}>
+            <div className="grid-2">
+              {NUTRITION_AMOUNT_INPUTS.map(({ key, label }) => (
+                <div className="field" key={key}>
+                  <label htmlFor={`menu-form-${key}`}>{label}</label>
+                  <input
+                    id={`menu-form-${key}`}
+                    type="number"
+                    min="0"
+                    step="any"
+                    inputMode="decimal"
+                    className="input"
+                    value={form.nutrition[key]}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        nutrition: { ...f.nutrition, [key]: e.target.value },
+                      }))
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="field">
+              <label htmlFor="menu-form-alergenos">Alérgenos</label>
+              <input
+                id="menu-form-alergenos"
+                className="input"
+                placeholder="glúten, leite, ovos"
+                value={form.nutrition.alergenos}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    nutrition: { ...f.nutrition, alergenos: e.target.value },
+                  }))
+                }
+              />
+            </div>
+          </div>
+        </details>
 
         {error && (
           <p className="notice notice--error">
