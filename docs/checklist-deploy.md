@@ -86,8 +86,17 @@ backup** do banco.
    `gh secret set SUPABASE_DB_URL` e cole o valor quando ele pedir. Ou pelo
    GitHub: Settings → Secrets and variables → Actions → New repository
    secret.
-2. Valor: Supabase → Project Settings → Database → Connection string → URI
-   (`postgresql://postgres:<senha>@<host>:5432/postgres`).
+2. Valor: a connection string do **Session pooler** (não a conexão direta).
+   Supabase → botão **Connect** → aba "Connection String" → Method:
+   **Session pooler** → copie e troque `[YOUR-PASSWORD]` pela senha do banco
+   (`postgresql://postgres.<ref>:<senha>@<host-do-pooler>:5432/postgres`).
+   Por quê: o host direto do banco (`db.<ref>.supabase.co`) só tem endereço
+   IPv6 no plano gratuito (conferido por DNS: só registro AAAA) e os runners
+   do GitHub Actions só têm IPv4 — a conexão direta falha com "Network is
+   unreachable". Se a senha tiver caracteres especiais (`@ : / # ?`), ou
+   você a codifica na URL ou redefine para uma só com letras e números
+   (Project Settings → Database → Reset database password; isso não afeta o
+   app, que usa as chaves da API e não a senha do Postgres).
 3. Validar: aba Actions → workflow "Backup do banco (Supabase)" → Run
    workflow (dispara manualmente via `workflow_dispatch`) → conferir que
    termina com sucesso e gera um artifact `.dump`.
