@@ -101,6 +101,19 @@ backup** do banco.
    workflow (dispara manualmente via `workflow_dispatch`) → conferir que
    termina com sucesso e gera um artifact `.dump`.
 
+Duas armadilhas que já apareceram:
+
+- **Versão do `pg_dump`:** ele se recusa a dumpar um servidor de versão maior
+  que a dele (`aborting because of server version mismatch`). O runner do
+  GitHub vem com o cliente 16 e o Supabase está no Postgres 17, então o
+  workflow instala o cliente 17 pelo repositório oficial do PostgreSQL
+  (`PG_MAJOR` em `backup-database.yml`). Se o Supabase mudar de versão
+  major, atualize essa variável.
+- **O dump é um artifact do GitHub Actions e contém o banco inteiro**
+  (inclusive `auth.users`, com e-mails e hashes de senha). Isso só é
+  aceitável enquanto o repositório for **privado** — se um dia virar
+  público, tire o backup dos artifacts (ou criptografe o arquivo) antes.
+
 O secret também ajuda a manter o projeto acordado (ver seção 7), mas quem
 cumpre esse papel de forma independente é o workflow `keep-alive.yml`, que
 não precisa de secret nenhum.
