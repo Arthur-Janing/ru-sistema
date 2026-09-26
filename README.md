@@ -114,6 +114,23 @@ convenção para adicionar novas: ver [backend/sql/README.md](backend/sql/README
 Dentro de `backend/`, a pasta [`sql/`](backend/sql/) guarda as migrations
 SQL do Supabase, numeradas (ver seção acima).
 
+## Testes
+
+```bash
+npm run test      # Vitest nos dois apps (backend, depois frontend)
+```
+
+- **Backend** (`*.test.ts` ao lado do código): validação de input, CSV,
+  services com o Supabase mockado e testes de integração via supertest
+  (`routes/authorization.test.ts`, `routes/rateLimit.test.ts`) que sobem o app
+  Express de verdade e garantem que toda rota administrativa exige token
+  válido + papel `admin`.
+- **Frontend**: funções puras (`lib/`), o hook de notificações e componentes
+  React (Testing Library + jsdom — cada arquivo de componente declara
+  `// @vitest-environment jsdom` no topo; os demais rodam em Node, mais rápido).
+  A API (`lib/api`) é sempre mockada: nenhum teste depende de rede, do
+  Supabase ou de variáveis de ambiente.
+
 ## Lint e formatação
 
 ```bash
