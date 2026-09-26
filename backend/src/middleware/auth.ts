@@ -3,6 +3,12 @@ import { supabase } from '../lib/supabase';
 import { UserRole } from '../types/profile';
 // Aumento do Express.Request (req.user) está em types/express.d.ts
 
+const SERVICE_UNAVAILABLE_MESSAGE =
+  'Serviço de autenticação indisponível no momento. Tente novamente em instantes.';
+
+// Código do PostgREST quando .single() não encontra nenhuma linha.
+const PROFILE_NOT_FOUND_CODE = 'PGRST116';
+
 /**
  * Valida o token Supabase enviado em "Authorization: Bearer <token>"
  * e carrega o papel (admin/usuario) da tabela profiles.
@@ -20,7 +26,23 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
   const { data: authData, error: authError } = await supabase.auth.getUser(token);
 
-  if (authError || !authData?.user) {
+  if (authError) {
+    // Só erro 4xx do Auth significa "token inválido/expirado". Falha de
+    // infraestrutura (projeto pausado, 5xx, sem rede — status ausente/0) ou
+    // rate limit do Supabase NÃO pode virar 401: o frontend trata 401 como
+    // sessão inválida e desloga o usuário por causa de um problema que não é
+    // dele (mesmo motivo do mapeamento de erros em auth.service.ts, login()).
+    const status = authError.status ?? 0;
+
+    if (status >= 400 && status < 500 && status !== 429) {
+      return res.status(401).json({ error: 'Token inválido ou expirado' });
+    }
+
+    console.error('Serviço de autenticação indisponível (getUser):', authError);
+    return res.status(503).json({ error: SERVICE_UNAVAILABLE_MESSAGE });
+  }
+
+  if (!authData?.user) {
     return res.status(401).json({ error: 'Token inválido ou expirado' });
   }
 
@@ -30,7 +52,14 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     .eq('id', authData.user.id)
     .single();
 
-  if (profileError || !profile) {
+  // "Nenhuma linha" (PGRST116) é um perfil que realmente não existe -> 403.
+  // Qualquer outro erro da consulta é o banco indisponível -> 503, não 403.
+  if (profileError && profileError.code !== PROFILE_NOT_FOUND_CODE) {
+    console.error('Banco indisponível ao carregar o perfil:', profileError);
+    return res.status(503).json({ error: SERVICE_UNAVAILABLE_MESSAGE });
+  }
+
+  if (!profile) {
     return res.status(403).json({ error: 'Perfil do usuário não encontrado' });
   }
 
