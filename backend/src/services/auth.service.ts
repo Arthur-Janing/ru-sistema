@@ -65,7 +65,30 @@ export async function login(email: string, password: string): Promise<LoginResul
   const authClient = createUserAuthClient();
   const { data, error } = await authClient.auth.signInWithPassword({ email, password });
 
-  if (error || !data?.session) {
+  if (error) {
+    // Só erro 4xx do Auth é "credencial inválida" (senha errada, e-mail não
+    // confirmado, usuário bloqueado). Rate limit do Supabase (429) e falha de
+    // infraestrutura (projeto pausado, 5xx, sem rede — status ausente/0) NÃO
+    // podem virar 401, senão o usuário acha que errou a senha quando o
+    // problema é o serviço fora do ar.
+    const status = error.status ?? 0;
+
+    if (status === 429) {
+      throw new ServiceError(429, 'Muitas tentativas. Tente novamente em alguns minutos.');
+    }
+
+    if (status >= 400 && status < 500) {
+      throw new ServiceError(401, 'Credenciais inválidas');
+    }
+
+    console.error('Serviço de autenticação indisponível:', error);
+    throw new ServiceError(
+      503,
+      'Serviço de autenticação indisponível no momento. Tente novamente em instantes.'
+    );
+  }
+
+  if (!data?.session) {
     throw new ServiceError(401, 'Credenciais inválidas');
   }
 
