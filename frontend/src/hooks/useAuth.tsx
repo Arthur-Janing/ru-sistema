@@ -45,9 +45,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api
       .get<Profile>('/auth/me')
       .then(setUser)
-      .catch(() => {
-        // token expirado/inválido — limpa a sessão local
-        setAccessToken(null);
+      .catch((err) => {
+        // Só limpa a sessão local quando o backend diz que o token não vale
+        // (401 expirado/inválido, 403 sem perfil). Falha de rede ou 503
+        // (Supabase fora do ar) não é motivo pra deslogar: o token continua
+        // válido e volta a funcionar quando o serviço voltar.
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          setAccessToken(null);
+        }
         setUser(null);
       })
       .finally(() => setLoading(false));

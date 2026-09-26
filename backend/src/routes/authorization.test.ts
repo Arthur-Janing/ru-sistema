@@ -171,11 +171,57 @@ describe('sem token', () => {
 
 describe('token inválido ou expirado', () => {
   it.each(adminRoutes)('$method $path devolve 401', async (route) => {
-    mocks.getUser.mockResolvedValue({ data: { user: null }, error: { message: 'invalid JWT' } });
+    // resposta real do Supabase Auth para JWT inválido: AuthApiError 403 bad_jwt
+    mocks.getUser.mockResolvedValue({
+      data: { user: null },
+      error: { name: 'AuthApiError', status: 403, code: 'bad_jwt', message: 'invalid JWT' },
+    });
 
     const res = await send(route).set('Authorization', 'Bearer token-invalido');
     expect(res.status).toBe(401);
     expect(mocks.getUser).toHaveBeenCalledWith('token-invalido');
+  });
+});
+
+describe('Supabase indisponível (não pode virar 401/403 — o frontend desloga no 401)', () => {
+  it.each([
+    ['projeto pausado / gateway ruim (502)', { name: 'AuthRetryableFetchError', status: 502 }],
+    ['erro interno do Auth (500)', { name: 'AuthApiError', status: 500 }],
+    ['sem rede (status 0)', { name: 'AuthRetryableFetchError', status: 0 }],
+    ['erro sem status', { name: 'AuthUnknownError' }],
+    ['rate limit do Supabase (429)', { name: 'AuthApiError', status: 429 }],
+  ])('getUser com %s devolve 503', async (_label, authError) => {
+    mocks.getUser.mockResolvedValue({ data: { user: null }, error: authError });
+
+    const res = await call('get', '/auth/me').set('Authorization', 'Bearer token-valido');
+
+    expect(res.status).toBe(503);
+    expect(res.body.error).toMatch(/indisponível/);
+  });
+
+  it.each(adminRoutes)('$method $path devolve 503 com o Auth fora do ar', async (route) => {
+    mocks.getUser.mockResolvedValue({
+      data: { user: null },
+      error: { name: 'AuthRetryableFetchError', status: 502 },
+    });
+
+    const res = await send(route).set('Authorization', 'Bearer token-valido');
+    expect(res.status).toBe(503);
+  });
+
+  it('erro do banco ao carregar o perfil devolve 503, não 403 "perfil não encontrado"', async () => {
+    mocks.getUser.mockResolvedValue({
+      data: { user: { id: 'user-1', email: 'fulano@example.com' } },
+      error: null,
+    });
+    mocks.single.mockResolvedValue({
+      data: null,
+      error: { code: '', message: '<!DOCTYPE html> 521: Web server is down' },
+    });
+
+    const res = await call('get', '/auth/me').set('Authorization', 'Bearer token-valido');
+
+    expect(res.status).toBe(503);
   });
 });
 
@@ -185,7 +231,11 @@ describe('token válido, mas usuário sem perfil em profiles', () => {
       data: { user: { id: 'user-1', email: 'fulano@example.com' } },
       error: null,
     });
-    mocks.single.mockResolvedValue({ data: null, error: { message: 'not found' } });
+    // resposta real do PostgREST quando .single() não encontra linha
+    mocks.single.mockResolvedValue({
+      data: null,
+      error: { code: 'PGRST116', message: 'Cannot coerce the result to a single JSON object' },
+    });
 
     const res = await call('get', '/auth/users').set('Authorization', 'Bearer token-valido');
     expect(res.status).toBe(403);
