@@ -29,13 +29,27 @@ on:
 jobs:
   backup:
     runs-on: ubuntu-latest
+    env:
+      PG_MAJOR: '17' # versão major do Postgres do projeto Supabase
     steps:
-      - name: Instala cliente do Postgres (pg_dump)
+      # O pg_dump se recusa a dumpar um servidor de versão MAIOR que a dele
+      # ("aborting because of server version mismatch"). O runner já vem com
+      # um pg_dump mais antigo (16), então instalamos o cliente da mesma versão
+      # major do banco (Postgres 17 no Supabase) pelo repositório oficial do
+      # PostgreSQL (PGDG). Ao trocar de major no Supabase, atualize PG_MAJOR.
+      # Fixamos a versão (em vez de "a mais nova") porque o pg_restore precisa
+      # ser >= a versão que gerou o dump.
+      - name: Instala o cliente do Postgres ${{ env.PG_MAJOR }} (pg_dump)
         run: |
-          if ! command -v pg_dump >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y postgresql-client
-          fi
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y "postgresql-client-${PG_MAJOR}"
+          echo "/usr/lib/postgresql/${PG_MAJOR}/bin" >> "$GITHUB_PATH"
 
       - name: Gera o dump do banco
         env:
