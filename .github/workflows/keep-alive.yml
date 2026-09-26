@@ -1,0 +1,46 @@
+name: Keep-alive (Supabase)
+
+# O plano gratuito do Supabase PAUSA o projeto depois de ~7 dias sem atividade.
+# Projeto pausado = app inteiro fora do ar (cardápio, login, avaliações) até
+# alguém restaurar no dashboard — foi exatamente o que aconteceu em setembro
+# de 2026, duas semanas depois do último acesso.
+#
+# Este workflow faz uma consulta real por dia: GET /menu/latest no backend, que
+# consulta a tabela menu_entries no banco. Conta como atividade no projeto e,
+# se o projeto já estiver pausado/fora do ar, o job FALHA e o GitHub avisa por
+# e-mail — alerta antecipado em vez de descobrir com o app quebrado.
+#
+# Observações:
+# - Não precisa de nenhum secret. A URL do backend pode ser trocada criando a
+#   variável de repositório BACKEND_URL (Settings > Secrets and variables >
+#   Actions > Variables); sem ela usa a URL de produção abaixo.
+# - O GitHub desativa workflows agendados em repositórios sem nenhuma atividade
+#   (commits) por 60 dias — se o projeto ficar parado esse tempo, reative na
+#   aba Actions.
+
+on:
+  schedule:
+    # 12:00 UTC = 09:00 em Brasília, todo dia (o backup roda de madrugada).
+    - cron: '0 12 * * *'
+  workflow_dispatch: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consulta o banco via backend
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL || 'https://ru-sistema-backend.vercel.app' }}
+        run: |
+          status=$(curl -sS -o response.json -w '%{http_code}' \
+            --retry 3 --retry-delay 10 --retry-all-errors --max-time 30 \
+            "$BACKEND_URL/menu/latest")
+
+          echo "GET $BACKEND_URL/menu/latest -> HTTP $status"
+          cat response.json
+          echo
+
+          if [ "$status" != "200" ]; then
+            echo "::error::Backend/banco não respondeu 200 ($status). Se o projeto Supabase estiver pausado, restaure em https://supabase.com/dashboard (Restore project) — ver docs/checklist-deploy.md."
+            exit 1
+          fi

@@ -77,15 +77,24 @@ Ver o raciocínio completo em
 ## 4. Secret do GitHub Actions (backup do banco)
 
 O workflow `.github/workflows/backup-database.yml` já existe e roda todo
-dia às 00h (Brasília), mas **falha explicitamente** sem o secret:
+dia de madrugada, mas **falha explicitamente** sem o secret — e **está
+falhando todo dia desde 18/09/2026** justamente porque o secret nunca foi
+cadastrado (`gh secret list` vazio). Ou seja: hoje **não existe nenhum
+backup** do banco.
 
-1. No GitHub: Settings → Secrets and variables → Actions → New repository
+1. Pelo terminal (não cole a connection string em chat nem em arquivo):
+   `gh secret set SUPABASE_DB_URL` e cole o valor quando ele pedir. Ou pelo
+   GitHub: Settings → Secrets and variables → Actions → New repository
    secret.
-2. Nome: `SUPABASE_DB_URL`. Valor: Supabase → Project Settings → Database
-   → Connection string → URI (`postgresql://postgres:<senha>@<host>:5432/postgres`).
+2. Valor: Supabase → Project Settings → Database → Connection string → URI
+   (`postgresql://postgres:<senha>@<host>:5432/postgres`).
 3. Validar: aba Actions → workflow "Backup do banco (Supabase)" → Run
    workflow (dispara manualmente via `workflow_dispatch`) → conferir que
    termina com sucesso e gera um artifact `.dump`.
+
+O secret também ajuda a manter o projeto acordado (ver seção 7), mas quem
+cumpre esse papel de forma independente é o workflow `keep-alive.yml`, que
+não precisa de secret nenhum.
 
 ## 5. Advisors do Supabase — o que foi checado
 
@@ -130,3 +139,42 @@ verdade (Android/Chrome ou iOS/Safari) e conferir:
 - Uma segunda visita com o celular em modo avião ainda carrega a casca do
   app (cache do service worker gerado pelo `vite-plugin-pwa`), mesmo que
   os dados do cardápio/avaliações não atualizem offline.
+
+## 7. Projeto Supabase pausado (plano gratuito) — o que fazer
+
+O plano gratuito do Supabase **pausa o projeto depois de ~7 dias sem
+atividade**. Aconteceu em setembro de 2026: duas semanas sem acesso e o app
+inteiro saiu do ar.
+
+**Como reconhecer:**
+
+- `GET /menu`, `GET /menu/latest` e outras rotas de dados dão **500**;
+- login e rotas autenticadas dão **503** ("Serviço de autenticação
+  indisponível") — desde a correção de set/2026 o backend não confunde mais
+  isso com senha errada (401);
+- `curl https://<ref>.supabase.co/auth/v1/health` responde
+  `Project paused. Please unpause the project before proceeding.`
+
+**Como resolver:**
+
+1. Supabase dashboard → projeto `ru-sistema` → **Restore project**. Os dados
+   ficam preservados (projetos pausados podem ser restaurados por até 90
+   dias).
+2. A restauração leva ~2 minutos. Nesse intervalo o gateway já responde 401
+   ("No API key") mas o banco ainda não: as rotas continuam dando 500/503
+   (nos logs aparece Cloudflare `521 Web server is down`). Espere e teste de
+   novo — não é bug.
+
+**Como prevenir:** o workflow `.github/workflows/keep-alive.yml` faz
+`GET /menu/latest` no backend todo dia (uma consulta real ao banco, conta
+como atividade). Se o projeto pausar mesmo assim, o job falha e o GitHub
+avisa por e-mail. Para trocar a URL do backend sem editar o workflow, crie a
+variável de repositório `BACKEND_URL`. **Antes de uma apresentação, abra o
+app uma vez** para conferir que está de pé.
+
+## 8. Integração contínua
+
+`.github/workflows/ci.yml` roda `npm ci`, lint, testes e build a cada push na
+`main` e em todo Pull Request. A Vercel publica a `main` de qualquer jeito,
+então **olhe a aba Actions**: um X vermelho ali significa que o que foi
+publicado tem teste quebrado.
