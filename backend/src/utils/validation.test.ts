@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { isValidDate, isValidMeal, isValidRating } from './validation';
+import {
+  isValidDate,
+  isValidMeal,
+  isValidNutritionInfo,
+  isValidPassword,
+  isValidRating,
+  isValidRole,
+} from './validation';
 
 // Cobre a validação de input que o backend usa antes de qualquer escrita
 // (RNF Integridade dos Dados — ver docs/requisitos-rastreabilidade.md).
@@ -49,5 +56,81 @@ describe('isValidRating', () => {
     expect(isValidRating('5')).toBe(false);
     expect(isValidRating(undefined)).toBe(false);
     expect(isValidRating(null)).toBe(false);
+  });
+});
+
+describe('isValidRole', () => {
+  it('aceita admin e usuario', () => {
+    expect(isValidRole('admin')).toBe(true);
+    expect(isValidRole('usuario')).toBe(true);
+  });
+
+  it('rejeita qualquer outro valor', () => {
+    expect(isValidRole('superadmin')).toBe(false);
+    expect(isValidRole('ADMIN')).toBe(false);
+    expect(isValidRole(undefined)).toBe(false);
+  });
+});
+
+describe('isValidPassword', () => {
+  it('exige texto com pelo menos 8 caracteres', () => {
+    expect(isValidPassword('12345678')).toBe(true);
+    expect(isValidPassword('1234567')).toBe(false);
+    expect(isValidPassword('')).toBe(false);
+  });
+
+  it('rejeita não-strings', () => {
+    expect(isValidPassword(12345678)).toBe(false);
+    expect(isValidPassword(undefined)).toBe(false);
+    expect(isValidPassword(null)).toBe(false);
+  });
+});
+
+describe('isValidNutritionInfo', () => {
+  it('aceita objeto vazio e combinações parciais dos campos conhecidos', () => {
+    expect(isValidNutritionInfo({})).toBe(true);
+    expect(isValidNutritionInfo({ calorias: 650 })).toBe(true);
+    expect(
+      isValidNutritionInfo({
+        calorias: 650.5,
+        proteinas: 30,
+        carboidratos: 0,
+        gorduras: 20,
+        alergenos: ['glúten', 'leite'],
+      })
+    ).toBe(true);
+  });
+
+  it('rejeita o que não é objeto simples', () => {
+    expect(isValidNutritionInfo(null)).toBe(false);
+    expect(isValidNutritionInfo(undefined)).toBe(false);
+    expect(isValidNutritionInfo('650 kcal')).toBe(false);
+    expect(isValidNutritionInfo(650)).toBe(false);
+    expect(isValidNutritionInfo([{ calorias: 650 }])).toBe(false);
+  });
+
+  it('rejeita chaves desconhecidas (o jsonb não pode virar depósito de qualquer coisa)', () => {
+    expect(isValidNutritionInfo({ calorias: 650, sodio: 100 })).toBe(false);
+    expect(isValidNutritionInfo({ __proto__: null, hack: 1 })).toBe(false);
+  });
+
+  it.each([
+    ['negativo', { calorias: -1 }],
+    ['texto', { proteinas: '30' }],
+    ['NaN', { gorduras: Number.NaN }],
+    ['Infinity', { carboidratos: Number.POSITIVE_INFINITY }],
+    ['absurdamente alto', { calorias: 1_000_000 }],
+  ])('rejeita valor numérico inválido (%s)', (_label, info) => {
+    expect(isValidNutritionInfo(info)).toBe(false);
+  });
+
+  it.each([
+    ['não é lista', { alergenos: 'glúten' }],
+    ['item vazio', { alergenos: ['glúten', '  '] }],
+    ['item que não é texto', { alergenos: ['glúten', 1] }],
+    ['item longo demais', { alergenos: ['x'.repeat(51)] }],
+    ['lista longa demais', { alergenos: Array.from({ length: 21 }, (_, i) => `a${i}`) }],
+  ])('rejeita alergenos inválidos (%s)', (_label, info) => {
+    expect(isValidNutritionInfo(info)).toBe(false);
   });
 });

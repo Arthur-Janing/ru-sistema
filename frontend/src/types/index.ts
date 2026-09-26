@@ -10,6 +10,16 @@ export interface Profile {
   role: Role;
 }
 
+// Informação nutricional opcional (coluna jsonb nutrition_info) — mesma forma
+// validada no backend (utils/validation.ts, isValidNutritionInfo).
+export interface NutritionInfo {
+  calorias?: number; // kcal
+  proteinas?: number; // g
+  carboidratos?: number; // g
+  gorduras?: number; // g
+  alergenos?: string[];
+}
+
 // Espelha a tabela menu_entries (backend/sql) — o backend devolve as linhas
 // do Supabase como estão no banco, em snake_case.
 export interface MenuEntry {
@@ -19,7 +29,7 @@ export interface MenuEntry {
   main_dish: string;
   sides: string | null;
   dessert: string | null;
-  nutrition_info: Record<string, unknown> | null;
+  nutrition_info: NutritionInfo | null;
   created_by_id: string | null;
   created_at?: string;
   updated_at: string;

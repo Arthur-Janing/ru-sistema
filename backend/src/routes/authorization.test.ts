@@ -215,6 +215,22 @@ describe('usuário logado com papel "admin"', () => {
     expect(res.status).toBe(route.okStatus);
   });
 
+  it('POST /menu aceita nutritionInfo válido e barra o inválido (RF01/RF02)', async () => {
+    const base = { date: '2026-09-10', meal: 'almoco', mainDish: 'Arroz e feijão' };
+
+    const ok = await call('post', '/menu')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ ...base, nutritionInfo: { calorias: 650, alergenos: ['glúten'] } });
+    expect(ok.status).toBe(201);
+
+    for (const nutritionInfo of [{ calorias: -5 }, { sodio: 10 }, 'muita caloria', [1]]) {
+      const res = await call('post', '/menu')
+        .set('Authorization', 'Bearer token-valido')
+        .send({ ...base, nutritionInfo });
+      expect(res.status, JSON.stringify(nutritionInfo)).toBe(400);
+    }
+  });
+
   it('PATCH /auth/users/:id/role chega até a validação de input (400 com role inválido)', async () => {
     const res = await call('patch', '/auth/users/user-2/role')
       .set('Authorization', 'Bearer token-valido')

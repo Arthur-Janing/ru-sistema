@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import * as menuService from '../services/menu.service';
 import { handleServiceError } from '../utils/service-error';
-import { isValidDate, isValidMeal } from '../utils/validation';
+import { isValidDate, isValidMeal, isValidNutritionInfo } from '../utils/validation';
 
 // RF01/RF02 — só admin pode cadastrar/atualizar cardápio (requireAdmin na rota,
 // validado no backend, não só no frontend).
@@ -18,6 +18,13 @@ export async function create(req: Request, res: Response) {
 
   if (!mainDish || typeof mainDish !== 'string') {
     return res.status(400).json({ error: 'mainDish é obrigatório' });
+  }
+
+  if (nutritionInfo != null && !isValidNutritionInfo(nutritionInfo)) {
+    return res.status(400).json({
+      error:
+        'nutritionInfo inválido: use calorias, proteinas, carboidratos e gorduras (números >= 0) e alergenos (lista de textos)',
+    });
   }
 
   try {

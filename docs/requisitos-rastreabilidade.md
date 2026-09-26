@@ -31,6 +31,15 @@ Caminhos completos dos arquivos de backend citados acima:
 método HTTP + path ao controller correspondente, sem lógica de negócio —
 ver [arquitetura.md](arquitetura.md).
 
+**Informação nutricional (RF01/RF02/RF03, campo opcional):** o admin pode
+informar calorias, proteínas, carboidratos, gorduras e alérgenos ao
+cadastrar/atualizar uma refeição (`AdminMenuManager`, seção "Informação
+nutricional"); o backend valida a forma em `isValidNutritionInfo`
+(`backend/src/utils/validation.ts`) antes de gravar na coluna jsonb
+`nutrition_info`, e o Cardápio exibe o resumo ("650 kcal · P 30 g · …") e os
+alérgenos (`frontend/src/lib/nutrition.ts`). Os valores são informados
+manualmente por quem cadastra — o sistema não calcula nada.
+
 ## Requisitos não funcionais — onde aparecem
 
 | RNF                   | Onde é atendido                                                                                                                                                                                                                                                                                                                                                                                                                     |
