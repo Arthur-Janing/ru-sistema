@@ -1,0 +1,84 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from './App';
+
+// RF12 — o link de redefinição de senha do Supabase abre o app com
+// #access_token=...&type=recovery. O App precisa detectar isso, mostrar a tela
+// de nova senha no lugar da navegação normal e limpar o token da URL depois.
+
+const post = vi.fn();
+
+vi.mock('./hooks/useAuth', () => ({
+  useAuth: () => ({ user: null, loading: false, error: null, login: vi.fn(), logout: vi.fn() }),
+}));
+vi.mock('./hooks/useMenuNotifications', () => ({
+  useMenuNotifications: () => ({ hasNewMenu: false, dismiss: vi.fn() }),
+}));
+vi.mock('./lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./lib/api')>()),
+  api: {
+    get: vi.fn().mockResolvedValue([]),
+    post: (...args: unknown[]) => post(...args),
+  },
+}));
+
+describe('App — link de recuperação de senha', () => {
+  beforeEach(() => {
+    post.mockReset();
+    window.history.replaceState(null, '', '/');
+  });
+  afterEach(() => {
+    cleanup();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('sem token na URL mostra o app normal', () => {
+    render(<App />);
+
+    expect(screen.getByText('RU Sistema')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Nova senha' })).toBeNull();
+  });
+
+  it('#access_token sem type=recovery NÃO abre a tela de nova senha', () => {
+    window.location.hash = '#access_token=abc&token_type=bearer';
+
+    render(<App />);
+
+    expect(screen.getByText('RU Sistema')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Nova senha' })).toBeNull();
+  });
+
+  it('#access_token&type=recovery mostra a tela de nova senha no lugar do app', () => {
+    window.location.hash = '#access_token=tok123&refresh_token=x&type=recovery';
+
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: 'Nova senha' })).toBeTruthy();
+    expect(screen.queryByText('RU Sistema')).toBeNull();
+  });
+
+  it('depois de trocar a senha, limpa o token da URL e volta ao app (aba Admin)', async () => {
+    post.mockResolvedValue({ message: 'ok' });
+    window.location.hash = '#access_token=tok123&type=recovery';
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.type(screen.getByLabelText('Nova senha'), 'senha-nova-123');
+    await user.type(screen.getByLabelText('Confirmar nova senha'), 'senha-nova-123');
+    await user.click(screen.getByRole('button', { name: /salvar nova senha/i }));
+
+    expect(post).toHaveBeenCalledWith(
+      '/auth/reset-password',
+      { accessToken: 'tok123', newPassword: 'senha-nova-123' },
+      { auth: false }
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Ir para o login' }));
+
+    expect(window.location.hash).toBe('');
+    expect(screen.getByText('RU Sistema')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Painel administrativo' })).toBeTruthy();
+  });
+});
