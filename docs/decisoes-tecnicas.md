@@ -18,7 +18,7 @@ menor (só o backend fala com o Supabase).
 
 O backend acessa o Supabase com a `SUPABASE_SERVICE_ROLE_KEY`, que **ignora**
 Row Level Security — então, na prática, RLS não está protegendo nada hoje.
-Mesmo assim, todas as tabelas (`profiles`, `menu_entries`, `reviews`) têm RLS
+Mesmo assim, todas as tabelas (`profiles`, `menu_entries`, `questions`, `evaluations` e as auxiliares) têm RLS
 ligado e policies definidas (ver `backend/sql/*.sql`).
 
 Por quê: é defesa em profundidade. Se um dia a chave anônima passar a ser
@@ -193,7 +193,7 @@ aqui:
   item de navegação/aba ativa, foco de teclado. Comunica "isto é um sistema
   oficial de universidade federal".
 - **Mostarda/verde/vermelho** (paleta original): continuam como a
-  personalidade do RU — estrelas de avaliação, badges de café/almoço/jantar (o café da manhã ganhou um marrom próprio,
+  personalidade do RU — destaques, badges de café/almoço/jantar (o café da manhã ganhou um marrom próprio,
   `--color-coffee`, pelo mesmo motivo — não usar azul em refeição),
   sucesso/erro. Não foram substituídos por azul nesses usos porque
   descaracterizaria a identidade "quadro de cardápio" que é parte do
@@ -229,7 +229,7 @@ precisar ler 150 linhas de um arquivo só.
 
 ## Rate limiting em memória (`express-rate-limit`), sem store distribuído
 
-`POST /reviews` é pública (RF14 aceita envio anônimo) e `POST
+`POST /evaluations` (antes `POST /reviews`) é pública (RF14 aceita envio anônimo) e `POST
 /auth/login`/`signup`/`forgot-password`/`reset-password` também não exigem
 nada além de um e-mail — nenhuma delas tinha qualquer limite de taxa até
 esta rodada, então um script conseguia spammar avaliações falsas (contamina
@@ -256,3 +256,99 @@ Detalhe de configuração: `app.set('trust proxy', 1)` em `backend/src/index.ts`
 real do cliente em vez do IP do proxy da Vercel — sem isso, todas as
 requisições pareceriam vir do mesmo IP e o rate limit afetaria todo mundo
 junto.
+
+## Avaliação contínua por dimensões (documento da CIAE)
+
+A nota única de 1 a 5 (tabela `reviews`) foi substituída pelo modelo pedido
+pela CIAE (Campus Araranguá): várias dimensões, respostas em escala
+Ótimo…Péssimo ou Sim/Não, e motivos obrigatórios quando a resposta é
+negativa. Migration `007_create_evaluations.sql`; a tabela antiga sai em
+`008_drop_reviews.sql`, que só deve rodar **depois do deploy** deste código
+(ela aborta sozinha se ainda houver dados em `reviews`).
+
+**Perguntas em tabela, não em código.** `questions` e `question_reasons`
+são editáveis pela aba Perguntas do painel. O documento pede isso
+explicitamente ("sem que seja necessário alterar o código toda vez") por
+sustentabilidade: a metodologia vai mudar com o uso e com o contrato do RU.
+Duas regras protegem o histórico:
+
+- **Pergunta não se apaga, se desativa** (`on delete restrict` nas
+  respostas). Uma pergunta desativada some do formulário, mas continua nos
+  relatórios do período em que foi respondida.
+- **Código e tipo não mudam depois de criados.** O texto pode ser ajustado
+  (corrigir redação), mas trocar o _sentido_ de uma pergunta (ou de escala
+  para Sim/Não) misturaria respostas incomparáveis na mesma série — nesse
+  caso, cria-se outra pergunta e desativa-se a antiga.
+
+**Momento da resposta ≠ refeição avaliada.** `evaluations.created_at` é
+quando a pessoa respondeu; `meal_date` + `meal` é a refeição que ela está
+avaliando. O app sugere a refeição mais provável pela hora do dia (antes de
+10h café, antes de 16h almoço, depois jantar — `lib/evaluation.ts`,
+`mealForHour`), mas a pessoa confirma ou escolhe outra. "Hoje" é calculado
+no fuso `America/Sao_Paulo` no backend (`utils/dates.ts`): a Vercel roda em
+UTC, e depois das 21h o "hoje" em UTC já seria o dia seguinte.
+
+**Janela retroativa — padrão de 3 dias, a validar com a CIAE.** Guardada em
+`app_settings` e editável no painel (0 a 30 dias). Três dias cobre "almocei
+na terça e lembrei na quarta" e o fim de semana, sem deixar a percepção ficar
+distante demais da refeição.
+
+**Anonimato e avaliações repetidas — a validar com a CIAE.** O documento
+deixa em aberto entre "completamente anônima" e "autenticação sem vincular
+identidade". Implementamos um meio-termo que não depende de ninguém de fora
+do projeto:
+
+- **Nada que identifique a pessoa é gravado** na avaliação — nem `user_id`,
+  nem IP, nem o id do aparelho. Isso atende o princípio do documento
+  ("coletar somente os dados necessários") e simplifica a LGPD: sem dado
+  pessoal, não há o que pedir para apagar. A opção "enviar identificada"
+  do modelo antigo saiu, porque não serve à finalidade da avaliação.
+- **Barreira contra repetição:** o navegador guarda um id aleatório do
+  aparelho; o backend grava só um HMAC dele (`dedupe_key`, segredo no
+  servidor) e o banco tem `unique (dedupe_key, meal_date, meal)` — uma
+  avaliação por refeição por aparelho. Se a pessoa estiver logada, a chave
+  é derivada da conta, o que é mais forte (não muda ao limpar o navegador).
+- **Limite de taxa** por IP continua (20 envios/hora).
+
+Limitação honesta: quem limpar os dados do navegador ou usar outro aparelho
+consegue avaliar de novo. Para barrar isso de verdade seria preciso login
+obrigatório — e login com a conta institucional da UFSC depende de
+integração autorizada pela área de TI da universidade (o servidor de TI
+previsto no projeto é quem pode encaminhar). A estrutura já comporta: bastaria
+exigir token em `POST /evaluations`, e a chave anti-duplicidade passaria a
+vir sempre da conta, continuando sem gravar quem é.
+
+Segredo do HMAC: `EVALUATION_HASH_SECRET` (opcional). Sem ele, o backend
+deriva um segredo da service role key, para o deploy não exigir variável
+nova. Trocar o segredo apenas "zera" a deduplicação — não expõe nada.
+
+**Prazo de guarda — a decidir.** O documento pede definir "tempo de
+armazenamento das informações". Como as avaliações não têm dado pessoal, o
+risco está nos textos livres (comentário e detalhe), onde alguém pode
+escrever um nome. Proposta para discutir com a CIAE: manter respostas
+estruturadas indefinidamente (são o histórico que o projeto quer) e apagar
+os textos livres depois de um prazo (ex.: 2 anos). Ainda não implementado —
+depende dessa decisão. Enquanto isso, o formulário avisa para não escrever
+dados pessoais.
+
+**Motivos das dimensões.** Os motivos de Comida e Cardápio vieram do
+documento; os de Limpeza, Mesas, Atendimento, Tempo de espera e Experiência
+geral são sugestões nossas para a primeira versão — todos editáveis no
+painel, e vale revisá-los com a CIAE e com o Termo de Referência do
+contrato.
+
+**Gravação atômica via RPC.** A avaliação, suas respostas e os motivos são
+gravados pela função `submit_evaluation` numa única transação — com três
+inserts separados pela API, uma falha no meio deixaria uma avaliação pela
+metade contando no dashboard. A validação de regra de negócio continua no
+backend (`services/evaluation-rules.ts`, funções puras e testadas); a
+função SQL só grava, e só a service role pode executá-la.
+
+**Acessibilidade desde o início.** As opções são `<input type="radio">` e
+`checkbox` nativos dentro de `fieldset`/`legend` (`components/ChoiceGroup.tsx`),
+estilizados como botões — setas do teclado, leitor de tela e foco funcionam
+sem ARIA inventada. Alvos de toque de 44px, a escala de 5 pontos cabe numa
+linha a 360px, erros ficam ligados ao campo (`aria-describedby`) e um resumo
+recebe o foco ao tentar enviar. Nos gráficos, a cor nunca é a única pista:
+a distribuição tem descrição em texto e a tabela de indicadores escreve
+todos os números.
