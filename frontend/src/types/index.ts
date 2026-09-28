@@ -36,18 +36,6 @@ export interface MenuEntry {
   updated_at: string;
 }
 
-// Espelha a tabela reviews
-export interface Review {
-  id: string;
-  date: string;
-  meal: Meal;
-  rating: number;
-  comment: string | null;
-  anonymous: boolean;
-  user_id: string | null;
-  created_at: string;
-}
-
 // Resposta de GET /auth/users (RF12 — gerenciamento de usuários)
 export interface AdminUser {
   id: string;
@@ -56,10 +44,83 @@ export interface AdminUser {
   role: Role;
 }
 
-// Resposta de GET /reviews/summary
-export interface ReviewSummary {
-  date: string;
+// ---------- Avaliação por dimensões (backend/src/types/evaluation.ts) ----------
+
+export type QuestionKind = 'escala' | 'sim_nao';
+export type ScaleValue = 'otimo' | 'bom' | 'regular' | 'ruim' | 'pessimo';
+export type YesNoValue = 'sim' | 'nao';
+export type AnswerValue = ScaleValue | YesNoValue;
+
+export interface QuestionReason {
+  id: string;
+  question_id: string;
+  label: string;
+  position: number;
+  active: boolean;
+}
+
+export interface Question {
+  id: string;
+  code: string;
+  dimension: string;
+  prompt: string;
+  kind: QuestionKind;
+  negative_answer: YesNoValue | null;
+  required: boolean;
+  position: number;
+  active: boolean;
+  reasons: QuestionReason[];
+}
+
+// Resposta de GET /evaluations/form
+export interface EvaluationForm {
+  questions: Question[];
+  retroDays: number;
+  today: string; // YYYY-MM-DD no fuso do RU
+}
+
+// Linha de GET /evaluations (histórico)
+export interface EvaluationRow {
+  id: string;
+  meal_date: string;
   meal: Meal;
-  averageRating: number;
-  count: number;
+  comment: string | null;
+  created_at: string;
+  evaluation_answers: {
+    question_id: string;
+    value: AnswerValue;
+    detail: string | null;
+    evaluation_answer_reasons: { reason_id: string }[];
+  }[];
+}
+
+export interface EvaluationFilters {
+  from: string;
+  to: string;
+  meal?: Meal;
+  questionId?: string;
+  reasonId?: string;
+}
+
+export interface QuestionReport {
+  id: string;
+  code: string;
+  dimension: string;
+  prompt: string;
+  kind: QuestionKind;
+  active: boolean;
+  answered: number;
+  counts: Partial<Record<AnswerValue, number>>;
+  average: number | null; // escala: 1–5; sim_nao: fração 0–1 de respostas não negativas
+  negatives: number;
+  reasons: { id: string; label: string; count: number }[];
+}
+
+// Resposta de GET /evaluations/report
+export interface EvaluationReport {
+  filters: EvaluationFilters;
+  totalEvaluations: number;
+  withComment: number;
+  questions: QuestionReport[];
+  daily: { date: string; evaluations: number; averages: Record<string, number> }[];
 }
