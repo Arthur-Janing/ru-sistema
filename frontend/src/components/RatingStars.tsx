@@ -18,7 +18,7 @@ const LEGEND: Record<number, string> = {
   5: 'Ótimo',
 };
 
-// RF06/RF07 — seletor de nota (1 a 5) reaproveitado para almoço e jantar.
+// RF06/RF07 — seletor de nota (1 a 5) reaproveitado para café da manhã, almoço e jantar.
 export function RatingStars({
   value,
   onChange,

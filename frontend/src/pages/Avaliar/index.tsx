@@ -4,12 +4,13 @@ import { api, ApiError } from '../../lib/api';
 import { useAuth } from '../../hooks/useAuth';
 import { todayISO } from '../../lib/dates';
 import { RatingStars } from '../../components/RatingStars';
+import { MEAL_LABELS, MEAL_SHORT_LABELS, MEALS } from '../../lib/meals';
 import type { Meal } from '../../types';
 
 const COMMENT_MAX = 280;
 
 // RF05 Pesquisa de Satisfação / RF06 Avaliação do Almoço / RF07 Avaliação do
-// Jantar / RF08 Comentários / RF14 Pesquisa Anônima.
+// Jantar (e do café da manhã, mesmo fluxo) / RF08 Comentários / RF14 Pesquisa Anônima.
 export function AvaliarPage() {
   const { user } = useAuth();
 
@@ -75,20 +76,17 @@ export function AvaliarPage() {
           <div className="field">
             <label id="review-meal-label">Refeição</label>
             <div className="segmented" role="group" aria-labelledby="review-meal-label">
-              <button
-                type="button"
-                aria-pressed={meal === 'almoco'}
-                onClick={() => setMeal('almoco')}
-              >
-                Almoço
-              </button>
-              <button
-                type="button"
-                aria-pressed={meal === 'jantar'}
-                onClick={() => setMeal('jantar')}
-              >
-                Jantar
-              </button>
+              {MEALS.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={meal === option}
+                  aria-label={MEAL_LABELS[option]}
+                  onClick={() => setMeal(option)}
+                >
+                  {MEAL_SHORT_LABELS[option]}
+                </button>
+              ))}
             </div>
           </div>
         </div>

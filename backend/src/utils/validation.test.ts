@@ -12,7 +12,8 @@ import {
 // (RNF Integridade dos Dados — ver docs/requisitos-rastreabilidade.md).
 
 describe('isValidMeal', () => {
-  it('aceita almoco e jantar', () => {
+  it('aceita cafe, almoco e jantar', () => {
+    expect(isValidMeal('cafe')).toBe(true);
     expect(isValidMeal('almoco')).toBe(true);
     expect(isValidMeal('jantar')).toBe(true);
   });

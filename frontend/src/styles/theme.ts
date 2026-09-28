@@ -17,6 +17,7 @@ export const colors = {
   red: '#B5432F',
   mustardSoft: '#F6E6BF',
   greenSoft: '#DFE9E0',
+  coffee: '#7A4A2A', // café da manhã
   // Azul institucional UFSC — "chrome" oficial, não usar em elementos de
   // personalidade do RU (estrelas, badges de refeição). Ver CLAUDE.md.
   ufscBlue: '#004F80',

@@ -14,10 +14,15 @@ import {
 import { TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr } from '../../lib/dates';
+import { MEAL_LABELS, MEALS } from '../../lib/meals';
 import { colors } from '../../styles/theme';
-import type { ReviewSummary } from '../../types';
+import type { Meal, ReviewSummary } from '../../types';
 
-const COLORS = { almoco: colors.mustard, jantar: colors.green };
+const COLORS: Record<Meal, string> = {
+  cafe: colors.coffee,
+  almoco: colors.mustard,
+  jantar: colors.green,
+};
 
 // RF09 Dashboard Gerencial / RF11 Gráficos Estatísticos — consome
 // GET /reviews/summary (médias de nota por data/refeição).
@@ -39,7 +44,7 @@ export function AdminDashboard() {
   const chartData = useMemo(() => {
     const byDate = new Map<
       string,
-      { date: string; almoco?: number; jantar?: number; totalAvaliacoes: number }
+      { date: string; totalAvaliacoes: number } & Partial<Record<Meal, number>>
     >();
 
     for (const row of summary) {
@@ -60,15 +65,21 @@ export function AdminDashboard() {
     const overallAverage =
       totalReviews > 0 ? Math.round((weightedSum / totalReviews) * 100) / 100 : 0;
 
-    const byMeal = { almoco: { sum: 0, count: 0 }, jantar: { sum: 0, count: 0 } };
+    const byMeal = Object.fromEntries(MEALS.map((meal) => [meal, { sum: 0, count: 0 }])) as Record<
+      Meal,
+      { sum: number; count: number }
+    >;
     for (const row of summary) {
       byMeal[row.meal].sum += row.averageRating * row.count;
       byMeal[row.meal].count += row.count;
     }
-    const mealAverage = (meal: 'almoco' | 'jantar') =>
+    const mealAverage = (meal: Meal) =>
       byMeal[meal].count > 0 ? byMeal[meal].sum / byMeal[meal].count : 0;
 
-    const bestMeal = mealAverage('almoco') >= mealAverage('jantar') ? 'almoco' : 'jantar';
+    // em caso de empate, fica a refeição que vem antes no dia
+    const bestMeal = MEALS.reduce((best, meal) =>
+      mealAverage(meal) > mealAverage(best) ? meal : best
+    );
 
     return {
       totalReviews,
@@ -129,9 +140,7 @@ export function AdminDashboard() {
           <span className="badge badge-mustard" style={{ alignSelf: 'flex-start' }}>
             Melhor avaliada
           </span>
-          <span className="stat-card__value">
-            {totals.bestMeal === 'almoco' ? 'Almoço' : 'Jantar'}
-          </span>
+          <span className="stat-card__value">{MEAL_LABELS[totals.bestMeal]}</span>
           <span className="stat-card__hint">média {totals.bestMealAverage.toFixed(2)}</span>
         </div>
       </div>
@@ -140,12 +149,12 @@ export function AdminDashboard() {
         <div className="panel-head">
           <h2>Nota média por dia</h2>
           <div className="row" style={{ gap: 'var(--space-3)' }}>
-            <span className="chip">
-              <span className="chip-dot" style={{ background: COLORS.almoco }} /> Almoço
-            </span>
-            <span className="chip">
-              <span className="chip-dot" style={{ background: COLORS.jantar }} /> Jantar
-            </span>
+            {MEALS.map((meal) => (
+              <span key={meal} className="chip">
+                <span className="chip-dot" style={{ background: COLORS[meal] }} />{' '}
+                {MEAL_LABELS[meal]}
+              </span>
+            ))}
           </div>
         </div>
         <div style={{ width: '100%', height: 260 }}>
@@ -156,24 +165,18 @@ export function AdminDashboard() {
               <YAxis domain={[0, 5]} tick={{ fontSize: 11 }} />
               <Tooltip />
               <Legend wrapperStyle={{ display: 'none' }} />
-              <Line
-                type="monotone"
-                dataKey="almoco"
-                name="Almoço"
-                stroke={COLORS.almoco}
-                strokeWidth={2}
-                dot={{ r: 3 }}
-                connectNulls
-              />
-              <Line
-                type="monotone"
-                dataKey="jantar"
-                name="Jantar"
-                stroke={COLORS.jantar}
-                strokeWidth={2}
-                dot={{ r: 3 }}
-                connectNulls
-              />
+              {MEALS.map((meal) => (
+                <Line
+                  key={meal}
+                  type="monotone"
+                  dataKey={meal}
+                  name={MEAL_LABELS[meal]}
+                  stroke={COLORS[meal]}
+                  strokeWidth={2}
+                  dot={{ r: 3 }}
+                  connectNulls
+                />
+              ))}
             </LineChart>
           </ResponsiveContainer>
         </div>

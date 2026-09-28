@@ -2,7 +2,7 @@
 
 O RU Sistema é uma plataforma web (com abordagem PWA para uso mobile) para
 divulgação do cardápio do Restaurante Universitário, coleta de avaliações de
-satisfação dos usuários (almoço e jantar) e um painel administrativo com
+satisfação dos usuários (café da manhã, almoço e jantar) e um painel administrativo com
 dashboards e relatórios para apoiar a gestão do restaurante. É o projeto da
 disciplina de Engenharia de Software (UFSC), da dupla Arthur (Kobetech) e
 Arthur Janing, e cobre o ciclo completo pedido pela proposta da disciplina —

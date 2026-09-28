@@ -24,6 +24,7 @@ describe('getReviewsSummary', () => {
         { date: '2026-09-08', meal: 'almoco', rating: 4 },
         { date: '2026-09-08', meal: 'almoco', rating: 4 },
         { date: '2026-09-08', meal: 'jantar', rating: 3 },
+        { date: '2026-09-08', meal: 'cafe', rating: 5 },
         { date: '2026-09-09', meal: 'almoco', rating: 2 },
       ],
       error: null,
@@ -31,7 +32,9 @@ describe('getReviewsSummary', () => {
 
     const summary = await getReviewsSummary();
 
+    // dentro do mesmo dia, ordem cronológica (café → almoço → jantar), não alfabética
     expect(summary).toEqual([
+      { date: '2026-09-08', meal: 'cafe', averageRating: 5, count: 1 },
       { date: '2026-09-08', meal: 'almoco', averageRating: 4.33, count: 3 },
       { date: '2026-09-08', meal: 'jantar', averageRating: 3, count: 1 },
       { date: '2026-09-09', meal: 'almoco', averageRating: 2, count: 1 },
