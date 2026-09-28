@@ -1,0 +1,117 @@
+import { Meal } from './menu';
+
+// Tipos da avaliação contínua por dimensões (RF05–RF11, RF13, RF14, RF16).
+// Espelha as tabelas de sql/007_create_evaluations.sql.
+
+export type QuestionKind = 'escala' | 'sim_nao';
+
+export const SCALE_VALUES = ['otimo', 'bom', 'regular', 'ruim', 'pessimo'] as const;
+export const YES_NO_VALUES = ['sim', 'nao'] as const;
+
+export type ScaleValue = (typeof SCALE_VALUES)[number];
+export type YesNoValue = (typeof YES_NO_VALUES)[number];
+export type AnswerValue = ScaleValue | YesNoValue;
+
+// Nota numérica de cada ponto da escala, usada nas médias dos gráficos.
+export const SCALE_SCORES: Record<ScaleValue, number> = {
+  otimo: 5,
+  bom: 4,
+  regular: 3,
+  ruim: 2,
+  pessimo: 1,
+};
+
+// Ruim ou Péssimo abrem os motivos ("O que aconteceu?").
+export const NEGATIVE_SCALE_VALUES: readonly AnswerValue[] = ['ruim', 'pessimo'];
+
+export interface QuestionReason {
+  id: string;
+  question_id: string;
+  label: string;
+  position: number;
+  active: boolean;
+}
+
+export interface Question {
+  id: string;
+  code: string;
+  dimension: string;
+  prompt: string;
+  kind: QuestionKind;
+  negative_answer: YesNoValue | null;
+  required: boolean;
+  position: number;
+  active: boolean;
+  reasons: QuestionReason[];
+}
+
+// Payload de POST /evaluations (camelCase, como chega do frontend).
+export interface SubmitAnswerInput {
+  questionId: string;
+  value: AnswerValue;
+  reasonIds?: string[];
+  detail?: string | null;
+}
+
+export interface SubmitEvaluationInput {
+  mealDate: string;
+  meal: Meal;
+  answers: SubmitAnswerInput[];
+  comment?: string | null;
+  deviceId: string;
+}
+
+// Resposta já validada e normalizada, pronta para gravar.
+export interface NormalizedAnswer {
+  question_id: string;
+  value: AnswerValue;
+  detail: string | null;
+  reason_ids: string[];
+}
+
+// Linha de avaliação como vem do Supabase (select aninhado).
+export interface EvaluationRow {
+  id: string;
+  meal_date: string;
+  meal: Meal;
+  comment: string | null;
+  created_at: string;
+  evaluation_answers: {
+    question_id: string;
+    value: AnswerValue;
+    detail: string | null;
+    evaluation_answer_reasons: { reason_id: string }[];
+  }[];
+}
+
+export interface EvaluationFilters {
+  from: string;
+  to: string;
+  meal?: Meal;
+  questionId?: string;
+  reasonId?: string;
+}
+
+export interface QuestionReport {
+  id: string;
+  code: string;
+  dimension: string;
+  prompt: string;
+  kind: QuestionKind;
+  active: boolean;
+  answered: number;
+  counts: Partial<Record<AnswerValue, number>>;
+  // escala: média de 1 a 5; sim_nao: fração (0–1) de respostas não negativas
+  average: number | null;
+  negatives: number;
+  reasons: { id: string; label: string; count: number }[];
+}
+
+export interface EvaluationReport {
+  filters: EvaluationFilters;
+  totalEvaluations: number;
+  withComment: number;
+  questions: QuestionReport[];
+  // por data da refeição: nº de avaliações e média de cada pergunta no dia
+  daily: { date: string; evaluations: number; averages: Record<string, number> }[];
+}

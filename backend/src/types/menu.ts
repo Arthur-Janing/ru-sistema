@@ -7,6 +7,13 @@ export const MEALS = ['cafe', 'almoco', 'jantar'] as const;
 
 export type Meal = (typeof MEALS)[number];
 
+// Rótulos legíveis (CSV/relatórios) — mesmos de frontend/src/lib/meals.ts.
+export const MEAL_LABELS: Record<Meal, string> = {
+  cafe: 'Café da manhã',
+  almoco: 'Almoço',
+  jantar: 'Jantar',
+};
+
 // Informação nutricional opcional de uma refeição (coluna jsonb nutrition_info).
 // Todos os campos são opcionais; valores numéricos >= 0. Validado em
 // utils/validation.ts (isValidNutritionInfo) antes de gravar.

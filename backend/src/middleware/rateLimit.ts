@@ -2,7 +2,9 @@ import rateLimit from 'express-rate-limit';
 
 // RNF Segurança — limite de taxa nas rotas mais expostas a abuso: força
 // bruta de login/cadastro/redefinição de senha, e spam de avaliações (RF14
-// aceita envio anônimo, sem exigir login). Nenhum RF pede isso, mas deixar
+// aceita envio anônimo, sem exigir login). A chave anti-duplicidade por
+// aparelho/conta (utils/dedupe.ts) barra a repetição da mesma refeição; este
+// limite barra o volume. Nenhum RF pede isso, mas deixar
 // essas rotas sem nenhum limite é um buraco real de robustez.
 //
 // Store em memória (padrão da lib): o limite é por instância do processo,
@@ -18,7 +20,7 @@ export const authLimiter = rateLimit({
   message: { error: 'Muitas tentativas. Tente novamente em alguns minutos.' },
 });
 
-export const reviewsLimiter = rateLimit({
+export const evaluationsLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hora
   limit: 20,
   standardHeaders: true,
