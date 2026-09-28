@@ -148,7 +148,7 @@ vocês decidirem o que tratar.
   acima), ainda por rodar no SQL Editor. Baixo impacto na escala de um RU
   (poucas linhas em `profiles`, poucas centenas de linhas em
   `menu_entries`/`evaluations`), sem urgência.
-- 📝 ✅ **Avaliação por dimensões no ar** (deploy de 28/09/2026): migrations
+- ✅ **Avaliação por dimensões no ar** (deploy de 28/09/2026): migrations
   `006`, `007` e `008_drop_reviews.sql` aplicadas no Supabase; a tabela
   antiga `reviews` foi removida (estava vazia).
 
