@@ -1,142 +1,268 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
-import { useAuth } from '../../hooks/useAuth';
-import { todayISO } from '../../lib/dates';
-import { RatingStars } from '../../components/RatingStars';
-import { MEAL_LABELS, MEAL_SHORT_LABELS, MEALS } from '../../lib/meals';
-import type { Meal } from '../../types';
+import { getDeviceId, isNegativeAnswer, type MealOption } from '../../lib/evaluation';
+import type { EvaluationForm, Question } from '../../types';
+import { MealPicker } from './MealPicker';
+import { emptyAnswer, type AnswerDraft } from './draft';
+import { QuestionField } from './QuestionField';
 
-const COMMENT_MAX = 280;
+const COMMENT_MAX = 1000;
 
-// RF05 Pesquisa de Satisfação / RF06 Avaliação do Almoço / RF07 Avaliação do
-// Jantar (e do café da manhã, mesmo fluxo) / RF08 Comentários / RF14 Pesquisa Anônima.
+type Errors = {
+  meal?: string;
+  questions: Record<string, { value?: string; reasons?: string }>;
+};
+
+// Mesmas regras de backend/src/services/evaluation-rules.ts (validateSubmission),
+// para avisar antes de enviar — o backend continua validando de novo.
+function validate(
+  questions: Question[],
+  meal: MealOption | null,
+  answers: Record<string, AnswerDraft>
+): Errors | null {
+  const errors: Errors = { questions: {} };
+  if (!meal) errors.meal = 'Escolha a refeição que você quer avaliar.';
+
+  let answered = 0;
+  for (const question of questions) {
+    const answer = answers[question.id] ?? emptyAnswer;
+    if (!answer.value) {
+      if (question.required) errors.questions[question.id] = { value: 'Responda esta pergunta.' };
+      continue;
+    }
+    answered += 1;
+    if (
+      isNegativeAnswer(question, answer.value) &&
+      question.reasons.length > 0 &&
+      answer.reasonIds.length === 0
+    ) {
+      errors.questions[question.id] = { reasons: 'Marque pelo menos uma opção.' };
+    }
+  }
+
+  if (answered === 0 && !errors.meal && Object.keys(errors.questions).length === 0) {
+    errors.meal = 'Responda pelo menos uma pergunta.';
+  }
+
+  return errors.meal || Object.keys(errors.questions).length > 0 ? errors : null;
+}
+
+// RF05 Pesquisa de Satisfação / RF06–RF07 Avaliação do café, almoço e jantar /
+// RF08 Comentários / RF14 Pesquisa Anônima — avaliação por dimensões em
+// poucos toques, pensada para abrir pelo QR Code no RU.
 export function AvaliarPage() {
-  const { user } = useAuth();
-
-  const [date, setDate] = useState(todayISO());
-  const [meal, setMeal] = useState<Meal>('almoco');
-  const [rating, setRating] = useState(0);
+  const [form, setForm] = useState<EvaluationForm | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [meal, setMeal] = useState<MealOption | null>(null);
+  const [answers, setAnswers] = useState<Record<string, AnswerDraft>>({});
   const [comment, setComment] = useState('');
-  const [anonymous, setAnonymous] = useState(!user);
+  const [errors, setErrors] = useState<Errors | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const [done, setDone] = useState(false);
+  const [attempt, setAttempt] = useState(0); // remonta o formulário ao avaliar outra refeição
+  const summaryRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<EvaluationForm>('/evaluations/form', { auth: false })
+      .then((data) => {
+        if (!cancelled) setForm(data);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setLoadError(
+            err instanceof ApiError ? err.message : 'Não foi possível carregar a avaliação.'
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function updateAnswer(questionId: string, answer: AnswerDraft) {
+    setAnswers((current) => ({ ...current, [questionId]: answer }));
+    // depois da primeira tentativa, revalida enquanto a pessoa corrige
+    if (errors && form)
+      setErrors(validate(form.questions, meal, { ...answers, [questionId]: answer }));
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setError(null);
-    setSuccess(false);
+    if (!form) return;
+    setSubmitError(null);
 
-    if (rating < 1) {
-      setError('Selecione uma nota de 1 a 5 estrelas.');
+    const found = validate(form.questions, meal, answers);
+    setErrors(found);
+    if (found || !meal) {
+      // leva o foco para o resumo de erros (leitor de tela anuncia)
+      requestAnimationFrame(() => summaryRef.current?.focus());
       return;
     }
 
     setSubmitting(true);
     try {
-      // Sem token, a API já trata como anônimo — o toggle só importa para
-      // quem está logado e quer preservar o anonimato mesmo assim.
-      await api.post(
-        '/reviews',
-        { date, meal, rating, comment: comment.trim() || undefined, anonymous: !user || anonymous },
-        { auth: !anonymous }
-      );
-      setSuccess(true);
-      setRating(0);
-      setComment('');
+      await api.post('/evaluations', {
+        mealDate: meal.date,
+        meal: meal.meal,
+        deviceId: getDeviceId(),
+        comment: comment.trim() || undefined,
+        answers: form.questions
+          .filter((q) => answers[q.id]?.value)
+          .map((q) => {
+            const answer = answers[q.id];
+            const negative = isNegativeAnswer(q, answer.value);
+            return {
+              questionId: q.id,
+              value: answer.value,
+              reasonIds: negative ? answer.reasonIds : [],
+              detail: negative ? answer.detail.trim() || undefined : undefined,
+            };
+          }),
+      });
+      setDone(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Não foi possível enviar sua avaliação.');
+      setSubmitError(
+        err instanceof ApiError ? err.message : 'Não foi possível enviar sua avaliação.'
+      );
+      requestAnimationFrame(() => summaryRef.current?.focus());
     } finally {
       setSubmitting(false);
     }
   }
 
+  function reset() {
+    setMeal(null);
+    setAnswers({});
+    setComment('');
+    setErrors(null);
+    setSubmitError(null);
+    setDone(false);
+    setAttempt((n) => n + 1);
+  }
+
+  if (loadError) {
+    return (
+      <div className="page">
+        <p className="notice notice--error">
+          <TriangleAlert size={18} />
+          {loadError}
+        </p>
+      </div>
+    );
+  }
+
+  if (!form) {
+    return (
+      <div className="page" aria-busy="true">
+        <div className="skeleton" style={{ height: 180 }} />
+        <div className="skeleton" style={{ height: 260 }} />
+      </div>
+    );
+  }
+
+  if (done) {
+    return (
+      <div className="page">
+        <div className="panel stack" role="status">
+          <p className="notice notice--success">
+            <CircleCheck size={18} />
+            Avaliação enviada. Obrigado por ajudar a melhorar o RU!
+          </p>
+          <button type="button" className="btn" onClick={reset}>
+            Avaliar outra refeição
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const errorCount =
+    (errors?.meal ? 1 : 0) +
+    Object.values(errors?.questions ?? {}).filter((e) => e.value || e.reasons).length;
+
   return (
     <div className="page">
       <header className="page-head">
         <h1>Avaliar refeição</h1>
-        <p className="muted">Sua opinião ajuda a melhorar o cardápio do RU.</p>
+        <p className="muted">
+          Leva menos de um minuto. A avaliação é anônima: não guardamos quem respondeu.
+        </p>
       </header>
 
-      <form onSubmit={handleSubmit} className="panel stack">
-        <div className="grid-2">
-          <div className="field">
-            <label htmlFor="review-date">Data</label>
-            <input
-              id="review-date"
-              type="date"
-              className="input"
-              value={date}
-              max={todayISO()}
-              onChange={(e) => setDate(e.target.value || todayISO())}
-            />
-          </div>
-
-          <div className="field">
-            <label id="review-meal-label">Refeição</label>
-            <div className="segmented" role="group" aria-labelledby="review-meal-label">
-              {MEALS.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  aria-pressed={meal === option}
-                  aria-label={MEAL_LABELS[option]}
-                  onClick={() => setMeal(option)}
-                >
-                  {MEAL_SHORT_LABELS[option]}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="field">
-          <label>Nota</label>
-          <RatingStars value={rating} onChange={setRating} />
-        </div>
-
-        <div className="field">
-          <label htmlFor="review-comment">Comentário (opcional)</label>
-          <textarea
-            id="review-comment"
-            className="input"
-            rows={3}
-            value={comment}
-            maxLength={COMMENT_MAX}
-            onChange={(e) => setComment(e.target.value)}
-            placeholder="Conte o que achou da refeição…"
+      <form key={attempt} onSubmit={handleSubmit} className="stack" noValidate>
+        <section className="panel">
+          <MealPicker
+            today={form.today}
+            retroDays={form.retroDays}
+            value={meal}
+            onChange={(next) => {
+              setMeal(next);
+              if (errors) setErrors(validate(form.questions, next, answers));
+            }}
+            error={errors?.meal}
           />
-          <span className="muted" style={{ alignSelf: 'flex-end', fontSize: '0.75rem' }}>
-            {comment.length}/{COMMENT_MAX}
-          </span>
-        </div>
+        </section>
 
-        {user ? (
-          <label className="checkbox-field">
-            <input
-              type="checkbox"
-              checked={anonymous}
-              onChange={(e) => setAnonymous(e.target.checked)}
+        <section className="panel stack" aria-labelledby="perguntas-titulo">
+          <h2 id="perguntas-titulo" style={{ fontSize: '1rem' }}>
+            Como foi?
+          </h2>
+          <p className="muted" style={{ fontSize: '0.85rem' }}>
+            Responda o que quiser — só as marcadas com * são obrigatórias.
+          </p>
+          {form.questions.map((question) => (
+            <QuestionField
+              key={question.id}
+              question={question}
+              answer={answers[question.id] ?? emptyAnswer}
+              onChange={(answer) => updateAnswer(question.id, answer)}
+              errors={errors?.questions[question.id] ?? {}}
             />
-            Enviar de forma anônima
-          </label>
-        ) : (
-          <p className="muted">Você não está logado — esta avaliação será enviada como anônima.</p>
-        )}
+          ))}
+        </section>
 
-        {error && (
-          <p className="notice notice--error">
-            <TriangleAlert size={18} />
-            {error}
-          </p>
-        )}
-        {success && (
-          <p className="notice notice--success">
-            <CircleCheck size={18} />
-            Avaliação enviada. Obrigado pelo retorno!
-          </p>
-        )}
+        <section className="panel stack">
+          <div className="field">
+            <label htmlFor="comentario">Quer deixar algum elogio, sugestão ou comentário?</label>
+            <textarea
+              id="comentario"
+              className="input"
+              rows={3}
+              maxLength={COMMENT_MAX}
+              value={comment}
+              aria-describedby="comentario-aviso"
+              onChange={(e) => setComment(e.target.value)}
+            />
+            <p id="comentario-aviso" className="muted" style={{ fontSize: '0.8rem' }}>
+              Opcional. Este espaço é para avaliar o serviço do RU e não substitui a{' '}
+              <a href="https://ouvidoria.ufsc.br" target="_blank" rel="noreferrer">
+                Ouvidoria da UFSC
+              </a>{' '}
+              nem os canais formais de denúncia. Não escreva dados pessoais.
+            </p>
+          </div>
+        </section>
+
+        <div ref={summaryRef} tabIndex={-1} className="stack--tight" aria-live="assertive">
+          {errorCount > 0 && (
+            <p className="notice notice--error">
+              <TriangleAlert size={18} />
+              {errorCount === 1
+                ? 'Falta 1 item para enviar — veja a indicação acima.'
+                : `Faltam ${errorCount} itens para enviar — veja as indicações acima.`}
+            </p>
+          )}
+          {submitError && (
+            <p className="notice notice--error">
+              <TriangleAlert size={18} />
+              {submitError}
+            </p>
+          )}
+        </div>
 
         <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
           {submitting ? 'Enviando…' : 'Enviar avaliação'}
