@@ -12,26 +12,34 @@ describe('toISO', () => {
 });
 
 describe('weekRange', () => {
-  it('devolve segunda a sexta da semana que contém a data (RU não serve fim de semana)', () => {
+  it('devolve segunda a domingo da semana que contém a data (RU abre todos os dias)', () => {
     // 2026-09-10 é uma quinta-feira
     const { from, to, days } = weekRange('2026-09-10');
     expect(from).toBe('2026-09-07'); // segunda
-    expect(to).toBe('2026-09-11'); // sexta
-    expect(days).toEqual(['2026-09-07', '2026-09-08', '2026-09-09', '2026-09-10', '2026-09-11']);
+    expect(to).toBe('2026-09-13'); // domingo
+    expect(days).toEqual([
+      '2026-09-07',
+      '2026-09-08',
+      '2026-09-09',
+      '2026-09-10',
+      '2026-09-11',
+      '2026-09-12',
+      '2026-09-13',
+    ]);
   });
 
-  it('quando a data cai num domingo, volta pra segunda da mesma semana', () => {
-    // 2026-09-13 é domingo -> semana deve ser 07 a 11/09
+  it('quando a data cai num domingo, a semana é a que termina nele', () => {
+    // 2026-09-13 é domingo -> semana deve ser 07 a 13/09
     const { from, to } = weekRange('2026-09-13');
     expect(from).toBe('2026-09-07');
-    expect(to).toBe('2026-09-11');
+    expect(to).toBe('2026-09-13');
   });
 
-  it('quando a data cai num sábado, a semana termina nessa mesma sexta', () => {
-    // 2026-09-12 é sábado -> semana deve ser 07 a 11/09
+  it('quando a data cai num sábado, a semana vai de segunda ao domingo seguinte', () => {
+    // 2026-09-12 é sábado -> semana deve ser 07 a 13/09
     const { from, to } = weekRange('2026-09-12');
     expect(from).toBe('2026-09-07');
-    expect(to).toBe('2026-09-11');
+    expect(to).toBe('2026-09-13');
   });
 });
 

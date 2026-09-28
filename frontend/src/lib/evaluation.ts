@@ -56,11 +56,6 @@ export function addDays(iso: string, days: number) {
   return toISO(date);
 }
 
-function isWeekend(iso: string) {
-  const weekday = fromISO(iso).getDay();
-  return weekday === 0 || weekday === 6;
-}
-
 // ---------- Sugestão da refeição mais provável ----------
 
 // Refeição "em andamento ou recém-terminada" pela hora do dia — quem avalia
@@ -78,9 +73,9 @@ export interface MealOption {
 
 /**
  * Lista as refeições mais recentes, da provável para trás (ex.: às 13h:
- * Hoje–Almoço, Hoje–Café, Ontem–Jantar, Ontem–Almoço). Pula fim de semana
- * nos dias anteriores (o RU não serve — ver lib/dates.ts, weekRange) e
- * respeita a janela retroativa. Outras refeições da janela ficam na opção
+ * Hoje–Almoço, Hoje–Café, Ontem–Jantar, Ontem–Almoço), respeitando a
+ * janela retroativa. Não pula fim de semana: o RU de Araranguá abre todos
+ * os dias (ver lib/dates.ts, weekRange). Outras refeições da janela ficam na opção
  * "Outra refeição recente".
  */
 export function suggestMeals(
@@ -95,12 +90,10 @@ export function suggestMeals(
   let index = MEALS.indexOf(mealForHour(hour));
 
   while (suggestions.length < count && date >= earliest) {
-    if (date === today || !isWeekend(date)) {
-      suggestions.push({ date, meal: MEALS[index] });
-    }
+    suggestions.push({ date, meal: MEALS[index] });
 
     index -= 1;
-    if (index < 0 || (date !== today && isWeekend(date))) {
+    if (index < 0) {
       date = addDays(date, -1);
       index = MEALS.length - 1;
     }

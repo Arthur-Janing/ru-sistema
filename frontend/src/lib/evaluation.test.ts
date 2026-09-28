@@ -22,13 +22,13 @@ describe('suggestMeals', () => {
     ]);
   });
 
-  it('na segunda de manhã pula o fim de semana', () => {
+  it('na segunda de manhã sugere o domingo (o RU abre todos os dias)', () => {
     // 2026-09-28 é segunda-feira
     expect(suggestMeals('2026-09-28', 8, 3)).toEqual([
       { date: '2026-09-28', meal: 'cafe' },
-      { date: '2026-09-25', meal: 'jantar' },
-      { date: '2026-09-25', meal: 'almoco' },
-      { date: '2026-09-25', meal: 'cafe' },
+      { date: '2026-09-27', meal: 'jantar' },
+      { date: '2026-09-27', meal: 'almoco' },
+      { date: '2026-09-27', meal: 'cafe' },
     ]);
   });
 

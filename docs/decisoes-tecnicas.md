@@ -199,11 +199,19 @@ aqui:
   descaracterizaria a identidade "quadro de cardápio" que é parte do
   requisito original (ver CLAUDE.md).
 
-**Rodapé institucional**: adicionamos `Footer.tsx` citando o vínculo real do
-RU à Pró-Reitoria de Permanência e Assuntos Estudantis (PRAE) — confirmado
-via busca (`prae.ufsc.br/restaurante-universitario/`) — e o endereço do
-campus principal (Campus Universitário Reitor João David Ferreira Lima,
-Trindade, Florianópolis/SC — endereço público, não inventado). Também
+**Rodapé institucional**: `Footer.tsx` cita o RU do **Campus Araranguá**
+como serviço da Pró-Reitoria de Permanência e Assuntos Estudantis (PRAE),
+acompanhado pela Coordenadoria de Serviços Integrados de Apoio ao Estudante
+(CIAE), e o endereço da unidade Jardim das Avenidas (Rod. Gov. Jorge
+Lacerda, 3201, Jardim das Avenidas, Araranguá/SC, CEP 88906-072). Tudo
+conferido em `ara.ufsc.br` e `ara.ufsc.br/ciae` ("A PRAE disponibiliza no
+Campus de Araranguá o serviço de Restaurante Universitário"). A primeira
+versão citava o campus de Florianópolis; mudou quando o projeto passou a
+atender o pedido da CIAE de Araranguá. A mesma página informa que o RU de
+Araranguá funciona todos os dias, inclusive sábados, domingos e feriados —
+por isso a semana do cardápio (`lib/dates.ts`, `weekRange`) vai de segunda
+a domingo e a sugestão de refeição da tela Avaliar não pula fim de semana.
+Também
 incluímos, no mesmo rodapé, um aviso discreto de que o sistema é um
 protótipo acadêmico (disciplina de Engenharia de Software) e não um canal
 oficial de comunicação da UFSC — consciente de que, quanto mais a identidade
