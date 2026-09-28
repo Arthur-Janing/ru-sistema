@@ -23,6 +23,11 @@ const mocks = vi.hoisted(() => {
     // consultas de lista (sem single()) e chamadas RPC
     list: vi.fn(),
     rpc: vi.fn(),
+    // Supabase Storage (imagens das denúncias)
+    storageFrom: vi.fn(),
+    upload: vi.fn(),
+    remove: vi.fn(),
+    createSignedUrls: vi.fn(),
   };
 });
 
@@ -58,6 +63,16 @@ vi.mock('../lib/supabase', () => {
     supabase: {
       from: () => makeBuilder(),
       rpc: mocks.rpc,
+      storage: {
+        from: (bucket: string) => {
+          mocks.storageFrom(bucket);
+          return {
+            upload: mocks.upload,
+            remove: mocks.remove,
+            createSignedUrls: mocks.createSignedUrls,
+          };
+        },
+      },
       auth: {
         getUser: mocks.getUser,
         admin: {
@@ -134,7 +149,16 @@ beforeEach(() => {
   mocks.list.mockReturnValue({ data: [], error: null });
   mocks.rpc.mockReset();
   mocks.rpc.mockResolvedValue({ data: 'avaliacao-1', error: null });
+  for (const fn of [mocks.storageFrom, mocks.upload, mocks.remove, mocks.createSignedUrls]) {
+    fn.mockReset();
+  }
+  mocks.upload.mockResolvedValue({ data: {}, error: null });
+  mocks.remove.mockResolvedValue({ data: [], error: null });
+  mocks.createSignedUrls.mockResolvedValue({ data: [], error: null });
 });
+
+// "JPEG" mínimo (só o cabeçalho) — o backend decide o tipo pelos bytes.
+const JPEG_B64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString('base64');
 
 // Pergunta ativa como o Supabase devolve em GET /evaluations/form.
 const comida = {
@@ -212,6 +236,56 @@ describe('rotas públicas (não exigem login)', () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code: '23505', message: 'duplicate' } });
     const res = await call('post', '/evaluations').send(evaluation());
     expect(res.status).toBe(409);
+  });
+
+  it('POST /evaluations com denúncia e imagem sobe no bucket privado e grava o caminho', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+    const res = await call('post', '/evaluations').send(
+      evaluation({
+        comment: 'Barata perto do buffet',
+        commentKind: 'denuncia',
+        attachments: [{ data: `data:image/jpeg;base64,${JPEG_B64}` }],
+      })
+    );
+    expect(res.status).toBe(201);
+
+    expect(mocks.storageFrom).toHaveBeenCalledWith('evaluation-attachments');
+    const [path, buffer, options] = mocks.upload.mock.calls[0];
+    expect(path).toMatch(/^\d{4}-\d{2}\/[0-9a-f-]{36}\.jpg$/);
+    expect(Buffer.isBuffer(buffer)).toBe(true);
+    expect(options).toMatchObject({ contentType: 'image/jpeg', upsert: false });
+
+    const [fn, args] = mocks.rpc.mock.calls[0];
+    expect(fn).toBe('submit_evaluation_v2');
+    expect(args).toMatchObject({
+      p_comment_kind: 'denuncia',
+      p_attachments: [{ storage_path: path, content_type: 'image/jpeg', size_bytes: 7 }],
+    });
+  });
+
+  it('se a gravação falhar depois do upload, apaga as imagens (sem arquivo órfão)', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: '23505', message: 'duplicate' } });
+    const res = await call('post', '/evaluations').send(
+      evaluation({ comment: 'Foto da mesa', attachments: [{ data: JPEG_B64 }] })
+    );
+    expect(res.status).toBe(409);
+    expect(mocks.remove).toHaveBeenCalledWith([mocks.upload.mock.calls[0][0]]);
+  });
+
+  it('aceita corpo grande só em /evaluations (imagens); outras rotas seguem com 100 KB', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+    const bigJpeg = Buffer.concat([
+      Buffer.from([0xff, 0xd8, 0xff]),
+      Buffer.alloc(1024 * 1024),
+    ]).toString('base64');
+    const ok = await call('post', '/evaluations').send(
+      evaluation({ comment: 'Foto grande', attachments: [{ data: bigJpeg }] })
+    );
+    expect(ok.status).toBe(201);
+
+    const tooBig = await call('post', '/auth/login').send({ email: 'x'.repeat(200 * 1024) });
+    expect(tooBig.status).toBe(413);
   });
 });
 
@@ -342,6 +416,41 @@ describe('usuário logado com papel "admin"', () => {
         .send({ ...base, nutritionInfo });
       expect(res.status, JSON.stringify(nutritionInfo)).toBe(400);
     }
+  });
+
+  it('GET /evaluations devolve as imagens como URL assinada, nunca o caminho do bucket', async () => {
+    mocks.list.mockReturnValue({
+      data: [
+        {
+          id: 'e1',
+          meal_date: '2026-09-10',
+          meal: 'almoco',
+          comment: 'Barata',
+          comment_kind: 'denuncia',
+          created_at: '2026-09-10T15:00:00Z',
+          evaluation_answers: [],
+          evaluation_attachments: [
+            { id: 'a1', storage_path: '2026-09/x.jpg', content_type: 'image/jpeg' },
+          ],
+        },
+      ],
+      error: null,
+    });
+    mocks.createSignedUrls.mockResolvedValue({
+      data: [{ path: '2026-09/x.jpg', signedUrl: 'https://assinada.example/x.jpg?token=1' }],
+      error: null,
+    });
+
+    const res = await call('get', '/evaluations?commentKind=denuncia').set(
+      'Authorization',
+      'Bearer token-valido'
+    );
+    expect(res.status).toBe(200);
+    expect(res.body[0].attachments).toEqual([
+      { id: 'a1', url: 'https://assinada.example/x.jpg?token=1' },
+    ]);
+    expect(JSON.stringify(res.body)).not.toContain('storage_path');
+    expect(mocks.createSignedUrls).toHaveBeenCalledWith(['2026-09/x.jpg'], 3600);
   });
 
   it('PATCH /auth/users/:id/role chega até a validação de input (400 com role inválido)', async () => {
