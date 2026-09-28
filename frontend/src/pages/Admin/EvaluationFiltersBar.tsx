@@ -1,0 +1,99 @@
+import { MEAL_LABELS, MEALS } from '../../lib/meals';
+import type { EvaluationFilters, Meal, Question } from '../../types';
+
+interface Props {
+  filters: EvaluationFilters;
+  onChange: (filters: EvaluationFilters) => void;
+  questions: Question[];
+  // o dashboard não filtra por motivo (mostra todos); o histórico sim
+  showReason?: boolean;
+}
+
+// Filtros do painel (RF09/RF10/RF16): período da refeição, refeição,
+// indicador e motivo — numa linha só, acima dos resultados.
+export function EvaluationFiltersBar({ filters, onChange, questions, showReason = true }: Props) {
+  const selectedQuestion = questions.find((q) => q.id === filters.questionId);
+
+  return (
+    <div className="filters-bar" role="group" aria-label="Filtros">
+      <div className="field">
+        <label htmlFor="filtro-de">De</label>
+        <input
+          id="filtro-de"
+          type="date"
+          className="input"
+          value={filters.from}
+          max={filters.to}
+          onChange={(e) => e.target.value && onChange({ ...filters, from: e.target.value })}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="filtro-ate">Até</label>
+        <input
+          id="filtro-ate"
+          type="date"
+          className="input"
+          value={filters.to}
+          min={filters.from}
+          onChange={(e) => e.target.value && onChange({ ...filters, to: e.target.value })}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="filtro-refeicao">Refeição</label>
+        <select
+          id="filtro-refeicao"
+          className="input"
+          value={filters.meal ?? ''}
+          onChange={(e) =>
+            onChange({ ...filters, meal: (e.target.value || undefined) as Meal | undefined })
+          }
+        >
+          <option value="">Todas</option>
+          {MEALS.map((meal) => (
+            <option key={meal} value={meal}>
+              {MEAL_LABELS[meal]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="filtro-indicador">Indicador</label>
+        <select
+          id="filtro-indicador"
+          className="input"
+          value={filters.questionId ?? ''}
+          onChange={(e) =>
+            onChange({ ...filters, questionId: e.target.value || undefined, reasonId: undefined })
+          }
+        >
+          <option value="">Todos</option>
+          {questions.map((q) => (
+            <option key={q.id} value={q.id}>
+              {q.dimension}
+              {q.active ? '' : ' (desativado)'}
+            </option>
+          ))}
+        </select>
+      </div>
+      {showReason && (
+        <div className="field">
+          <label htmlFor="filtro-motivo">Motivo</label>
+          <select
+            id="filtro-motivo"
+            className="input"
+            value={filters.reasonId ?? ''}
+            disabled={!selectedQuestion || selectedQuestion.reasons.length === 0}
+            onChange={(e) => onChange({ ...filters, reasonId: e.target.value || undefined })}
+          >
+            <option value="">{selectedQuestion ? 'Todos' : 'Escolha um indicador'}</option>
+            {selectedQuestion?.reasons.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+    </div>
+  );
+}

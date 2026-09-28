@@ -1,0 +1,106 @@
+import { Request, Response } from 'express';
+import * as evaluationsService from '../services/evaluations.service';
+import { EvaluationFilters } from '../types/evaluation';
+import { addDays, todayInRuTimeZone } from '../utils/dates';
+import { handleServiceError } from '../utils/service-error';
+import { isValidDate, isValidMeal } from '../utils/validation';
+
+// Período padrão dos relatórios quando o painel não informa from/to.
+const DEFAULT_PERIOD_DAYS = 30;
+const MAX_PERIOD_DAYS = 366;
+
+// Lê os filtros comuns de relatório/histórico/exportação da query string.
+// Devolve uma mensagem de erro (400) ou os filtros normalizados.
+export function parseFilters(query: Request['query']): EvaluationFilters | string {
+  const today = todayInRuTimeZone();
+  const to = query.to ?? today;
+  const from =
+    query.from ?? addDays(typeof to === 'string' ? to : today, -(DEFAULT_PERIOD_DAYS - 1));
+
+  if (!isValidDate(from) || !isValidDate(to)) {
+    return 'from e to devem estar no formato YYYY-MM-DD';
+  }
+  if (from > to) {
+    return 'from deve ser anterior ou igual a to';
+  }
+  if (addDays(from, MAX_PERIOD_DAYS) < to) {
+    return `O período máximo é de ${MAX_PERIOD_DAYS} dias`;
+  }
+
+  const filters: EvaluationFilters = { from, to };
+
+  if (query.meal !== undefined && query.meal !== '') {
+    if (!isValidMeal(query.meal)) return "meal deve ser 'cafe', 'almoco' ou 'jantar'";
+    filters.meal = query.meal;
+  }
+  if (typeof query.questionId === 'string' && query.questionId !== '') {
+    filters.questionId = query.questionId;
+  }
+  if (typeof query.reasonId === 'string' && query.reasonId !== '') {
+    filters.reasonId = query.reasonId;
+  }
+
+  return filters;
+}
+
+// Formulário público: perguntas ativas, motivos e janela retroativa.
+export async function form(_req: Request, res: Response) {
+  try {
+    return res.json(await evaluationsService.getForm());
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF05–RF08, RF14 — envia uma avaliação. Pública (não exige login); se vier
+// um token válido, a conta é usada só para barrar avaliação repetida.
+export async function create(req: Request, res: Response) {
+  const userId = await evaluationsService.resolveUserIdFromToken(req.headers.authorization);
+
+  try {
+    const created = await evaluationsService.submitEvaluation(req.body, userId);
+    return res.status(201).json(created);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF10/RF16 — histórico filtrável. Só admin.
+export async function list(req: Request, res: Response) {
+  const filters = parseFilters(req.query);
+  if (typeof filters === 'string') return res.status(400).json({ error: filters });
+
+  try {
+    return res.json(await evaluationsService.listEvaluations(filters));
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF09/RF11 — indicadores e recorrências. Só admin.
+export async function report(req: Request, res: Response) {
+  const filters = parseFilters(req.query);
+  if (typeof filters === 'string') return res.status(400).json({ error: filters });
+
+  try {
+    return res.json(await evaluationsService.getReport(filters));
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF13 — exportação CSV com os mesmos filtros do painel. Só admin.
+export async function exportCsv(req: Request, res: Response) {
+  const filters = parseFilters(req.query);
+  if (typeof filters === 'string') return res.status(400).json({ error: filters });
+
+  try {
+    const { csv, filename } = await evaluationsService.exportCsv(filters);
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.status(200).send(csv);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}

@@ -132,7 +132,7 @@ vocês decidirem o que tratar.
   configuração de dashboard, não SQL: Authentication → Policies (ou
   Providers, dependendo da versão do painel) → ativar "Leaked password
   protection". Grátis, recomendo ativar antes da entrega.
-- ℹ️ `public.reviews` tem RLS ligado mas nenhuma policy — **isso é
+- ℹ️ `public.reviews` (e as tabelas de avaliação da migration 007) têm RLS ligado mas nenhuma policy — **isso é
   intencional**, não um bug: o backend só acessa essa tabela via service
   role (que ignora RLS), e sem nenhuma policy a chave anônima não
   consegue ler nem escrever nada na tabela, que é o comportamento querido
@@ -147,7 +147,10 @@ vocês decidirem o que tratar.
   (`004_add_fk_indexes.sql` e `005_optimize_profiles_rls.sql`, seção 1
   acima), ainda por rodar no SQL Editor. Baixo impacto na escala de um RU
   (poucas linhas em `profiles`, poucas centenas de linhas em
-  `menu_entries`/`reviews`), sem urgência.
+  `menu_entries`/`evaluations`), sem urgência.
+- 📝 **Depois do deploy da avaliação por dimensões**, rodar
+  `008_drop_reviews.sql` (remove a tabela antiga `reviews`; aborta se houver
+  dados nela).
 
 ## 6. Checklist manual de PWA (não dá pra automatizar daqui)
 

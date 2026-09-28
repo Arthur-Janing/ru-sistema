@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -14,195 +13,379 @@ import {
 import { TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr } from '../../lib/dates';
-import { MEAL_LABELS, MEALS } from '../../lib/meals';
+import { SCALE_OPTIONS, YES_NO_OPTIONS } from '../../lib/evaluation';
+import { MEAL_LABELS } from '../../lib/meals';
 import { colors } from '../../styles/theme';
-import type { Meal, ReviewSummary } from '../../types';
+import type {
+  AnswerValue,
+  EvaluationFilters,
+  EvaluationReport,
+  Question,
+  QuestionReport,
+} from '../../types';
+import { EvaluationFiltersBar } from './EvaluationFiltersBar';
+import { filtersQuery } from './filters';
 
-const COLORS: Record<Meal, string> = {
-  cafe: colors.coffee,
-  almoco: colors.mustard,
-  jantar: colors.green,
+// Escala divergente Ótimo → Péssimo: dois braços (verde / vermelho, cores de
+// sucesso/erro do projeto) com o aço neutro no meio. Contraste baixo nos
+// tons claros é compensado pelos números sempre visíveis ao lado.
+const ANSWER_COLORS: Record<AnswerValue, string> = {
+  otimo: colors.green,
+  bom: '#8FAE93',
+  regular: colors.steel,
+  ruim: '#D98C7C',
+  pessimo: colors.red,
+  sim: colors.green,
+  nao: colors.red,
 };
 
-// RF09 Dashboard Gerencial / RF11 Gráficos Estatísticos — consome
-// GET /reviews/summary (médias de nota por data/refeição).
-export function AdminDashboard() {
-  const [summary, setSummary] = useState<ReviewSummary[]>([]);
-  const [loading, setLoading] = useState(true);
+function shortDate(iso: string) {
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+}
+
+function percent(part: number, total: number) {
+  return total > 0 ? Math.round((part / total) * 100) : 0;
+}
+
+function resultLabel(q: QuestionReport) {
+  if (q.average === null) return '—';
+  return q.kind === 'escala'
+    ? `${q.average.toFixed(2)} de 5`
+    : `${Math.round(q.average * 100)}% sem problema`;
+}
+
+function negativeLabel(q: Pick<QuestionReport, 'kind'>) {
+  return q.kind === 'escala' ? 'Ruim/Péssimo' : 'resposta negativa';
+}
+
+interface Props {
+  filters: EvaluationFilters;
+  onFiltersChange: (filters: EvaluationFilters) => void;
+  questions: Question[];
+}
+
+// RF09 Dashboard Gerencial / RF11 Gráficos Estatísticos — indicadores por
+// dimensão, recorrência dos motivos das respostas negativas e tendência,
+// com filtros de período, refeição e indicador.
+export function AdminDashboard({ filters, onFiltersChange, questions }: Props) {
+  // guarda a query que gerou o relatório, para saber se ele está desatualizado
+  const [loaded, setLoaded] = useState<{ query: string; report: EvaluationReport } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const query = filtersQuery({ ...filters, reasonId: undefined });
 
   useEffect(() => {
+    let cancelled = false;
     api
-      .get<ReviewSummary[]>('/reviews/summary')
-      .then(setSummary)
-      .catch((err) =>
-        setError(err instanceof ApiError ? err.message : 'Não foi possível carregar o dashboard')
-      )
-      .finally(() => setLoading(false));
-  }, []);
-
-  const chartData = useMemo(() => {
-    const byDate = new Map<
-      string,
-      { date: string; totalAvaliacoes: number } & Partial<Record<Meal, number>>
-    >();
-
-    for (const row of summary) {
-      const entry = byDate.get(row.date) ?? { date: row.date, totalAvaliacoes: 0 };
-      entry[row.meal] = row.averageRating;
-      entry.totalAvaliacoes += row.count;
-      byDate.set(row.date, entry);
-    }
-
-    return Array.from(byDate.values())
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .map((row) => ({ ...row, label: formatDatePtBr(row.date) }));
-  }, [summary]);
-
-  const totals = useMemo(() => {
-    const totalReviews = summary.reduce((acc, row) => acc + row.count, 0);
-    const weightedSum = summary.reduce((acc, row) => acc + row.averageRating * row.count, 0);
-    const overallAverage =
-      totalReviews > 0 ? Math.round((weightedSum / totalReviews) * 100) / 100 : 0;
-
-    const byMeal = Object.fromEntries(MEALS.map((meal) => [meal, { sum: 0, count: 0 }])) as Record<
-      Meal,
-      { sum: number; count: number }
-    >;
-    for (const row of summary) {
-      byMeal[row.meal].sum += row.averageRating * row.count;
-      byMeal[row.meal].count += row.count;
-    }
-    const mealAverage = (meal: Meal) =>
-      byMeal[meal].count > 0 ? byMeal[meal].sum / byMeal[meal].count : 0;
-
-    // em caso de empate, fica a refeição que vem antes no dia
-    const bestMeal = MEALS.reduce((best, meal) =>
-      mealAverage(meal) > mealAverage(best) ? meal : best
-    );
-
-    return {
-      totalReviews,
-      overallAverage,
-      bestMeal,
-      bestMealAverage: mealAverage(bestMeal),
+      .get<EvaluationReport>(`/evaluations/report?${query}`)
+      .then((data) => {
+        if (!cancelled) {
+          setLoaded({ query, report: data });
+          setError(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof ApiError ? err.message : 'Não foi possível carregar o dashboard');
+        }
+      });
+    return () => {
+      cancelled = true;
     };
-  }, [summary]);
+  }, [query]);
 
-  if (loading) {
-    return (
-      <div className="stack" aria-busy="true">
-        <div className="stat-grid">
-          <div className="skeleton" style={{ height: 92 }} />
-          <div className="skeleton" style={{ height: 92 }} />
-          <div className="skeleton" style={{ height: 92 }} />
-        </div>
-        <div className="skeleton" style={{ height: 260 }} />
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <p className="notice notice--error">
-        <TriangleAlert size={18} />
-        {error}
-      </p>
-    );
-  }
-
-  if (summary.length === 0) {
-    return (
-      <div className="empty-state panel">
-        <p>Ainda não há avaliações registradas.</p>
-      </div>
-    );
-  }
+  const report = loaded?.query === query ? loaded.report : null;
 
   return (
     <div className="stack">
+      <EvaluationFiltersBar
+        filters={filters}
+        onChange={onFiltersChange}
+        questions={questions}
+        showReason={false}
+      />
+
+      {error && (
+        <p className="notice notice--error">
+          <TriangleAlert size={18} />
+          {error}
+        </p>
+      )}
+
+      {!error && !report && (
+        <div className="stack" aria-busy="true">
+          <div className="stat-grid">
+            <div className="skeleton" style={{ height: 92 }} />
+            <div className="skeleton" style={{ height: 92 }} />
+            <div className="skeleton" style={{ height: 92 }} />
+          </div>
+          <div className="skeleton" style={{ height: 260 }} />
+        </div>
+      )}
+
+      {!error && report && <DashboardBody report={report} filters={filters} />}
+    </div>
+  );
+}
+
+function DashboardBody({
+  report,
+  filters,
+}: {
+  report: EvaluationReport;
+  filters: EvaluationFilters;
+}) {
+  const period = `${formatDatePtBr(filters.from)} a ${formatDatePtBr(filters.to)}`;
+  const scope = `${filters.meal ? MEAL_LABELS[filters.meal] : 'Todas as refeições'} · ${period}`;
+
+  if (report.totalEvaluations === 0) {
+    return (
+      <div className="empty-state panel">
+        <p>Nenhuma avaliação neste período ({scope}).</p>
+      </div>
+    );
+  }
+
+  const answered = report.questions.reduce((acc, q) => acc + q.answered, 0);
+  const negatives = report.questions.reduce((acc, q) => acc + q.negatives, 0);
+  const overall =
+    report.questions.find((q) => q.code === 'experiencia_geral' && q.average !== null) ??
+    report.questions.find((q) => q.kind === 'escala' && q.average !== null);
+
+  const trendQuestion =
+    report.questions.find((q) => q.id === filters.questionId) ?? overall ?? report.questions[0];
+
+  const withProblems = report.questions
+    .filter((q) => q.negatives > 0)
+    .sort((a, b) => b.negatives - a.negatives);
+
+  return (
+    <>
       <div className="stat-grid">
         <div className="stat-card">
           <span className="badge badge-mustard" style={{ alignSelf: 'flex-start' }}>
-            Total
+            Avaliações
           </span>
-          <span className="stat-card__value">{totals.totalReviews}</span>
-          <span className="stat-card__hint">avaliações recebidas no período</span>
+          <span className="stat-card__value">{report.totalEvaluations}</span>
+          <span className="stat-card__hint">{scope}</span>
         </div>
-        <div className="stat-card">
-          <span className="badge badge-green" style={{ alignSelf: 'flex-start' }}>
-            Nota média geral
-          </span>
-          <span className="stat-card__value">{totals.overallAverage.toFixed(2)}</span>
-          <span className="stat-card__hint">de 5 estrelas, ponderada por volume</span>
-        </div>
-        <div className="stat-card">
-          <span className="badge badge-mustard" style={{ alignSelf: 'flex-start' }}>
-            Melhor avaliada
-          </span>
-          <span className="stat-card__value">{MEAL_LABELS[totals.bestMeal]}</span>
-          <span className="stat-card__hint">média {totals.bestMealAverage.toFixed(2)}</span>
-        </div>
-      </div>
-
-      <div className="panel">
-        <div className="panel-head">
-          <h2>Nota média por dia</h2>
-          <div className="row" style={{ gap: 'var(--space-3)' }}>
-            {MEALS.map((meal) => (
-              <span key={meal} className="chip">
-                <span className="chip-dot" style={{ background: COLORS[meal] }} />{' '}
-                {MEAL_LABELS[meal]}
-              </span>
-            ))}
+        {overall && (
+          <div className="stat-card">
+            <span className="badge badge-green" style={{ alignSelf: 'flex-start' }}>
+              {overall.dimension}
+            </span>
+            <span className="stat-card__value">{overall.average?.toFixed(2)}</span>
+            <span className="stat-card__hint">média de 1 (Péssimo) a 5 (Ótimo)</span>
           </div>
-        </div>
-        <div style={{ width: '100%', height: 260 }}>
-          <ResponsiveContainer>
-            <LineChart data={chartData} margin={{ left: -20 }}>
-              <CartesianGrid stroke={colors.steel} strokeDasharray="3 3" />
-              <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-              <YAxis domain={[0, 5]} tick={{ fontSize: 11 }} />
-              <Tooltip />
-              <Legend wrapperStyle={{ display: 'none' }} />
-              {MEALS.map((meal) => (
-                <Line
-                  key={meal}
-                  type="monotone"
-                  dataKey={meal}
-                  name={MEAL_LABELS[meal]}
-                  stroke={COLORS[meal]}
-                  strokeWidth={2}
-                  dot={{ r: 3 }}
-                  connectNulls
-                />
-              ))}
-            </LineChart>
-          </ResponsiveContainer>
+        )}
+        <div className="stat-card">
+          <span className="badge badge-red" style={{ alignSelf: 'flex-start' }}>
+            Respostas negativas
+          </span>
+          <span className="stat-card__value">{percent(negatives, answered)}%</span>
+          <span className="stat-card__hint">
+            {negatives} de {answered} respostas · {report.withComment} com comentário
+          </span>
         </div>
       </div>
 
-      <div className="panel">
+      <IndicatorsPanel questions={report.questions} />
+
+      <section className="panel stack" aria-labelledby="recorrencias-titulo">
         <div className="panel-head">
-          <h2>Volume de avaliações por dia</h2>
+          <h2 id="recorrencias-titulo">O que aconteceu nas respostas negativas</h2>
+          <span className="muted" style={{ fontSize: '0.8rem' }}>
+            {scope}
+          </span>
+        </div>
+        {withProblems.length === 0 ? (
+          <p className="muted">Nenhuma resposta negativa no período.</p>
+        ) : (
+          withProblems.map((q) => <Recurrence key={q.id} question={q} />)
+        )}
+      </section>
+
+      {trendQuestion && <TrendPanel report={report} question={trendQuestion} />}
+
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Avaliações por dia da refeição</h2>
         </div>
         <div style={{ width: '100%', height: 220 }}>
           <ResponsiveContainer>
-            <BarChart data={chartData} margin={{ left: -20 }}>
-              <CartesianGrid stroke={colors.steel} strokeDasharray="3 3" />
+            <BarChart
+              data={report.daily.map((d) => ({ ...d, label: shortDate(d.date) }))}
+              margin={{ left: -20 }}
+            >
+              <CartesianGrid stroke={colors.steel} strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="label" tick={{ fontSize: 11 }} />
               <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-              <Tooltip />
+              <Tooltip cursor={{ fill: colors.paper }} />
               <Bar
-                dataKey="totalAvaliacoes"
+                dataKey="evaluations"
                 name="Avaliações"
                 fill={colors.charcoal}
-                radius={[2, 2, 0, 0]}
+                radius={[4, 4, 0, 0]}
               />
             </BarChart>
           </ResponsiveContainer>
         </div>
+      </section>
+    </>
+  );
+}
+
+// Tabela de indicadores com a distribuição das respostas em barra empilhada.
+// A tabela é a "visão em texto" do gráfico: todo número está escrito.
+function IndicatorsPanel({ questions }: { questions: QuestionReport[] }) {
+  return (
+    <section className="panel stack" aria-labelledby="indicadores-titulo">
+      <div className="panel-head row--wrap">
+        <h2 id="indicadores-titulo">Indicadores</h2>
+        <div className="row row--wrap" style={{ gap: 'var(--space-2)' }} aria-label="Legenda">
+          {SCALE_OPTIONS.map((o) => (
+            <span key={o.value} className="chip">
+              <span className="chip-dot" style={{ background: ANSWER_COLORS[o.value] }} />
+              {o.label}
+            </span>
+          ))}
+        </div>
       </div>
+      <div className="table-wrap">
+        <table className="table table--stack">
+          <thead>
+            <tr>
+              <th>Indicador</th>
+              <th>Respostas</th>
+              <th>Resultado</th>
+              <th>Negativas</th>
+              <th style={{ minWidth: 180 }}>Distribuição</th>
+            </tr>
+          </thead>
+          <tbody>
+            {questions.map((q) => (
+              <tr key={q.id}>
+                <td data-label="Indicador" style={{ textAlign: 'left' }}>
+                  <strong>{q.dimension}</strong>
+                  {!q.active && <span className="muted"> (desativado)</span>}
+                </td>
+                <td data-label="Respostas">{q.answered}</td>
+                <td data-label="Resultado">{resultLabel(q)}</td>
+                <td data-label="Negativas">
+                  {q.negatives} ({percent(q.negatives, q.answered)}%)
+                </td>
+                <td data-label="Distribuição">
+                  <Distribution question={q} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function Distribution({ question }: { question: QuestionReport }) {
+  const options = question.kind === 'escala' ? SCALE_OPTIONS : YES_NO_OPTIONS;
+  if (question.answered === 0) return <span className="muted">—</span>;
+
+  const description = options.map((o) => `${o.label}: ${question.counts[o.value] ?? 0}`).join(', ');
+
+  return (
+    <div className="distribution" role="img" aria-label={description} title={description}>
+      {options.map((o) => {
+        const count = question.counts[o.value] ?? 0;
+        if (count === 0) return null;
+        return (
+          <span key={o.value} style={{ flexGrow: count, background: ANSWER_COLORS[o.value] }} />
+        );
+      })}
     </div>
+  );
+}
+
+// "Comida — 37 avaliações Ruim/Péssimo: 20 temperatura, 9 sabor..." — o
+// formato pedido pela CIAE para ver qual problema se repete.
+function Recurrence({ question }: { question: QuestionReport }) {
+  const max = Math.max(1, ...question.reasons.map((r) => r.count));
+
+  return (
+    <div className="recurrence">
+      <h3 className="recurrence__title">
+        {question.dimension}{' '}
+        <span className="muted">
+          — {question.negatives} {question.negatives === 1 ? 'resposta' : 'respostas'}{' '}
+          {negativeLabel(question)}
+        </span>
+      </h3>
+      {question.reasons.length === 0 ? (
+        <p className="muted" style={{ fontSize: '0.85rem' }}>
+          Sem motivo informado.
+        </p>
+      ) : (
+        <ul className="recurrence__list">
+          {question.reasons.map((reason) => (
+            <li key={reason.id}>
+              <span className="recurrence__count">{reason.count}</span>
+              <span className="recurrence__label">{reason.label}</span>
+              <span className="recurrence__bar" aria-hidden="true">
+                <span style={{ width: `${(reason.count / max) * 100}%` }} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function TrendPanel({ report, question }: { report: EvaluationReport; question: QuestionReport }) {
+  const isScale = question.kind === 'escala';
+  const data = report.daily
+    .filter((d) => d.averages[question.id] !== undefined)
+    .map((d) => ({
+      label: shortDate(d.date),
+      value: isScale ? d.averages[question.id] : Math.round(d.averages[question.id] * 100),
+    }));
+
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>
+          Tendência — {question.dimension}{' '}
+          <span className="muted" style={{ textTransform: 'none', fontSize: '0.8rem' }}>
+            {isScale ? '(média diária, 1 a 5)' : '(% diário sem problema)'}
+          </span>
+        </h2>
+        <span className="muted" style={{ fontSize: '0.8rem' }}>
+          Troque o indicador no filtro acima
+        </span>
+      </div>
+      <div style={{ width: '100%', height: 240 }}>
+        <ResponsiveContainer>
+          <LineChart data={data} margin={{ left: -20, right: 8 }}>
+            <CartesianGrid stroke={colors.steel} strokeDasharray="3 3" vertical={false} />
+            <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+            <YAxis domain={isScale ? [1, 5] : [0, 100]} tick={{ fontSize: 11 }} />
+            <Tooltip
+              formatter={(value) => [
+                isScale ? Number(value).toFixed(2) : `${value}%`,
+                question.dimension,
+              ]}
+            />
+            <Line
+              type="monotone"
+              dataKey="value"
+              name={question.dimension}
+              stroke={colors.charcoal}
+              strokeWidth={2}
+              dot={{ r: 4 }}
+              activeDot={{ r: 6 }}
+            />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+      <p className="visually-hidden">{data.map((d) => `${d.label}: ${d.value}`).join('; ')}</p>
+    </section>
   );
 }

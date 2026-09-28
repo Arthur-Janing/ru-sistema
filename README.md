@@ -1,7 +1,8 @@
 # RU Sistema
 
 O RU Sistema é uma plataforma web (com abordagem PWA para uso mobile) para
-divulgação do cardápio do Restaurante Universitário, coleta de avaliações de
+divulgação do cardápio do Restaurante Universitário da UFSC — Campus
+Araranguá (unidade Jardim das Avenidas), coleta de avaliações de
 satisfação dos usuários (café da manhã, almoço e jantar) e um painel administrativo com
 dashboards e relatórios para apoiar a gestão do restaurante. É o projeto da
 disciplina de Engenharia de Software (UFSC), da dupla Arthur (Kobetech) e
@@ -94,7 +95,7 @@ npm run dev -w frontend
 
 ## Migrations do banco
 
-As tabelas (`profiles`, `menu_entries`, `reviews`) não são criadas
+As tabelas (`profiles`, `menu_entries`, `questions`, `evaluations`…) não são criadas
 automaticamente — antes do primeiro `npm run dev`, rode as migrations SQL
 de [`backend/sql/`](backend/sql/) no **SQL Editor** do seu projeto Supabase,
 **na ordem numérica dos arquivos** (`001_...`, `002_...`, `003_...`). Cada

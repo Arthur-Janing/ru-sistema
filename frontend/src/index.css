@@ -820,7 +820,7 @@ textarea.input {
 }
 
 /* Em telas estreitas as linhas viram cartões empilhados: cada <td> precisa
-   de data-label="Coluna" (ver AdminReviewsHistory/AdminUsers). */
+   de data-label="Coluna" (ver AdminUsers). */
 @media (max-width: 720px) {
   .table--stack thead {
     display: none;
@@ -862,18 +862,20 @@ textarea.input {
 
 .day-pills {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-1);
   overflow-x: auto;
   padding-bottom: 0.25rem;
 }
 
+/* 7 dias (o RU abre todos os dias): dividem a largura e só rolam
+   horizontalmente abaixo de ~340px. */
 .day-pill {
-  flex: none;
+  flex: 1 0 2.55rem;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.15rem;
-  min-width: 4.25rem;
+  min-width: 2.55rem;
   padding: 0.5rem 0.4rem;
   border: 1px solid var(--color-steel);
   border-radius: var(--radius-md);
@@ -962,13 +964,146 @@ textarea.input {
 
 /* ---------- Avaliação ---------- */
 
-.rating-legend {
+/* Grupo de opções (ChoiceGroup): rádios nativos com cara de botão. Alvos
+   de toque com no mínimo 44px de altura (WCAG 2.5.5) e texto sempre
+   visível — a cor nunca é a única pista do que está marcado. */
+.choice-group {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.choice-group__legend {
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+
+/* Em linha: colunas iguais que cabem os 5 pontos da escala numa linha só
+   mesmo a 360px de largura (Sim/Não ocupa duas colunas largas). */
+.choice-group--row .choice-group__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(3.1rem, 1fr));
+  gap: var(--space-1);
+}
+
+.choice-group--list .choice-group__options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.choice {
+  position: relative;
+}
+
+.choice input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.choice span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.5rem 0.2rem;
+  border: 1px solid var(--color-steel);
+  border-radius: var(--radius-sm);
+  background: #fff;
+  font-size: 0.82rem;
+  text-align: center;
+  cursor: pointer;
+}
+
+.choice-group--list .choice span {
+  justify-content: flex-start;
+  text-align: left;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.9rem;
+}
+
+@media (min-width: 480px) {
+  .choice span {
+    font-size: 0.9rem;
+  }
+}
+
+.choice input:hover + span {
+  border-color: var(--color-ufsc-blue);
+}
+
+.choice input:checked + span {
+  background: var(--color-ufsc-blue);
+  border-color: var(--color-ufsc-blue);
+  color: var(--color-on-blue);
+  font-weight: 600;
+}
+
+.choice input:focus-visible + span {
+  outline: 2px solid var(--color-ufsc-blue);
+  outline-offset: 2px;
+}
+
+.choice-group[aria-invalid='true'] .choice span {
+  border-color: var(--color-red);
+}
+
+.required-mark {
+  color: var(--color-red);
+}
+
+/* Uma pergunta da avaliação; resposta negativa ganha a borda de alerta e
+   abre "O que aconteceu?" logo abaixo. */
+.question-block {
+  border-top: 1px solid var(--color-steel);
+  padding-top: var(--space-4);
+}
+
+.question-block__dimension {
+  display: block;
   font-family: var(--font-display);
+  font-weight: 400;
   text-transform: uppercase;
+  letter-spacing: 0.05em;
   font-size: 0.75rem;
-  letter-spacing: 0.04em;
   color: var(--color-mustard-ink);
-  height: 1rem;
+}
+
+.question-block__followup {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border-left: 3px solid var(--color-red);
+  background: var(--color-red-soft);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.reasons {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.reasons legend {
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+
+.reasons .checkbox-field {
+  min-height: 36px;
 }
 
 @media (min-width: 640px) {
@@ -981,6 +1116,145 @@ textarea.input {
   .grid-2 {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------- Painel de avaliações ---------- */
+
+/* Filtros numa linha só acima dos resultados; quebra em telas estreitas. */
+.filters-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+
+/* Distribuição Ótimo→Péssimo em barra empilhada, com 2px entre segmentos. */
+.distribution {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  min-width: 140px;
+}
+
+.distribution span {
+  flex-basis: 0;
+  min-width: 4px;
+  border-radius: 2px;
+}
+
+.recurrence + .recurrence {
+  border-top: 1px solid var(--color-steel);
+  padding-top: var(--space-3);
+}
+
+.recurrence__title {
+  font-size: 0.95rem;
+  margin-bottom: var(--space-2);
+}
+
+.recurrence__title .muted {
+  font-family: var(--font-body);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
+.recurrence__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: auto minmax(8rem, 1.2fr) minmax(4rem, 1fr);
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.recurrence__list li {
+  display: contents;
+}
+
+.recurrence__count {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  text-align: right;
+}
+
+.recurrence__label {
+  font-size: 0.9rem;
+}
+
+.recurrence__bar {
+  height: 10px;
+  background: var(--color-paper-strong);
+  border-radius: 2px;
+}
+
+.recurrence__bar span {
+  display: block;
+  height: 100%;
+  background: var(--color-red);
+  border-radius: 2px;
+}
+
+.evaluation-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.evaluation-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.evaluation-item__answers {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(8rem, auto) 1fr;
+  gap: var(--space-1) var(--space-3);
+  font-size: 0.88rem;
+}
+
+.evaluation-item__answers > div {
+  display: contents;
+}
+
+.evaluation-item__answers dt {
+  color: #5c5e52;
+}
+
+.evaluation-item__answers dd {
+  margin: 0;
+}
+
+.evaluation-item__comment {
+  border-left: 3px solid var(--color-mustard);
+  padding-left: var(--space-3);
+  font-style: italic;
+}
+
+.question-admin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.question-admin--off {
+  opacity: 0.7;
+  border-style: dashed;
+}
+
+.question-admin details summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--color-ufsc-blue);
 }
 
 /* ---------- Breakpoints principais (RNF Responsividade) ---------- */
