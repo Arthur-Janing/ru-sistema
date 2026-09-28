@@ -3,7 +3,7 @@ import * as reviewsService from '../services/reviews.service';
 import { handleServiceError } from '../utils/service-error';
 import { isValidDate, isValidMeal, isValidRating } from '../utils/validation';
 
-// RF05/RF06/RF07/RF08/RF14 — envia uma avaliação (almoço ou jantar).
+// RF05/RF06/RF07/RF08/RF14 — envia uma avaliação (café da manhã, almoço ou jantar).
 // Pública: não exige login (avaliação anônima é um requisito, RF14).
 // Se vier um token válido no header, associa o user_id; se anonymous=true,
 // ignora o user_id mesmo que o usuário esteja autenticado.
@@ -15,7 +15,9 @@ export async function create(req: Request, res: Response) {
   }
 
   if (!isValidMeal(meal)) {
-    return res.status(400).json({ error: "meal é obrigatório e deve ser 'almoco' ou 'jantar'" });
+    return res
+      .status(400)
+      .json({ error: "meal é obrigatório e deve ser 'cafe', 'almoco' ou 'jantar'" });
   }
 
   if (!isValidRating(rating)) {

@@ -1,16 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Moon,
-  TriangleAlert,
-  Utensils,
-  UtensilsCrossed,
-} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, TriangleAlert, UtensilsCrossed } from 'lucide-react';
+import { MealIcon } from '../../components/MealIcon';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr, formatWeekdayLong, toISO, todayISO, weekRange } from '../../lib/dates';
+import { MEAL_LABELS, MEALS } from '../../lib/meals';
 import { formatAllergens, formatNutritionSummary } from '../../lib/nutrition';
-import type { MenuEntry } from '../../types';
+import type { Meal, MenuEntry } from '../../types';
 
 const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
@@ -63,15 +58,15 @@ export function CardapioPage() {
     };
   }, [from, to]);
 
-  const almoco = entries.find((e) => e.date === selectedDate && e.meal === 'almoco');
-  const jantar = entries.find((e) => e.date === selectedDate && e.meal === 'jantar');
   const today = todayISO();
 
   return (
     <div className="page">
       <header className="page-head">
         <h1>Cardápio da semana</h1>
-        <p className="muted">Consulte o que será servido no almoço e no jantar.</p>
+        <p className="muted">
+          Consulte o que será servido no café da manhã, no almoço e no jantar.
+        </p>
       </header>
 
       <div className="row row--between">
@@ -126,8 +121,9 @@ export function CardapioPage() {
 
       {loading && (
         <div className="meal-grid" aria-busy="true">
-          <div className="skeleton" style={{ height: 110 }} />
-          <div className="skeleton" style={{ height: 110 }} />
+          {MEALS.map((meal) => (
+            <div key={meal} className="skeleton" style={{ height: 110 }} />
+          ))}
         </div>
       )}
 
@@ -149,8 +145,13 @@ export function CardapioPage() {
           </h2>
 
           <div className="meal-grid">
-            <MealCard label="Almoço" icon={<Utensils size={16} />} entry={almoco} />
-            <MealCard label="Jantar" icon={<Moon size={16} />} entry={jantar} variant="jantar" />
+            {MEALS.map((meal) => (
+              <MealCard
+                key={meal}
+                meal={meal}
+                entry={entries.find((e) => e.date === selectedDate && e.meal === meal)}
+              />
+            ))}
           </div>
         </section>
       )}
@@ -158,25 +159,15 @@ export function CardapioPage() {
   );
 }
 
-function MealCard({
-  label,
-  icon,
-  entry,
-  variant,
-}: {
-  label: string;
-  icon: ReactNode;
-  entry?: MenuEntry;
-  variant?: 'jantar';
-}) {
+function MealCard({ meal, entry }: { meal: Meal; entry?: MenuEntry }) {
   const nutritionSummary = formatNutritionSummary(entry?.nutrition_info);
   const allergens = formatAllergens(entry?.nutrition_info);
 
   return (
-    <div className={`meal-card${variant ? ` meal-card--${variant}` : ''}`}>
+    <div className={`meal-card meal-card--${meal}`}>
       <div className="meal-card__head">
-        {icon}
-        {label}
+        <MealIcon meal={meal} />
+        {MEAL_LABELS[meal]}
       </div>
       {entry ? (
         <div>

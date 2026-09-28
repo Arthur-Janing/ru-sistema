@@ -1,4 +1,5 @@
-export type Meal = 'almoco' | 'jantar';
+// Ordem do dia e rótulos em lib/meals.ts
+export type Meal = 'cafe' | 'almoco' | 'jantar';
 
 export type Role = 'admin' | 'usuario';
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Download, History, TriangleAlert } from 'lucide-react';
 import { api, ApiError, downloadAuthenticated } from '../../lib/api';
 import { formatDatePtBr } from '../../lib/dates';
+import { MEAL_LABELS } from '../../lib/meals';
 import { RatingStars } from '../../components/RatingStars';
 import type { Review } from '../../types';
 
@@ -83,7 +84,7 @@ export function AdminReviewsHistory() {
                 {reviews.map((review) => (
                   <tr key={review.id}>
                     <td data-label="Data">{formatDatePtBr(review.date)}</td>
-                    <td data-label="Refeição">{review.meal === 'almoco' ? 'Almoço' : 'Jantar'}</td>
+                    <td data-label="Refeição">{MEAL_LABELS[review.meal]}</td>
                     <td data-label="Nota">
                       <RatingStars value={review.rating} readOnly size={15} showLegend={false} />
                     </td>
