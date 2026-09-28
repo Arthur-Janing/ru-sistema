@@ -1033,12 +1033,14 @@ textarea.input {
 
 /* ---------- Rodapé institucional ---------- */
 
+/* O espaço reservado para a barra de navegação fixa do mobile já vem de
+   .appmain (Footer é sempre o último filho dela) — não duplicar aqui, senão
+   sobra um vão vazio enorme abaixo do rodapé. */
 .appfooter {
   margin-top: var(--space-6);
   border-top: 3px solid var(--color-ufsc-blue);
   background: var(--color-panel);
   padding: var(--space-5) var(--space-4);
-  padding-bottom: calc(var(--nav-size) + var(--space-4));
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -1069,6 +1071,5 @@ textarea.input {
 @media (min-width: 960px) {
   .appfooter {
     margin-top: 0;
-    padding-bottom: var(--space-5);
   }
 }
