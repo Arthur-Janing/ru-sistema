@@ -16,5 +16,6 @@ export function filtersQuery(filters: EvaluationFilters) {
   if (filters.meal) params.set('meal', filters.meal);
   if (filters.questionId) params.set('questionId', filters.questionId);
   if (filters.reasonId) params.set('reasonId', filters.reasonId);
+  if (filters.commentKind) params.set('commentKind', filters.commentKind);
   return params.toString();
 }

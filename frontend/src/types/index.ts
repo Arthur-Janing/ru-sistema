@@ -47,6 +47,7 @@ export interface AdminUser {
 // ---------- Avaliação por dimensões (backend/src/types/evaluation.ts) ----------
 
 export type QuestionKind = 'escala' | 'sim_nao';
+export type CommentKind = 'comentario' | 'denuncia';
 export type ScaleValue = 'otimo' | 'bom' | 'regular' | 'ruim' | 'pessimo';
 export type YesNoValue = 'sim' | 'nao';
 export type AnswerValue = ScaleValue | YesNoValue;
@@ -85,7 +86,10 @@ export interface EvaluationRow {
   meal_date: string;
   meal: Meal;
   comment: string | null;
+  comment_kind: CommentKind | null;
   created_at: string;
+  // imagens anexadas, com URL assinada temporária (null se indisponível)
+  attachments: { id: string; url: string | null }[];
   evaluation_answers: {
     question_id: string;
     value: AnswerValue;
@@ -100,6 +104,7 @@ export interface EvaluationFilters {
   meal?: Meal;
   questionId?: string;
   reasonId?: string;
+  commentKind?: CommentKind;
 }
 
 export interface QuestionReport {
@@ -121,6 +126,7 @@ export interface EvaluationReport {
   filters: EvaluationFilters;
   totalEvaluations: number;
   withComment: number;
+  reports: number;
   questions: QuestionReport[];
   daily: { date: string; evaluations: number; averages: Record<string, number> }[];
 }

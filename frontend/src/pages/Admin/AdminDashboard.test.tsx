@@ -30,6 +30,7 @@ const report: EvaluationReport = {
   filters,
   totalEvaluations: 40,
   withComment: 6,
+  reports: 2,
   questions: [
     {
       id: 'q-comida',

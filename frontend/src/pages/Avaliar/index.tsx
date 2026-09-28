@@ -2,27 +2,40 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { getDeviceId, isNegativeAnswer, type MealOption } from '../../lib/evaluation';
-import type { EvaluationForm, Question } from '../../types';
+import type { PreparedImage } from '../../lib/images';
+import type { CommentKind, EvaluationForm, Question } from '../../types';
+import { FinalNote } from './FinalNote';
 import { MealPicker } from './MealPicker';
-import { emptyAnswer, type AnswerDraft } from './draft';
+import { emptyAnswer, REPORT_MIN, type AnswerDraft } from './draft';
 import { QuestionField } from './QuestionField';
-
-const COMMENT_MAX = 1000;
 
 type Errors = {
   meal?: string;
+  note?: string;
   questions: Record<string, { value?: string; reasons?: string }>;
 };
+
+interface Note {
+  kind: CommentKind;
+  text: string;
+  images: PreparedImage[];
+}
+
+const emptyNote: Note = { kind: 'comentario', text: '', images: [] };
 
 // Mesmas regras de backend/src/services/evaluation-rules.ts (validateSubmission),
 // para avisar antes de enviar — o backend continua validando de novo.
 function validate(
   questions: Question[],
   meal: MealOption | null,
-  answers: Record<string, AnswerDraft>
+  answers: Record<string, AnswerDraft>,
+  note: Note
 ): Errors | null {
   const errors: Errors = { questions: {} };
   if (!meal) errors.meal = 'Escolha a refeição que você quer avaliar.';
+  if (note.kind === 'denuncia' && note.text.trim().length < REPORT_MIN) {
+    errors.note = `Descreva a denúncia com pelo menos ${REPORT_MIN} caracteres.`;
+  }
 
   let answered = 0;
   for (const question of questions) {
@@ -45,7 +58,7 @@ function validate(
     errors.meal = 'Responda pelo menos uma pergunta.';
   }
 
-  return errors.meal || Object.keys(errors.questions).length > 0 ? errors : null;
+  return errors.meal || errors.note || Object.keys(errors.questions).length > 0 ? errors : null;
 }
 
 // RF05 Pesquisa de Satisfação / RF06–RF07 Avaliação do café, almoço e jantar /
@@ -56,7 +69,8 @@ export function AvaliarPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [meal, setMeal] = useState<MealOption | null>(null);
   const [answers, setAnswers] = useState<Record<string, AnswerDraft>>({});
-  const [comment, setComment] = useState('');
+  const [note, setNote] = useState<Note>(emptyNote);
+  const [sentReport, setSentReport] = useState(false);
   const [errors, setErrors] = useState<Errors | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -87,7 +101,12 @@ export function AvaliarPage() {
     setAnswers((current) => ({ ...current, [questionId]: answer }));
     // depois da primeira tentativa, revalida enquanto a pessoa corrige
     if (errors && form)
-      setErrors(validate(form.questions, meal, { ...answers, [questionId]: answer }));
+      setErrors(validate(form.questions, meal, { ...answers, [questionId]: answer }, note));
+  }
+
+  function updateNote(next: Note) {
+    setNote(next);
+    if (errors && form) setErrors(validate(form.questions, meal, answers, next));
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -95,7 +114,7 @@ export function AvaliarPage() {
     if (!form) return;
     setSubmitError(null);
 
-    const found = validate(form.questions, meal, answers);
+    const found = validate(form.questions, meal, answers, note);
     setErrors(found);
     if (found || !meal) {
       // leva o foco para o resumo de erros (leitor de tela anuncia)
@@ -109,7 +128,9 @@ export function AvaliarPage() {
         mealDate: meal.date,
         meal: meal.meal,
         deviceId: getDeviceId(),
-        comment: comment.trim() || undefined,
+        comment: note.text.trim() || undefined,
+        commentKind: note.text.trim() || note.images.length > 0 ? note.kind : undefined,
+        attachments: note.images.map((image) => ({ data: image.dataUrl })),
         answers: form.questions
           .filter((q) => answers[q.id]?.value)
           .map((q) => {
@@ -123,6 +144,7 @@ export function AvaliarPage() {
             };
           }),
       });
+      setSentReport(note.kind === 'denuncia');
       setDone(true);
     } catch (err) {
       setSubmitError(
@@ -137,7 +159,7 @@ export function AvaliarPage() {
   function reset() {
     setMeal(null);
     setAnswers({});
-    setComment('');
+    setNote(emptyNote);
     setErrors(null);
     setSubmitError(null);
     setDone(false);
@@ -170,7 +192,9 @@ export function AvaliarPage() {
         <div className="panel stack" role="status">
           <p className="notice notice--success">
             <CircleCheck size={18} />
-            Avaliação enviada. Obrigado por ajudar a melhorar o RU!
+            {sentReport
+              ? 'Avaliação e denúncia enviadas. A equipe que acompanha o RU vai analisar — obrigado por avisar!'
+              : 'Avaliação enviada. Obrigado por ajudar a melhorar o RU!'}
           </p>
           <button type="button" className="btn" onClick={reset}>
             Avaliar outra refeição
@@ -182,14 +206,16 @@ export function AvaliarPage() {
 
   const errorCount =
     (errors?.meal ? 1 : 0) +
+    (errors?.note ? 1 : 0) +
     Object.values(errors?.questions ?? {}).filter((e) => e.value || e.reasons).length;
 
   return (
     <div className="page">
       <header className="page-head">
-        <h1>Avaliar refeição</h1>
+        <h1>Avaliar ou denunciar</h1>
         <p className="muted">
-          Leva menos de um minuto. A avaliação é anônima: não guardamos quem respondeu.
+          Avalie a refeição em menos de um minuto e, se precisar, registre uma denúncia com fotos no
+          final. É anônimo: não guardamos quem respondeu.
         </p>
       </header>
 
@@ -201,7 +227,7 @@ export function AvaliarPage() {
             value={meal}
             onChange={(next) => {
               setMeal(next);
-              if (errors) setErrors(validate(form.questions, next, answers));
+              if (errors) setErrors(validate(form.questions, next, answers, note));
             }}
             error={errors?.meal}
           />
@@ -225,27 +251,15 @@ export function AvaliarPage() {
           ))}
         </section>
 
-        <section className="panel stack">
-          <div className="field">
-            <label htmlFor="comentario">Quer deixar algum elogio, sugestão ou comentário?</label>
-            <textarea
-              id="comentario"
-              className="input"
-              rows={3}
-              maxLength={COMMENT_MAX}
-              value={comment}
-              aria-describedby="comentario-aviso"
-              onChange={(e) => setComment(e.target.value)}
-            />
-            <p id="comentario-aviso" className="muted" style={{ fontSize: '0.8rem' }}>
-              Opcional. Este espaço é para avaliar o serviço do RU e não substitui a{' '}
-              <a href="https://ouvidoria.ufsc.br" target="_blank" rel="noreferrer">
-                Ouvidoria da UFSC
-              </a>{' '}
-              nem os canais formais de denúncia. Não escreva dados pessoais.
-            </p>
-          </div>
-        </section>
+        <FinalNote
+          kind={note.kind}
+          text={note.text}
+          images={note.images}
+          error={errors?.note}
+          onKindChange={(kind) => updateNote({ ...note, kind })}
+          onTextChange={(text) => updateNote({ ...note, text })}
+          onImagesChange={(images) => setNote((current) => ({ ...current, images }))}
+        />
 
         <div ref={summaryRef} tabIndex={-1} className="stack--tight" aria-live="assertive">
           {errorCount > 0 && (
@@ -265,7 +279,11 @@ export function AvaliarPage() {
         </div>
 
         <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
-          {submitting ? 'Enviando…' : 'Enviar avaliação'}
+          {submitting
+            ? 'Enviando…'
+            : note.kind === 'denuncia'
+              ? 'Enviar avaliação e denúncia'
+              : 'Enviar avaliação'}
         </button>
       </form>
     </div>

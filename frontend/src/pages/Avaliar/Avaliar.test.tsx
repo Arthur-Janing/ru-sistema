@@ -13,6 +13,19 @@ import { AvaliarPage } from '.';
 const get = vi.fn();
 const post = vi.fn();
 
+// Canvas não existe no jsdom: o preparo da imagem é simulado; o tipo de
+// aparelho (toque ou mouse) é controlado por teste.
+const touch = vi.hoisted(() => ({ value: true }));
+vi.mock('../../lib/images', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/images')>()),
+  hasTouchScreen: () => touch.value,
+  prepareImage: async (file: File) => ({
+    id: file.name,
+    dataUrl: `data:image/jpeg;base64,${btoa(file.name)}`,
+    bytes: 100,
+  }),
+}));
+
 vi.mock('../../lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/api')>()),
   api: {
@@ -105,6 +118,7 @@ describe('AvaliarPage', () => {
       Promise.resolve(path.startsWith('/evaluations/form') ? form : menu)
     );
     post.mockResolvedValue({ id: 'nova' });
+    touch.value = true;
   });
   afterEach(() => {
     cleanup();
@@ -216,5 +230,91 @@ describe('AvaliarPage', () => {
     render(<AvaliarPage />);
     const link = await screen.findByRole('link', { name: 'Ouvidoria da UFSC' });
     expect(link.getAttribute('href')).toBe('https://ouvidoria.ufsc.br');
+  });
+
+  async function fillRequired(user: ReturnType<typeof userEvent.setup>) {
+    await screen.findByRole('group', { name: /Qual refeição/ });
+    await user.click(screen.getByLabelText('Hoje – Almoço'));
+    await user.click(within(group(/Como foi sua experiência/)).getByLabelText('Regular'));
+  }
+
+  it('denúncia exige descrição e vai com o tipo "denuncia" e as fotos', async () => {
+    const user = userEvent.setup();
+    render(<AvaliarPage />);
+    await fillRequired(user);
+
+    await user.click(screen.getByLabelText('Denúncia'));
+    await user.click(screen.getByRole('button', { name: 'Enviar avaliação e denúncia' }));
+    expect(
+      await screen.findByText('Descreva a denúncia com pelo menos 10 caracteres.')
+    ).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText(/Descreva a denúncia/), 'Barata perto do buffet');
+    await user.upload(screen.getByLabelText(/Escolher da galeria/), [
+      new File(['a'], 'mesa.jpg', { type: 'image/jpeg' }),
+      new File(['b'], 'buffet.jpg', { type: 'image/jpeg' }),
+    ]);
+    expect(await screen.findByAltText('Imagem 2 anexada')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Remover imagem 1' }));
+    expect(screen.queryByAltText('Imagem 2 anexada')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Enviar avaliação e denúncia' }));
+    expect(await screen.findByText(/Avaliação e denúncia enviadas/)).toBeTruthy();
+    expect(post.mock.calls[0][1]).toMatchObject({
+      comment: 'Barata perto do buffet',
+      commentKind: 'denuncia',
+      attachments: [{ data: `data:image/jpeg;base64,${btoa('buffet.jpg')}` }],
+    });
+  });
+
+  it('no máximo 3 fotos', async () => {
+    const user = userEvent.setup();
+    render(<AvaliarPage />);
+    await fillRequired(user);
+
+    const files = ['1', '2', '3', '4'].map(
+      (n) => new File([n], `${n}.jpg`, { type: 'image/jpeg' })
+    );
+    await user.upload(screen.getByLabelText(/Escolher da galeria/), files);
+
+    expect(await screen.findByText('Você pode anexar no máximo 3 imagens.')).toBeTruthy();
+    expect(screen.getAllByAltText(/anexada/)).toHaveLength(3);
+    expect((screen.getByLabelText(/Escolher da galeria/) as HTMLInputElement).disabled).toBe(true);
+  });
+
+  it('celular/tablet: "Tirar foto" abre a câmera traseira e há "Escolher da galeria"', async () => {
+    render(<AvaliarPage />);
+    const camera = (await screen.findByLabelText(/Tirar foto/)) as HTMLInputElement;
+    expect(camera.getAttribute('capture')).toBe('environment');
+    expect(camera.accept).toBe('image/*');
+
+    const gallery = screen.getByLabelText(/Escolher da galeria/) as HTMLInputElement;
+    expect(gallery.hasAttribute('capture')).toBe(false);
+    expect(gallery.multiple).toBe(true);
+  });
+
+  it('computador: sem "Tirar foto"; escolher arquivo ou arrastar e soltar', async () => {
+    touch.value = false;
+    render(<AvaliarPage />);
+    expect(await screen.findByLabelText(/Escolher imagem/)).toBeTruthy();
+    expect(screen.queryByLabelText(/Tirar foto/)).toBeNull();
+    expect(screen.getByText('ou arraste as imagens para cá')).toBeTruthy();
+  });
+
+  it('comentário comum continua opcional e vai como "comentario"', async () => {
+    const user = userEvent.setup();
+    render(<AvaliarPage />);
+    await fillRequired(user);
+    await user.type(screen.getByLabelText(/Seu comentário/), 'Comida boa hoje');
+    await user.click(screen.getByRole('button', { name: 'Enviar avaliação' }));
+
+    await screen.findByText(/Avaliação enviada/);
+    expect(post.mock.calls[0][1]).toMatchObject({
+      comment: 'Comida boa hoje',
+      commentKind: 'comentario',
+      attachments: [],
+    });
   });
 });
