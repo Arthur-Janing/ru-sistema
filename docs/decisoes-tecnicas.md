@@ -193,7 +193,8 @@ aqui:
   item de navegação/aba ativa, foco de teclado. Comunica "isto é um sistema
   oficial de universidade federal".
 - **Mostarda/verde/vermelho** (paleta original): continuam como a
-  personalidade do RU — estrelas de avaliação, badges de almoço/jantar,
+  personalidade do RU — estrelas de avaliação, badges de café/almoço/jantar (o café da manhã ganhou um marrom próprio,
+  `--color-coffee`, pelo mesmo motivo — não usar azul em refeição),
   sucesso/erro. Não foram substituídos por azul nesses usos porque
   descaracterizaria a identidade "quadro de cardápio" que é parte do
   requisito original (ver CLAUDE.md).

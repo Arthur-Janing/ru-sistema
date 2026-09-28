@@ -16,6 +16,9 @@
   --color-mustard-ink: #8a6412;
   --color-green-soft: #dfe9e0;
   --color-red-soft: #f3ddd6;
+  /* café da manhã — terceira cor de refeição, ao lado de mostarda (almoço)
+     e verde (jantar); contraste ~7:1 sobre branco */
+  --color-coffee: #7a4a2a;
   --color-paper-strong: #e2dcc6;
 
   /* Azul institucional UFSC — "chrome" oficial do sistema (cabeçalho, barra de
@@ -599,7 +602,7 @@ textarea.input {
 }
 
 /* Segmented control — alternativa a <select> para poucas opções mutuamente
-   exclusivas (ex.: Almoço/Jantar), mais rápida de tocar no celular. */
+   exclusivas (ex.: Café/Almoço/Jantar), mais rápida de tocar no celular. */
 .segmented {
   display: inline-flex;
   border: 1px solid var(--color-ufsc-blue);
@@ -935,6 +938,23 @@ textarea.input {
   color: var(--color-green);
 }
 
+.meal-card--cafe .meal-card__head {
+  color: var(--color-coffee);
+}
+
+/* Cor de cada refeição fora do card (ícones da lista do admin). */
+.meal-tone--cafe {
+  color: var(--color-coffee);
+}
+
+.meal-tone--almoco {
+  color: var(--color-mustard-ink);
+}
+
+.meal-tone--jantar {
+  color: var(--color-green);
+}
+
 .meal-card__dish {
   font-weight: 600;
   margin-bottom: 0.2rem;
@@ -970,8 +990,9 @@ textarea.input {
     padding: var(--space-5) var(--space-5);
   }
 
+  /* 3 refeições: lado a lado quando cabem, senão quebram em 2 + 1 */
   .meal-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
   }
 }
 
