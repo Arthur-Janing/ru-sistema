@@ -14,8 +14,8 @@ export function Footer() {
         Avenidas — Rod. Gov. Jorge Lacerda, 3201, Jardim das Avenidas, Araranguá/SC, CEP 88906-072
       </address>
       <p className="appfooter__disclaimer">
-        Protótipo acadêmico desenvolvido para a disciplina de Engenharia de Software (UFSC) — não é
-        um canal oficial de comunicação da universidade.
+        Protótipo acadêmico desenvolvido na disciplina DEC0013 – Projeto Integrador I (Engenharia de
+        Computação, UFSC Araranguá) — não é um canal oficial de comunicação da universidade.
       </p>
     </footer>
   );
