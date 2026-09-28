@@ -12,13 +12,15 @@ vi.hoisted(() => {
 });
 
 vi.mock('../lib/supabase', () => {
-  const insertedReview = { data: { id: 'registro-1' }, error: null };
+  // sem perguntas cadastradas: todo envio vira 400, o que basta aqui — o
+  // limiter conta a requisição antes de qualquer validação.
   const builder: Record<string, unknown> = {};
 
-  for (const method of ['select', 'insert']) {
+  for (const method of ['select', 'eq', 'order']) {
     builder[method] = () => builder;
   }
-  builder.single = async () => insertedReview;
+  builder.maybeSingle = async () => ({ data: null, error: null });
+  builder.then = (resolve: (v: unknown) => unknown) => resolve({ data: [], error: null });
 
   return {
     supabase: { from: () => builder, auth: { getUser: async () => ({ data: {}, error: null }) } },
@@ -51,16 +53,16 @@ describe('authLimiter (login/cadastro/recuperação de senha)', () => {
   });
 });
 
-describe('reviewsLimiter (POST /reviews, RF14 anônimo)', () => {
+describe('evaluationsLimiter (POST /evaluations, RF14 anônimo)', () => {
   it('libera 20 avaliações por hora e barra a 21ª com 429', async () => {
-    const review = { date: '2026-09-10', meal: 'almoco', rating: 4, anonymous: true };
+    const evaluation = { mealDate: '2026-09-10', meal: 'almoco', answers: [] };
 
     for (let n = 1; n <= 20; n += 1) {
-      const res = await request(app).post('/reviews').send(review);
-      expect(res.status, `avaliação ${n}`).toBe(201);
+      const res = await request(app).post('/evaluations').send(evaluation);
+      expect(res.status, `avaliação ${n}`).not.toBe(429);
     }
 
-    const blocked = await request(app).post('/reviews').send(review);
+    const blocked = await request(app).post('/evaluations').send(evaluation);
     expect(blocked.status).toBe(429);
     expect(blocked.body).toEqual({
       error: 'Muitas avaliações enviadas. Tente novamente mais tarde.',

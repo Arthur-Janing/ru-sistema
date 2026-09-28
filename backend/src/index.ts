@@ -3,7 +3,8 @@ import express from 'express';
 import cors from 'cors';
 import { authRouter } from './routes/auth';
 import { menuRouter } from './routes/menu';
-import { reviewsRouter } from './routes/reviews';
+import { evaluationsRouter } from './routes/evaluations';
+import { questionsRouter } from './routes/questions';
 
 const app = express();
 
@@ -34,7 +35,8 @@ app.get('/health', (_req, res) => {
 
 app.use('/auth', authRouter);
 app.use('/menu', menuRouter);
-app.use('/reviews', reviewsRouter);
+app.use('/evaluations', evaluationsRouter);
+app.use('/questions', questionsRouter);
 
 const PORT = process.env.PORT ?? 3333;
 

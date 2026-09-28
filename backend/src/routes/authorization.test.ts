@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import app from '../index';
+import { todayInRuTimeZone } from '../utils/dates';
 
 // Testes de integração da "parede" de autorização (RNF Segurança): sobem o app
 // Express de verdade (rotas + middleware requireAuth/requireAdmin) via
@@ -19,6 +20,9 @@ const mocks = vi.hoisted(() => {
     // resolve tanto o perfil lido pelo requireAuth quanto o retorno de
     // insert/upsert/delete dos services nos caminhos de sucesso.
     single: vi.fn(),
+    // consultas de lista (sem single()) e chamadas RPC
+    list: vi.fn(),
+    rpc: vi.fn(),
   };
 });
 
@@ -45,7 +49,7 @@ vi.mock('../lib/supabase', () => {
     builder.maybeSingle = () => mocks.single();
     // consultas de lista terminam sem single(): o builder é "thenable".
     builder.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
-      Promise.resolve({ data: [], error: null }).then(resolve, reject);
+      Promise.resolve(mocks.list()).then(resolve, reject);
 
     return builder;
   }
@@ -53,6 +57,7 @@ vi.mock('../lib/supabase', () => {
   return {
     supabase: {
       from: () => makeBuilder(),
+      rpc: mocks.rpc,
       auth: {
         getUser: mocks.getUser,
         admin: {
@@ -68,7 +73,7 @@ vi.mock('../lib/supabase', () => {
   };
 });
 
-type Method = 'get' | 'post' | 'patch' | 'delete';
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
 function call(method: Method, path: string) {
   return request(app)[method](path);
@@ -92,9 +97,21 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
     okStatus: 201,
   },
   { method: 'delete', path: '/menu/entrada-1', okStatus: 204 },
-  { method: 'get', path: '/reviews', okStatus: 200 },
-  { method: 'get', path: '/reviews/summary', okStatus: 200 },
-  { method: 'get', path: '/reviews/export', okStatus: 200 },
+  { method: 'get', path: '/evaluations', okStatus: 200 },
+  { method: 'get', path: '/evaluations/report', okStatus: 200 },
+  { method: 'get', path: '/evaluations/export', okStatus: 200 },
+  { method: 'get', path: '/questions', okStatus: 200 },
+  {
+    method: 'post',
+    path: '/questions',
+    body: { code: 'sobremesa', dimension: 'Sobremesa', prompt: 'Como estava?', kind: 'escala' },
+    okStatus: 201,
+  },
+  { method: 'patch', path: '/questions/q-1', body: { active: false }, okStatus: 200 },
+  { method: 'post', path: '/questions/q-1/reasons', body: { label: 'Fria' }, okStatus: 201 },
+  { method: 'patch', path: '/questions/reasons/r-1', body: { active: false }, okStatus: 200 },
+  { method: 'get', path: '/questions/settings', okStatus: 200 },
+  { method: 'put', path: '/questions/settings', body: { retroDays: 5 }, okStatus: 200 },
   { method: 'get', path: '/auth/users', okStatus: 200 },
   {
     method: 'patch',
@@ -113,7 +130,37 @@ beforeEach(() => {
   mocks.getUser.mockReset();
   mocks.single.mockReset();
   mocks.single.mockResolvedValue({ data: { id: 'registro-1' }, error: null });
+  mocks.list.mockReset();
+  mocks.list.mockReturnValue({ data: [], error: null });
+  mocks.rpc.mockReset();
+  mocks.rpc.mockResolvedValue({ data: 'avaliacao-1', error: null });
 });
+
+// Pergunta ativa como o Supabase devolve em GET /evaluations/form.
+const comida = {
+  id: 'q-comida',
+  code: 'comida',
+  dimension: 'Comida',
+  prompt: 'Como estava a comida?',
+  kind: 'escala',
+  negative_answer: null,
+  required: true,
+  position: 10,
+  active: true,
+  question_reasons: [
+    { id: 'r-fria', question_id: 'q-comida', label: 'Comida fria', position: 10, active: true },
+  ],
+};
+
+function evaluation(overrides: object = {}) {
+  return {
+    mealDate: todayInRuTimeZone(),
+    meal: 'almoco',
+    deviceId: 'aparelho-de-teste-123',
+    answers: [{ questionId: 'q-comida', value: 'bom' }],
+    ...overrides,
+  };
+}
 
 describe('rotas públicas (não exigem login)', () => {
   it('GET /health responde 200', async () => {
@@ -132,23 +179,39 @@ describe('rotas públicas (não exigem login)', () => {
     expect(res.status).toBe(200);
   });
 
-  it('POST /reviews (RF05/RF14) aceita avaliação anônima sem token', async () => {
-    const res = await call('post', '/reviews').send({
-      date: '2026-09-10',
-      meal: 'almoco',
-      rating: 5,
-      anonymous: true,
-    });
-    expect(res.status).toBe(201);
+  it('GET /evaluations/form responde sem token', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+    const res = await call('get', '/evaluations/form');
+    expect(res.status).toBe(200);
+    expect(res.body.questions[0]).toMatchObject({ code: 'comida', reasons: [{ id: 'r-fria' }] });
+    expect(res.body.retroDays).toBe(3);
   });
 
-  it('POST /reviews valida o input mesmo sendo público', async () => {
-    const res = await call('post', '/reviews').send({
-      date: '2026-09-10',
-      meal: 'almoco',
-      rating: 9,
-    });
+  it('POST /evaluations (RF05/RF14) aceita avaliação anônima sem token', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+    const res = await call('post', '/evaluations').send(evaluation());
+    expect(res.status).toBe(201);
+
+    const args = mocks.rpc.mock.calls[0][1];
+    expect(args.p_dedupe_key).toMatch(/^d:/); // hash do aparelho, não o id
+    expect(JSON.stringify(args)).not.toContain('aparelho-de-teste-123');
+  });
+
+  it('POST /evaluations valida o input mesmo sendo público', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+    const res = await call('post', '/evaluations').send(
+      evaluation({ answers: [{ questionId: 'q-comida', value: 'ruim' }] }) // sem motivo
+    );
     expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/O que aconteceu|Informe/);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it('POST /evaluations repetida para a mesma refeição devolve 409', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: '23505', message: 'duplicate' } });
+    const res = await call('post', '/evaluations').send(evaluation());
+    expect(res.status).toBe(409);
   });
 });
 
