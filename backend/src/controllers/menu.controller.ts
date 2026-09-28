@@ -13,7 +13,9 @@ export async function create(req: Request, res: Response) {
   }
 
   if (!isValidMeal(meal)) {
-    return res.status(400).json({ error: "meal é obrigatório e deve ser 'almoco' ou 'jantar'" });
+    return res
+      .status(400)
+      .json({ error: "meal é obrigatório e deve ser 'cafe', 'almoco' ou 'jantar'" });
   }
 
   if (!mainDish || typeof mainDish !== 'string') {

@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Moon, TriangleAlert, Trash2, Utensils, UtensilsCrossed } from 'lucide-react';
+import { TriangleAlert, Trash2, UtensilsCrossed } from 'lucide-react';
+import { MealIcon } from '../../components/MealIcon';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr, formatWeekdayLong, todayISO, weekRange } from '../../lib/dates';
+import { compareMeals, MEAL_LABELS, MEAL_SHORT_LABELS, MEALS } from '../../lib/meals';
 import {
   emptyNutritionFields,
   parseNutritionForm,
@@ -109,7 +111,7 @@ export function AdminMenuManager() {
   }
 
   const sortedEntries = [...entries].sort(
-    (a, b) => a.date.localeCompare(b.date) || a.meal.localeCompare(b.meal)
+    (a, b) => a.date.localeCompare(b.date) || compareMeals(a.meal, b.meal)
   );
 
   return (
@@ -131,20 +133,17 @@ export function AdminMenuManager() {
           <div className="field">
             <label id="menu-form-meal-label">Refeição</label>
             <div className="segmented" role="group" aria-labelledby="menu-form-meal-label">
-              <button
-                type="button"
-                aria-pressed={form.meal === 'almoco'}
-                onClick={() => setForm((f) => ({ ...f, meal: 'almoco' }))}
-              >
-                Almoço
-              </button>
-              <button
-                type="button"
-                aria-pressed={form.meal === 'jantar'}
-                onClick={() => setForm((f) => ({ ...f, meal: 'jantar' }))}
-              >
-                Jantar
-              </button>
+              {MEALS.map((meal) => (
+                <button
+                  key={meal}
+                  type="button"
+                  aria-pressed={form.meal === meal}
+                  aria-label={MEAL_LABELS[meal]}
+                  onClick={() => setForm((f) => ({ ...f, meal }))}
+                >
+                  {MEAL_SHORT_LABELS[meal]}
+                </button>
+              ))}
             </div>
           </div>
         </div>
@@ -272,14 +271,8 @@ export function AdminMenuManager() {
                 }}
               >
                 <div className="row" style={{ gap: 'var(--space-3)', alignItems: 'flex-start' }}>
-                  <span
-                    style={{
-                      color:
-                        entry.meal === 'almoco' ? 'var(--color-mustard-ink)' : 'var(--color-green)',
-                    }}
-                    aria-hidden="true"
-                  >
-                    {entry.meal === 'almoco' ? <Utensils size={18} /> : <Moon size={18} />}
+                  <span className={`meal-tone--${entry.meal}`} aria-hidden="true">
+                    <MealIcon meal={entry.meal} size={18} />
                   </span>
                   <div>
                     <div className="row" style={{ gap: '0.4rem' }}>
@@ -292,7 +285,7 @@ export function AdminMenuManager() {
                 <button
                   className="btn btn-danger btn-sm"
                   onClick={() => handleDelete(entry.id)}
-                  aria-label={`Remover ${entry.meal === 'almoco' ? 'almoço' : 'jantar'} de ${formatDatePtBr(entry.date)}`}
+                  aria-label={`Remover ${MEAL_LABELS[entry.meal].toLowerCase()} de ${formatDatePtBr(entry.date)}`}
                   type="button"
                 >
                   <Trash2 size={16} />

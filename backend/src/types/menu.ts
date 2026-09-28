@@ -1,7 +1,11 @@
 // Tipos ligados a MenuEntry (RF01/RF02/RF03/RF04).
 // Espelha a tabela public.menu_entries (ver sql/002_create_menu_entries.sql).
 
-export type Meal = 'almoco' | 'jantar';
+// Ordem cronológica do dia — usada para validar e para ordenar listagens
+// (ordenar pelo texto daria almoco < cafe < jantar).
+export const MEALS = ['cafe', 'almoco', 'jantar'] as const;
+
+export type Meal = (typeof MEALS)[number];
 
 // Informação nutricional opcional de uma refeição (coluna jsonb nutrition_info).
 // Todos os campos são opcionais; valores numéricos >= 0. Validado em

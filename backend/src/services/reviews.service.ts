@@ -1,10 +1,10 @@
 import { supabase } from '../lib/supabase';
-import { Meal } from '../types/menu';
+import { MEALS, Meal } from '../types/menu';
 import { CreateReviewInput, Review, ReviewSummary } from '../types/review';
 import { buildCsv } from '../utils/csv';
 import { ServiceError } from '../utils/service-error';
 
-// RF05/RF06/RF07/RF08/RF14 — registra uma avaliação (almoço ou jantar).
+// RF05/RF06/RF07/RF08/RF14 — registra uma avaliação (café da manhã, almoço ou jantar).
 // userId já vem resolvido pelo controller (null se anônimo ou não autenticado).
 export async function createReview(
   input: CreateReviewInput,
@@ -98,7 +98,9 @@ export async function getReviewsSummary(): Promise<ReviewSummary[]> {
       count,
     }))
     .sort((a, b) =>
-      a.date === b.date ? a.meal.localeCompare(b.meal) : a.date.localeCompare(b.date)
+      a.date === b.date
+        ? MEALS.indexOf(a.meal) - MEALS.indexOf(b.meal)
+        : a.date.localeCompare(b.date)
     );
 }
 

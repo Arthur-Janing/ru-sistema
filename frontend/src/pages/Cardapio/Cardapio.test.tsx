@@ -78,7 +78,16 @@ describe('CardapioPage', () => {
     render(<CardapioPage />);
 
     await screen.findByText('Arroz e feijão');
-    expect(screen.getByText(/Cardápio não divulgado/)).toBeTruthy(); // jantar
+    expect(screen.getAllByText(/Cardápio não divulgado/)).toHaveLength(2); // café e jantar
+  });
+
+  it('mostra o café da manhã como terceira refeição do dia', async () => {
+    get.mockResolvedValue([entry({ meal: 'cafe', main_dish: 'Pão com manteiga e café' })]);
+    render(<CardapioPage />);
+
+    expect(await screen.findByText('Pão com manteiga e café')).toBeTruthy();
+    expect(screen.getByText('Café da manhã')).toBeTruthy();
+    expect(screen.getAllByText(/Cardápio não divulgado/)).toHaveLength(2); // almoço e jantar
   });
 
   it('erro da API aparece na tela', async () => {

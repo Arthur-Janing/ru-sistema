@@ -56,6 +56,18 @@ describe('AdminMenuManager', () => {
     expect(lastPostBody().nutritionInfo).toBeUndefined();
   });
 
+  it('cadastra o café da manhã', async () => {
+    const user = userEvent.setup();
+    render(<AdminMenuManager />);
+
+    await user.click(screen.getByRole('button', { name: 'Café da manhã' }));
+    await user.type(screen.getByLabelText('Prato principal'), 'Pão com ovos');
+    await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
+
+    expect(await screen.findByText('Cardápio salvo com sucesso.')).toBeTruthy();
+    expect(lastPostBody()).toMatchObject({ meal: 'cafe', mainDish: 'Pão com ovos' });
+  });
+
   it('envia calorias, macros e alérgenos convertidos para o formato do backend', async () => {
     const user = userEvent.setup();
     render(<AdminMenuManager />);

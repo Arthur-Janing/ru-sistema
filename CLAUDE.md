@@ -5,7 +5,7 @@ Projeto da disciplina de Engenharia de Software (UFSC). Dupla: Arthur (Kobetech)
 ## Visão geral
 
 Plataforma web (com abordagem PWA para uso mobile) para divulgação do cardápio do RU,
-coleta de avaliações de satisfação (almoço/jantar) e um painel administrativo com
+coleta de avaliações de satisfação (café da manhã/almoço/jantar) e um painel administrativo com
 dashboards e relatórios para apoiar a gestão do restaurante.
 
 Já existe um protótipo de referência em `docs/prototipo/ru-sistema.jsx` — um único
@@ -103,7 +103,7 @@ modernos + mobile).
 ```
 auth.users  { id, email, ... }  -- gerenciado pelo Supabase Auth, não recriar
 Profile     { id (= auth.users.id), name, role: 'admin' | 'usuario', createdAt }
-MenuEntry   { id, date, meal: 'almoco' | 'jantar', mainDish, sides, dessert,
+MenuEntry   { id, date, meal: 'cafe' | 'almoco' | 'jantar', mainDish, sides, dessert,
               nutritionInfo? (jsonb), createdById (-> Profile.id), updatedAt }
 Review      { id, date, meal, rating (1-5), comment?, anonymous: boolean,
               userId? (nulo se anônimo, -> Profile.id), createdAt }
@@ -113,8 +113,8 @@ Review      { id, date, meal, rating (1-5), comment?, anonymous: boolean,
 
 - Paleta base (herdada do protótipo, personalidade do RU): papel `#EDE8D8`,
   painel `#F8F5EA`, tinta `#23241E`, aço `#C9CCC0`, carvão `#22241F`, mostarda
-  `#D9A62E` (estrelas, badges, destaques), verde `#3F6B4A` (jantar/sucesso),
-  vermelho `#B5432F` (erro).
+  `#D9A62E` (estrelas, badges, destaques, almoço), verde `#3F6B4A` (jantar/sucesso),
+  vermelho `#B5432F` (erro), marrom café `#7A4A2A` (café da manhã).
 - Camada institucional (adicionada no redesign "premium" — ver
   [decisoes-tecnicas.md](docs/decisoes-tecnicas.md#camada-institucional-ufsc-azul-oficial-sobre-a-paleta-do-protótipo)):
   azul UFSC `#004F80` como cor de "chrome" oficial — cabeçalho, barra de
@@ -124,7 +124,7 @@ Review      { id, date, meal, rating (1-5), comment?, anonymous: boolean,
   (não foi possível extrair o Pantone/CMYK exato de lá) — se alguém tiver
   acesso ao manual oficial, vale conferir e ajustar `--color-ufsc-blue` em
   `frontend/src/index.css` se o valor exato divergir.
-- Regra de uso: mostarda/verde/vermelho continuam como a "personalidade" do
+- Regra de uso: mostarda/verde/vermelho/marrom café continuam como a "personalidade" do
   RU (estrelas, badges de refeição, sucesso/erro); azul é reservado para
   elementos que comunicam autoridade institucional (cabeçalho, botão
   primário, item de navegação ativo, aba ativa, foco de teclado). Não
