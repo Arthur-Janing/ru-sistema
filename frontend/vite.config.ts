@@ -13,7 +13,7 @@ export default defineConfig({
         name: 'RU Sistema',
         short_name: 'RU Sistema',
         description:
-          'Cardápio, avaliação de satisfação e painel administrativo do Restaurante Universitário',
+          'Cardápio, avaliação de satisfação e painel administrativo do Restaurante Universitário da UFSC Araranguá',
         lang: 'pt-BR',
         start_url: '/',
         display: 'standalone',

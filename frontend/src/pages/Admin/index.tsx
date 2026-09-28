@@ -1,34 +1,60 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  ListChecks,
   LayoutDashboard,
   LogOut,
   ShieldAlert,
+  TriangleAlert,
   UtensilsCrossed,
   Users,
   History,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import { api, ApiError } from '../../lib/api';
+import type { EvaluationFilters, Question } from '../../types';
 import { AdminLogin } from './AdminLogin';
 import { AdminMenuManager } from './AdminMenuManager';
 import { AdminDashboard } from './AdminDashboard';
-import { AdminReviewsHistory } from './AdminReviewsHistory';
+import { AdminEvaluationsHistory } from './AdminEvaluationsHistory';
+import { AdminQuestions } from './AdminQuestions';
 import { AdminUsers } from './AdminUsers';
+import { defaultFilters } from './filters';
 
-type AdminTab = 'dashboard' | 'cardapio' | 'historico' | 'usuarios';
+type AdminTab = 'dashboard' | 'historico' | 'perguntas' | 'cardapio' | 'usuarios';
 
 const TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'cardapio', label: 'Cardápio', icon: UtensilsCrossed },
   { id: 'historico', label: 'Histórico', icon: History },
+  { id: 'perguntas', label: 'Perguntas', icon: ListChecks },
+  { id: 'cardapio', label: 'Cardápio', icon: UtensilsCrossed },
   { id: 'usuarios', label: 'Usuários', icon: Users },
 ];
 
 // RF12 Gerenciamento de Usuários (gate por papel) + RF01/02/09/10/11/13/16.
 // A checagem de papel aqui é só conveniência de UI — toda rota sensível
-// (POST/DELETE /menu, GET /reviews*) já exige admin no backend (requireAdmin).
+// (POST/DELETE /menu, /evaluations de admin, /questions) já exige admin no
+// backend (requireAdmin).
 export function AdminPage() {
   const { user, loading, logout } = useAuth();
   const [tab, setTab] = useState<AdminTab>('dashboard');
+  // filtros compartilhados entre Dashboard e Histórico, e as perguntas
+  // (com motivos) usadas nos filtros, nos rótulos e na aba Perguntas
+  const [filters, setFilters] = useState<EvaluationFilters>(defaultFilters);
+  const [questions, setQuestions] = useState<Question[] | null>(null);
+  const [questionsError, setQuestionsError] = useState<string | null>(null);
+  const isAdmin = user?.role === 'admin';
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    api
+      .get<Question[]>('/questions')
+      .then(setQuestions)
+      .catch((err) =>
+        setQuestionsError(
+          err instanceof ApiError ? err.message : 'Não foi possível carregar as perguntas'
+        )
+      );
+  }, [isAdmin]);
 
   if (loading) {
     return (
@@ -76,6 +102,7 @@ export function AdminPage() {
           <button
             key={id}
             onClick={() => setTab(id)}
+            aria-pressed={tab === id}
             className="btn"
             style={{
               flex: 'none',
@@ -92,9 +119,30 @@ export function AdminPage() {
         ))}
       </div>
 
-      {tab === 'dashboard' && <AdminDashboard />}
+      {questionsError && tab !== 'cardapio' && tab !== 'usuarios' && (
+        <p className="notice notice--error">
+          <TriangleAlert size={18} />
+          {questionsError}
+        </p>
+      )}
+      {!questions && !questionsError && tab !== 'cardapio' && tab !== 'usuarios' && (
+        <div className="skeleton" style={{ height: 160 }} aria-busy="true" />
+      )}
+
+      {questions && tab === 'dashboard' && (
+        <AdminDashboard filters={filters} onFiltersChange={setFilters} questions={questions} />
+      )}
+      {questions && tab === 'historico' && (
+        <AdminEvaluationsHistory
+          filters={filters}
+          onFiltersChange={setFilters}
+          questions={questions}
+        />
+      )}
+      {questions && tab === 'perguntas' && (
+        <AdminQuestions questions={questions} onQuestionsChange={setQuestions} />
+      )}
       {tab === 'cardapio' && <AdminMenuManager />}
-      {tab === 'historico' && <AdminReviewsHistory />}
       {tab === 'usuarios' && <AdminUsers />}
     </div>
   );

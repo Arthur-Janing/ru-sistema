@@ -1,8 +1,7 @@
 import { MEALS, Meal, NutritionInfo } from '../types/menu';
 import { UserRole } from '../types/profile';
 
-// Validações de input compartilhadas entre menu e reviews (antes duplicadas
-// em routes/menu.ts e routes/reviews.ts).
+// Validações de input compartilhadas entre menu e avaliações.
 
 export function isValidMeal(meal: unknown): meal is Meal {
   return (MEALS as readonly unknown[]).includes(meal);

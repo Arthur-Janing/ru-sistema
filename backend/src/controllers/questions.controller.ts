@@ -1,0 +1,207 @@
+import { Request, Response } from 'express';
+import * as questionsService from '../services/questions.service';
+import { MAX_RETRO_DAYS } from '../services/questions.service';
+import { handleServiceError } from '../utils/service-error';
+
+// Gestão das perguntas, motivos e configurações da avaliação — tudo só
+// admin (requireAdmin na rota). Permite ajustar a metodologia sem código.
+
+function text(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length >= 1 && trimmed.length <= max ? trimmed : null;
+}
+
+function isYesNo(value: unknown): value is 'sim' | 'nao' {
+  return value === 'sim' || value === 'nao';
+}
+
+function isPosition(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100000;
+}
+
+export async function list(_req: Request, res: Response) {
+  try {
+    return res.json(await questionsService.listQuestions(false));
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+export async function create(req: Request, res: Response) {
+  const body = req.body ?? {};
+  const dimension = text(body.dimension, 60);
+  const prompt = text(body.prompt, 200);
+
+  if (typeof body.code !== 'string' || !/^[a-z0-9_]{2,40}$/.test(body.code)) {
+    return res
+      .status(400)
+      .json({ error: 'code deve ter de 2 a 40 letras minúsculas, números ou _ (ex.: sobremesa)' });
+  }
+  if (!dimension)
+    return res.status(400).json({ error: 'dimension é obrigatório (até 60 caracteres)' });
+  if (!prompt) return res.status(400).json({ error: 'prompt é obrigatório (até 200 caracteres)' });
+  if (body.kind !== 'escala' && body.kind !== 'sim_nao') {
+    return res.status(400).json({ error: "kind deve ser 'escala' ou 'sim_nao'" });
+  }
+  if (body.kind === 'sim_nao' && !isYesNo(body.negativeAnswer)) {
+    return res
+      .status(400)
+      .json({ error: "Perguntas Sim/Não precisam de negativeAnswer ('sim' ou 'nao')" });
+  }
+  if (body.position !== undefined && !isPosition(body.position)) {
+    return res.status(400).json({ error: 'position deve ser um inteiro >= 0' });
+  }
+
+  const reasons: string[] = [];
+  if (body.reasons !== undefined) {
+    if (!Array.isArray(body.reasons) || body.reasons.length > 20) {
+      return res.status(400).json({ error: 'reasons deve ser uma lista de até 20 textos' });
+    }
+    for (const reason of body.reasons) {
+      const label = text(reason, 80);
+      if (!label)
+        return res.status(400).json({ error: 'Cada motivo deve ter de 1 a 80 caracteres' });
+      reasons.push(label);
+    }
+  }
+
+  try {
+    const question = await questionsService.createQuestion({
+      code: body.code,
+      dimension,
+      prompt,
+      kind: body.kind,
+      negativeAnswer: body.kind === 'sim_nao' ? body.negativeAnswer : null,
+      required: body.required === true,
+      position: body.position ?? 1000,
+      reasons,
+    });
+    return res.status(201).json(question);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+export async function update(req: Request, res: Response) {
+  const body = req.body ?? {};
+  const changes: questionsService.UpdateQuestionInput = {};
+
+  if (body.dimension !== undefined) {
+    const dimension = text(body.dimension, 60);
+    if (!dimension)
+      return res.status(400).json({ error: 'dimension deve ter de 1 a 60 caracteres' });
+    changes.dimension = dimension;
+  }
+  if (body.prompt !== undefined) {
+    const prompt = text(body.prompt, 200);
+    if (!prompt) return res.status(400).json({ error: 'prompt deve ter de 1 a 200 caracteres' });
+    changes.prompt = prompt;
+  }
+  if (body.negativeAnswer !== undefined) {
+    if (!isYesNo(body.negativeAnswer)) {
+      return res.status(400).json({ error: "negativeAnswer deve ser 'sim' ou 'nao'" });
+    }
+    changes.negativeAnswer = body.negativeAnswer;
+  }
+  for (const flag of ['required', 'active'] as const) {
+    if (body[flag] !== undefined) {
+      if (typeof body[flag] !== 'boolean') {
+        return res.status(400).json({ error: `${flag} deve ser true ou false` });
+      }
+      changes[flag] = body[flag];
+    }
+  }
+  if (body.position !== undefined) {
+    if (!isPosition(body.position))
+      return res.status(400).json({ error: 'position deve ser um inteiro >= 0' });
+    changes.position = body.position;
+  }
+  if (body.code !== undefined || body.kind !== undefined) {
+    return res.status(400).json({
+      error: 'code e kind não podem ser alterados — crie uma nova pergunta e desative esta',
+    });
+  }
+
+  try {
+    return res.json(await questionsService.updateQuestion(String(req.params.id), changes));
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+export async function createReason(req: Request, res: Response) {
+  const label = text(req.body?.label, 80);
+  const position = req.body?.position;
+
+  if (!label) return res.status(400).json({ error: 'label é obrigatório (até 80 caracteres)' });
+  if (position !== undefined && !isPosition(position)) {
+    return res.status(400).json({ error: 'position deve ser um inteiro >= 0' });
+  }
+
+  try {
+    const question = await questionsService.createReason(String(req.params.id), label, position);
+    return res.status(201).json(question);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+export async function updateReason(req: Request, res: Response) {
+  const body = req.body ?? {};
+  const changes: { label?: string; position?: number; active?: boolean } = {};
+
+  if (body.label !== undefined) {
+    const label = text(body.label, 80);
+    if (!label) return res.status(400).json({ error: 'label deve ter de 1 a 80 caracteres' });
+    changes.label = label;
+  }
+  if (body.position !== undefined) {
+    if (!isPosition(body.position))
+      return res.status(400).json({ error: 'position deve ser um inteiro >= 0' });
+    changes.position = body.position;
+  }
+  if (body.active !== undefined) {
+    if (typeof body.active !== 'boolean')
+      return res.status(400).json({ error: 'active deve ser true ou false' });
+    changes.active = body.active;
+  }
+  if (Object.keys(changes).length === 0) {
+    return res.status(400).json({ error: 'Nada para alterar' });
+  }
+
+  try {
+    return res.json(await questionsService.updateReason(String(req.params.reasonId), changes));
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+export async function getSettings(_req: Request, res: Response) {
+  try {
+    return res.json(await questionsService.getSettings());
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+export async function updateSettings(req: Request, res: Response) {
+  const retroDays = req.body?.retroDays;
+
+  if (
+    typeof retroDays !== 'number' ||
+    !Number.isInteger(retroDays) ||
+    retroDays < 0 ||
+    retroDays > MAX_RETRO_DAYS
+  ) {
+    return res
+      .status(400)
+      .json({ error: `retroDays deve ser um inteiro de 0 a ${MAX_RETRO_DAYS}` });
+  }
+
+  try {
+    return res.json(await questionsService.updateSettings({ retroDays }));
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}

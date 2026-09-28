@@ -1,17 +1,17 @@
-// Rodapé institucional. Dados verificados (não inventados) — ver
-// decisoes-tecnicas.md#camada-institucional-ufsc: o RU é vinculado à PRAE e o
-// endereço é o do campus principal da UFSC. O aviso final existe porque a
-// identidade visual ficou próxima da oficial — importa deixar claro que isto
+// Rodapé institucional. Dados verificados (não inventados) em ara.ufsc.br —
+// ver decisoes-tecnicas.md#camada-institucional-ufsc: o RU do Campus
+// Araranguá é disponibilizado pela PRAE, o acompanhamento é da CIAE do campus
+// e o endereço é o da unidade Jardim das Avenidas. O aviso final existe porque
+// a identidade visual ficou próxima da oficial — importa deixar claro que isto
 // é um protótipo acadêmico, não um canal da universidade.
 export function Footer() {
   return (
     <footer className="appfooter">
-      <span className="appfooter__title">
-        Restaurante Universitário · Universidade Federal de Santa Catarina
-      </span>
+      <span className="appfooter__title">Restaurante Universitário · UFSC Campus Araranguá</span>
       <address>
-        Vinculado à Pró-Reitoria de Permanência e Assuntos Estudantis (PRAE) · Campus Universitário
-        Reitor João David Ferreira Lima, Trindade — Florianópolis/SC
+        Serviço da Pró-Reitoria de Permanência e Assuntos Estudantis (PRAE), acompanhado pela
+        Coordenadoria de Serviços Integrados de Apoio ao Estudante (CIAE) · Unidade Jardim das
+        Avenidas — Rod. Gov. Jorge Lacerda, 3201, Jardim das Avenidas, Araranguá/SC, CEP 88906-072
       </address>
       <p className="appfooter__disclaimer">
         Protótipo acadêmico desenvolvido para a disciplina de Engenharia de Software (UFSC) — não é

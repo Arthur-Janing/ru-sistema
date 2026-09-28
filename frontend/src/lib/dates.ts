@@ -18,7 +18,11 @@ function fromISO(iso: string): Date {
   return new Date(year, (month ?? 1) - 1, day ?? 1);
 }
 
-/** Segunda a sexta da semana que contém a data informada (RU não serve fim de semana). */
+/**
+ * Segunda a domingo da semana que contém a data informada — o RU do Campus
+ * Araranguá funciona todos os dias, inclusive sábados, domingos e feriados
+ * (fonte: ara.ufsc.br/ciae).
+ */
 export function weekRange(iso: string): { from: string; to: string; days: string[] } {
   const date = fromISO(iso);
   const weekday = date.getDay(); // 0 = domingo ... 6 = sábado
@@ -28,7 +32,7 @@ export function weekRange(iso: string): { from: string; to: string; days: string
   monday.setDate(date.getDate() + diffToMonday);
 
   const days: string[] = [];
-  for (let i = 0; i < 5; i += 1) {
+  for (let i = 0; i < 7; i += 1) {
     const day = new Date(monday);
     day.setDate(monday.getDate() + i);
     days.push(toISO(day));
