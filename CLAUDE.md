@@ -1,6 +1,8 @@
 # RU Sistema — Cardápio, Pesquisa de Satisfação e Gestão do Restaurante Universitário
 
-Projeto da disciplina de Engenharia de Software (UFSC). Dupla: Arthur (Kobetech) e Arthur Janing.
+Projeto da disciplina DEC0013 – Projeto Integrador I, do curso de Engenharia de
+Computação da UFSC Campus Araranguá, em parceria com a CIAE do campus. Dupla:
+Arthur (Kobetech) e Arthur Janing.
 
 ## Visão geral
 
