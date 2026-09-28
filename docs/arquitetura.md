@@ -14,7 +14,7 @@ flowchart LR
 
     subgraph Supabase
         AUTH["Supabase Auth<br/>(login, papéis admin/usuario)"]
-        DB[("Postgres<br/>profiles, menu_entries, reviews")]
+        DB[("Postgres<br/>profiles, menu_entries,<br/>questions, evaluations")]
     end
 
     FE -- "fetch JSON<br/>(lib/api.ts)" --> API
@@ -39,8 +39,8 @@ motivos:
    Supabase diretamente não atende esse requisito, mesmo funcionando.
 
 2. **Regra de negócio centralizada e testável.** Regras como "cardápio é
-   upsert por `(date, meal)`", "rating precisa ser um inteiro de 1 a 5",
-   "avaliação anônima não pode carregar `user_id`" ficam em um único lugar
+   upsert por `(date, meal)`", "resposta Ruim/Péssimo exige motivo",
+   "só dá para avaliar refeições dos últimos N dias" ficam em um único lugar
    (`backend/src/services`), versionadas e testáveis com `curl`/Postman,
    em vez de espalhadas em RLS policies (SQL, mais difícil de ler e testar)
    ou duplicadas em múltiplos componentes do frontend.
@@ -66,7 +66,7 @@ controllers/  request/response, validação de input, chama o service
 services/     regra de negócio pura + chamadas ao Supabase
 middleware/   auth (valida token Supabase, carrega papel do usuário)
 lib/          clientes externos (cliente Supabase)
-types/        tipos compartilhados (Menu, Review, Profile)
+types/        tipos compartilhados (Menu, Evaluation, Profile)
 utils/        validação de input e helpers (CSV, erro de serviço)
 ```
 
@@ -79,7 +79,7 @@ Uma requisição de escrita (ex.: `POST /menu`) atravessa:
 
 ```
 pages/        uma pasta por tela (Cardapio, Avaliar, Admin)
-components/   componentes reutilizáveis (NavBar, RatingStars)
+components/   componentes reutilizáveis (NavBar, ChoiceGroup, MealIcon)
 hooks/        hooks customizados (useAuth)
 lib/          cliente HTTP para a API (api.ts) e utilidades (dates.ts)
 types/        tipos compartilhados com o backend (mesma forma dos dados)

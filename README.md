@@ -94,7 +94,7 @@ npm run dev -w frontend
 
 ## Migrations do banco
 
-As tabelas (`profiles`, `menu_entries`, `reviews`) não são criadas
+As tabelas (`profiles`, `menu_entries`, `questions`, `evaluations`…) não são criadas
 automaticamente — antes do primeiro `npm run dev`, rode as migrations SQL
 de [`backend/sql/`](backend/sql/) no **SQL Editor** do seu projeto Supabase,
 **na ordem numérica dos arquivos** (`001_...`, `002_...`, `003_...`). Cada

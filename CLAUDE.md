@@ -49,13 +49,13 @@ raiz, um único `node_modules`/`package-lock.json`, `npm install` uma vez só
     /services           -> regra de negócio pura + chamadas ao Supabase
     /middleware          -> auth (valida token Supabase, carrega papel do usuário)
     /lib                -> clientes externos (cliente Supabase)
-    /types              -> tipos compartilhados (Menu, Review, Profile)
+    /types              -> tipos compartilhados (Menu, Evaluation, Profile)
     /utils              -> validação de input, CSV, erro de serviço padronizado
   /sql                  -> migrations SQL numeradas (ver sql/README.md pra ordem)
 /frontend                 -> frontend React + Vite (PWA)
   /src
     /pages              -> uma pasta por tela (Cardapio, Avaliar, Admin)
-    /components         -> componentes reutilizáveis (NavBar, RatingStars)
+    /components         -> componentes reutilizáveis (NavBar, ChoiceGroup, MealIcon)
     /hooks              -> hooks customizados (useAuth)
     /lib                -> cliente HTTP pra API (api.ts) e utilidades (dates.ts)
     /types              -> tipos compartilhados com o backend (mesma forma dos dados)
@@ -105,15 +105,22 @@ auth.users  { id, email, ... }  -- gerenciado pelo Supabase Auth, não recriar
 Profile     { id (= auth.users.id), name, role: 'admin' | 'usuario', createdAt }
 MenuEntry   { id, date, meal: 'cafe' | 'almoco' | 'jantar', mainDish, sides, dessert,
               nutritionInfo? (jsonb), createdById (-> Profile.id), updatedAt }
-Review      { id, date, meal, rating (1-5), comment?, anonymous: boolean,
-              userId? (nulo se anônimo, -> Profile.id), createdAt }
+Question    { id, code (estável), dimension, prompt, kind: 'escala' | 'sim_nao',
+              negativeAnswer?, required, position, active }   -- editável no admin
+QuestionReason { id, questionId, label, position, active }
+Evaluation  { id, mealDate, meal, comment?, dedupeKey (HMAC, sem identidade),
+              createdAt }   -- createdAt = quando respondeu; mealDate+meal = o que avaliou
+EvaluationAnswer { id, evaluationId, questionId,
+              value: 'otimo'|'bom'|'regular'|'ruim'|'pessimo'|'sim'|'nao',
+              detail?, reasonIds[] }   -- motivo obrigatório em resposta negativa
+AppSettings { key, value }   -- ex.: janela_retroativa_dias
 ```
 
 ## Identidade visual (herdada do protótipo + camada institucional UFSC)
 
 - Paleta base (herdada do protótipo, personalidade do RU): papel `#EDE8D8`,
   painel `#F8F5EA`, tinta `#23241E`, aço `#C9CCC0`, carvão `#22241F`, mostarda
-  `#D9A62E` (estrelas, badges, destaques, almoço), verde `#3F6B4A` (jantar/sucesso),
+  `#D9A62E` (badges, destaques, almoço), verde `#3F6B4A` (jantar/sucesso),
   vermelho `#B5432F` (erro), marrom café `#7A4A2A` (café da manhã).
 - Camada institucional (adicionada no redesign "premium" — ver
   [decisoes-tecnicas.md](docs/decisoes-tecnicas.md#camada-institucional-ufsc-azul-oficial-sobre-a-paleta-do-protótipo)):
@@ -125,7 +132,7 @@ Review      { id, date, meal, rating (1-5), comment?, anonymous: boolean,
   acesso ao manual oficial, vale conferir e ajustar `--color-ufsc-blue` em
   `frontend/src/index.css` se o valor exato divergir.
 - Regra de uso: mostarda/verde/vermelho/marrom café continuam como a "personalidade" do
-  RU (estrelas, badges de refeição, sucesso/erro); azul é reservado para
+  RU (badges de refeição, sucesso/erro); azul é reservado para
   elementos que comunicam autoridade institucional (cabeçalho, botão
   primário, item de navegação ativo, aba ativa, foco de teclado). Não
   misturar os dois papéis.
