@@ -1118,6 +1118,112 @@ textarea.input {
   }
 }
 
+/* ---------- Denúncia e anexos ---------- */
+
+.panel--report {
+  border-left: 3px solid var(--color-red);
+}
+
+.attachments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.attachments__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* No computador, a linha de botões também é a área de arrastar e soltar. */
+.attachments__drop {
+  padding: var(--space-3);
+  border: 1px dashed var(--color-steel);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.attachments__drop--over {
+  border-color: var(--color-ufsc-blue);
+  background: var(--color-ufsc-blue-soft);
+}
+
+.attachments__drop-text {
+  font-size: 0.85rem;
+}
+
+/* Botão-rótulo de <input type="file">: o input fica escondido, mas focável. */
+.attachments .btn {
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.attachments .btn:has(input:focus-visible) {
+  outline: 2px solid var(--color-ufsc-blue);
+  outline-offset: 2px;
+}
+
+.btn--disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.attachments__list,
+.evaluation-item__photos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.attachments__item {
+  position: relative;
+  width: 88px;
+  height: 88px;
+}
+
+.attachments__item img,
+.evaluation-item__photos img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border: 1px solid var(--color-steel);
+  border-radius: var(--radius-sm);
+  display: block;
+}
+
+.evaluation-item__photos li,
+.evaluation-item__photos a {
+  width: 96px;
+  height: 96px;
+  display: block;
+}
+
+.attachments__remove {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  background: var(--color-charcoal);
+  color: #fff;
+  cursor: pointer;
+}
+
+.evaluation-item__comment--report {
+  border-left-color: var(--color-red);
+  font-style: normal;
+}
+
 /* ---------- Painel de avaliações ---------- */
 
 /* Filtros numa linha só acima dos resultados; quebra em telas estreitas. */

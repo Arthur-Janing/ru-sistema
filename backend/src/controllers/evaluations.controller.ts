@@ -39,6 +39,12 @@ export function parseFilters(query: Request['query']): EvaluationFilters | strin
   if (typeof query.reasonId === 'string' && query.reasonId !== '') {
     filters.reasonId = query.reasonId;
   }
+  if (query.commentKind !== undefined && query.commentKind !== '') {
+    if (query.commentKind !== 'comentario' && query.commentKind !== 'denuncia') {
+      return "commentKind deve ser 'comentario' ou 'denuncia'";
+    }
+    filters.commentKind = query.commentKind;
+  }
 
   return filters;
 }

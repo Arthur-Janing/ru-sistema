@@ -8,3 +8,7 @@ export interface AnswerDraft {
 }
 
 export const emptyAnswer: AnswerDraft = { reasonIds: [], detail: '' };
+
+// Limites do texto final — os mesmos do backend (services/evaluation-rules.ts).
+export const COMMENT_MAX = 1000;
+export const REPORT_MIN = 10;

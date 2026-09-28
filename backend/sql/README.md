@@ -7,16 +7,18 @@ arquivo: crie uma nova migration numerada para alterar o schema.
 
 ## Ordem
 
-| Arquivo                         | O que cria                                                                                                                        | RF relacionado              |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| `001_create_profiles.sql`       | tabela `profiles` (papéis admin/usuario) + RLS                                                                                    | RF12                        |
-| `002_create_menu_entries.sql`   | tabela `menu_entries` (`unique(date, meal)`) + RLS                                                                                | RF01–RF04                   |
-| `003_create_reviews.sql`        | tabela `reviews` + RLS (substituída pela 007)                                                                                     | RF05–RF09, RF11, RF13, RF14 |
-| `004_add_fk_indexes.sql`        | índices de cobertura para as FKs de `menu_entries`/`reviews`                                                                      | RNF Desempenho              |
-| `005_optimize_profiles_rls.sql` | otimiza as policies de `profiles` (`(select auth.uid())`)                                                                         | RNF Desempenho              |
-| `006_add_cafe_meal.sql`         | aceita `meal = 'cafe'` (café da manhã) em `menu_entries` e `reviews`                                                              | RF01–RF08                   |
-| `007_create_evaluations.sql`    | perguntas/motivos configuráveis, `evaluations` + respostas + motivos, `app_settings`, RPC `submit_evaluation`, perguntas iniciais | RF05–RF11, RF13, RF14, RF16 |
-| `008_drop_reviews.sql`          | remove `reviews` — **só depois do deploy** do código de `evaluations` (aborta se houver dados)                                    | RF05–RF16                   |
+| Arquivo                               | O que cria                                                                                                                                                | RF relacionado              |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `001_create_profiles.sql`             | tabela `profiles` (papéis admin/usuario) + RLS                                                                                                            | RF12                        |
+| `002_create_menu_entries.sql`         | tabela `menu_entries` (`unique(date, meal)`) + RLS                                                                                                        | RF01–RF04                   |
+| `003_create_reviews.sql`              | tabela `reviews` + RLS (substituída pela 007)                                                                                                             | RF05–RF09, RF11, RF13, RF14 |
+| `004_add_fk_indexes.sql`              | índices de cobertura para as FKs de `menu_entries`/`reviews`                                                                                              | RNF Desempenho              |
+| `005_optimize_profiles_rls.sql`       | otimiza as policies de `profiles` (`(select auth.uid())`)                                                                                                 | RNF Desempenho              |
+| `006_add_cafe_meal.sql`               | aceita `meal = 'cafe'` (café da manhã) em `menu_entries` e `reviews`                                                                                      | RF01–RF08                   |
+| `007_create_evaluations.sql`          | perguntas/motivos configuráveis, `evaluations` + respostas + motivos, `app_settings`, RPC `submit_evaluation`, perguntas iniciais                         | RF05–RF11, RF13, RF14, RF16 |
+| `008_drop_reviews.sql`                | remove `reviews` — **só depois do deploy** do código de `evaluations` (aborta se houver dados)                                                            | RF05–RF16                   |
+| `009_add_reports_and_attachments.sql` | `evaluations.comment_kind` (comentário/denúncia), `evaluation_attachments`, bucket privado `evaluation-attachments`, RPC `submit_evaluation_v2` (aditiva) | RF05, RF08, RF10, RF16      |
+| `010_drop_submit_evaluation_v1.sql`   | remove a RPC `submit_evaluation` antiga — **só depois do deploy** do código da 009                                                                        | —                           |
 
 ## Convenção para novas migrations
 

@@ -140,6 +140,56 @@ describe('validateSubmission', () => {
     }
   });
 
+  it('texto final: comentário por padrão, denúncia exige descrição, nada sem texto', () => {
+    expect(validateSubmission(body(), ctx)).toMatchObject({
+      ok: true,
+      value: { comment: null, commentKind: null, attachments: [] },
+    });
+    expect(validateSubmission(body({ comment: 'Muito bom!' }), ctx)).toMatchObject({
+      ok: true,
+      value: { commentKind: 'comentario' },
+    });
+    expect(
+      validateSubmission(
+        body({ comment: 'Barata perto do buffet de saladas', commentKind: 'denuncia' }),
+        ctx
+      )
+    ).toMatchObject({ ok: true, value: { commentKind: 'denuncia' } });
+
+    expect(
+      validateSubmission(body({ comment: 'ruim', commentKind: 'denuncia' }), ctx)
+    ).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/Descreva a denúncia/),
+    });
+    expect(validateSubmission(body({ commentKind: 'reclamacao' }), ctx).ok).toBe(false);
+  });
+
+  it('denúncia com imagem: valida os anexos junto', () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString('base64');
+    const ok = validateSubmission(
+      body({
+        comment: 'Mesa com restos de comida',
+        commentKind: 'denuncia',
+        attachments: [{ data: jpeg }],
+      }),
+      ctx
+    );
+    expect(ok.ok && ok.value.attachments.map((a) => a.contentType)).toEqual(['image/jpeg']);
+
+    const pdf = Buffer.from('%PDF-1.7').toString('base64');
+    expect(
+      validateSubmission(
+        body({
+          comment: 'Mesa suja demais',
+          commentKind: 'denuncia',
+          attachments: [{ data: pdf }],
+        }),
+        ctx
+      ).ok
+    ).toBe(false);
+  });
+
   it('recusa pergunta repetida, deviceId ausente e comentário longo demais', () => {
     expect(
       validateSubmission(
@@ -163,6 +213,7 @@ function row(overrides: Partial<EvaluationRow>): EvaluationRow {
     meal_date: '2026-09-10',
     meal: 'almoco',
     comment: null,
+    comment_kind: null,
     created_at: '2026-09-10T15:00:00Z',
     evaluation_answers: [],
     ...overrides,
@@ -182,6 +233,7 @@ const rows = [
   row({
     id: 'e1',
     comment: 'Muito bom',
+    comment_kind: 'denuncia',
     evaluation_answers: [answer('comida', 'otimo'), answer('cardapio', 'sim')],
   }),
   row({
@@ -204,6 +256,7 @@ describe('buildReport', () => {
   it('conta avaliações e comentários', () => {
     expect(report.totalEvaluations).toBe(3);
     expect(report.withComment).toBe(1);
+    expect(report.reports).toBe(1);
   });
 
   it('agrega por pergunta: contagem, média e negativas', () => {
