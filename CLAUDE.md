@@ -136,10 +136,15 @@ AppSettings { key, value }   -- ex.: janela_retroativa_dias
   elementos que comunicam autoridade institucional (cabeçalho, botão
   primário, item de navegação ativo, aba ativa, foco de teclado). Não
   misturar os dois papéis.
-- Rodapé institucional (`Footer.tsx`) cita o vínculo real do RU à
-  Pró-Reitoria de Permanência e Assuntos Estudantis (PRAE) e o endereço do
-  campus principal (Campus Universitário Reitor João David Ferreira Lima,
-  Trindade, Florianópolis/SC) — dados públicos verificados, não inventados.
+- O sistema é para o RU do **Campus Araranguá** (unidade Jardim das
+  Avenidas), a pedido da CIAE do campus. Rodapé institucional (`Footer.tsx`)
+  cita que o RU é serviço da Pró-Reitoria de Permanência e Assuntos
+  Estudantis (PRAE), acompanhado pela Coordenadoria de Serviços Integrados de
+  Apoio ao Estudante (CIAE), e o endereço Rod. Gov. Jorge Lacerda, 3201,
+  Jardim das Avenidas, Araranguá/SC, CEP 88906-072 — dados públicos
+  verificados em ara.ufsc.br, não inventados. O RU de Araranguá abre todos
+  os dias (inclusive fim de semana e feriado), então o cardápio mostra a
+  semana de segunda a domingo.
   Inclui também um aviso discreto de que é um protótipo acadêmico, não um
   canal oficial de comunicação da UFSC — importante manter esse aviso: a
   identidade visual ficou próxima da oficial, então a transparência sobre a

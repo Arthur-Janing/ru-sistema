@@ -59,7 +59,7 @@ export default function App() {
 
       <div className="govbar">
         <strong>Universidade Federal de Santa Catarina</strong>
-        <span>Pró-Reitoria de Permanência e Assuntos Estudantis</span>
+        <span>Campus Araranguá</span>
       </div>
 
       <header className="appheader">
@@ -69,7 +69,7 @@ export default function App() {
           </span>
           <div className="brand-text">
             <strong>RU Sistema</strong>
-            <span>Restaurante Universitário · UFSC</span>
+            <span>UFSC · Campus Araranguá</span>
           </div>
         </div>
 
