@@ -1,5 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { supabase } from '../lib/supabase';
-import { EvaluationFilters, EvaluationReport, EvaluationRow, Question } from '../types/evaluation';
+import {
+  EvaluationFilters,
+  EvaluationListItem,
+  EvaluationReport,
+  EvaluationRow,
+  Question,
+} from '../types/evaluation';
+import { ParsedAttachment } from '../utils/attachments';
 import { MEAL_LABELS } from '../types/menu';
 import { buildCsv } from '../utils/csv';
 import { todayInRuTimeZone } from '../utils/dates';
@@ -20,6 +28,44 @@ const UNIQUE_VIOLATION = '23505';
 // Limite de linhas por consulta de relatório/histórico — protege a função
 // serverless de carregar a base inteira; o painel filtra por período.
 const MAX_ROWS = 5000;
+
+// Bucket PRIVADO do Supabase Storage (sql/009): imagens só saem por URL
+// assinada, gerada aqui para o admin, válida por SIGNED_URL_SECONDS.
+const ATTACHMENTS_BUCKET = 'evaluation-attachments';
+const SIGNED_URL_SECONDS = 60 * 60;
+
+// Sobe as imagens antes de gravar a avaliação e devolve os caminhos. Se uma
+// falhar, apaga as que já subiram — nada de arquivo órfão sem avaliação.
+async function uploadAttachments(mealDate: string, attachments: ParsedAttachment[]) {
+  const uploaded: { storage_path: string; content_type: string; size_bytes: number }[] = [];
+
+  for (const attachment of attachments) {
+    const path = `${mealDate.slice(0, 7)}/${randomUUID()}.${attachment.extension}`;
+    const { error } = await supabase.storage
+      .from(ATTACHMENTS_BUCKET)
+      .upload(path, attachment.buffer, { contentType: attachment.contentType, upsert: false });
+
+    if (error) {
+      console.error('Erro ao enviar imagem da avaliação:', error);
+      await removeAttachments(uploaded.map((u) => u.storage_path));
+      throw new ServiceError(500, 'Não foi possível enviar as imagens. Tente novamente.');
+    }
+
+    uploaded.push({
+      storage_path: path,
+      content_type: attachment.contentType,
+      size_bytes: attachment.buffer.length,
+    });
+  }
+
+  return uploaded;
+}
+
+async function removeAttachments(paths: string[]) {
+  if (paths.length === 0) return;
+  const { error } = await supabase.storage.from(ATTACHMENTS_BUCKET).remove(paths);
+  if (error) console.error('Erro ao remover imagens órfãs:', error);
+}
 
 /** Formulário público: perguntas ativas + janela retroativa + "hoje" do RU. */
 export async function getForm() {
@@ -61,18 +107,22 @@ export async function submitEvaluation(body: unknown, userId: string | null) {
     throw new ServiceError(400, result.error);
   }
 
-  const { mealDate, meal, comment, deviceId, answers } = result.value;
+  const { mealDate, meal, comment, commentKind, attachments, deviceId, answers } = result.value;
   const key = dedupeKey(userId ? { userId } : { deviceId });
+  const uploaded = await uploadAttachments(mealDate, attachments);
 
-  const { data, error } = await supabase.rpc('submit_evaluation', {
+  const { data, error } = await supabase.rpc('submit_evaluation_v2', {
     p_meal_date: mealDate,
     p_meal: meal,
     p_comment: comment,
+    p_comment_kind: commentKind,
     p_dedupe_key: key,
     p_answers: answers,
+    p_attachments: uploaded,
   });
 
   if (error) {
+    await removeAttachments(uploaded.map((u) => u.storage_path));
     if (error.code === UNIQUE_VIOLATION) {
       throw new ServiceError(409, 'Você já avaliou esta refeição. Obrigado!');
     }
@@ -87,12 +137,13 @@ async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationR
   let query = supabase
     .from('evaluations')
     .select(
-      'id, meal_date, meal, comment, created_at, evaluation_answers(question_id, value, detail, evaluation_answer_reasons(reason_id))'
+      'id, meal_date, meal, comment, comment_kind, created_at, evaluation_attachments(id, storage_path, content_type), evaluation_answers(question_id, value, detail, evaluation_answer_reasons(reason_id))'
     )
     .gte('meal_date', filters.from)
     .lte('meal_date', filters.to);
 
   if (filters.meal) query = query.eq('meal', filters.meal);
+  if (filters.commentKind) query = query.eq('comment_kind', filters.commentKind);
 
   const { data, error } = await query
     .order('meal_date', { ascending: false })
@@ -107,9 +158,36 @@ async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationR
   return filterEvaluations((data ?? []) as EvaluationRow[], filters);
 }
 
-// RF10/RF16 — histórico filtrável (período, refeição, pergunta, motivo).
-export async function listEvaluations(filters: EvaluationFilters) {
-  return fetchEvaluations(filters);
+// RF10/RF16 — histórico filtrável (período, refeição, pergunta, motivo,
+// só denúncias), com as imagens anexadas como URLs assinadas temporárias.
+export async function listEvaluations(filters: EvaluationFilters): Promise<EvaluationListItem[]> {
+  const rows = await fetchEvaluations(filters);
+  const paths = rows.flatMap((row) =>
+    (row.evaluation_attachments ?? []).map((a) => a.storage_path)
+  );
+
+  const urls = new Map<string, string>();
+  if (paths.length > 0) {
+    const { data, error } = await supabase.storage
+      .from(ATTACHMENTS_BUCKET)
+      .createSignedUrls(paths, SIGNED_URL_SECONDS);
+
+    if (error) {
+      // sem as URLs o histórico ainda é útil; as imagens aparecem como indisponíveis
+      console.error('Erro ao gerar links das imagens:', error);
+    }
+    for (const item of data ?? []) {
+      if (item.path && item.signedUrl) urls.set(item.path, item.signedUrl);
+    }
+  }
+
+  return rows.map(({ evaluation_attachments, ...row }) => ({
+    ...row,
+    attachments: (evaluation_attachments ?? []).map((a) => ({
+      id: a.id,
+      url: urls.get(a.storage_path) ?? null,
+    })),
+  }));
 }
 
 // RF09/RF11 — indicadores, recorrências de motivos e série diária.
@@ -159,7 +237,9 @@ export async function exportCsv(filters: EvaluationFilters) {
           .map((r) => reasonLabels.get(r.reason_id) ?? r.reason_id)
           .join('; '),
         detalhe: answer.detail,
+        tipo_texto: row.comment_kind === 'denuncia' ? 'denúncia' : row.comment ? 'comentário' : '',
         comentario_geral: row.comment,
+        imagens_anexadas: row.evaluation_attachments?.length ?? 0,
       };
     })
   );
@@ -175,7 +255,9 @@ export async function exportCsv(filters: EvaluationFilters) {
     'negativa',
     'motivos',
     'detalhe',
+    'tipo_texto',
     'comentario_geral',
+    'imagens_anexadas',
   ];
 
   return {

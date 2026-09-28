@@ -5,6 +5,9 @@ import { Meal } from './menu';
 
 export type QuestionKind = 'escala' | 'sim_nao';
 
+// Texto final da avaliação: elogio/sugestão ou denúncia (canal avaliar/denunciar).
+export type CommentKind = 'comentario' | 'denuncia';
+
 export const SCALE_VALUES = ['otimo', 'bom', 'regular', 'ruim', 'pessimo'] as const;
 export const YES_NO_VALUES = ['sim', 'nao'] as const;
 
@@ -58,6 +61,8 @@ export interface SubmitEvaluationInput {
   meal: Meal;
   answers: SubmitAnswerInput[];
   comment?: string | null;
+  commentKind?: CommentKind | null;
+  attachments?: { data: string }[];
   deviceId: string;
 }
 
@@ -75,7 +80,9 @@ export interface EvaluationRow {
   meal_date: string;
   meal: Meal;
   comment: string | null;
+  comment_kind: CommentKind | null;
   created_at: string;
+  evaluation_attachments?: { id: string; storage_path: string; content_type: string }[];
   evaluation_answers: {
     question_id: string;
     value: AnswerValue;
@@ -90,7 +97,13 @@ export interface EvaluationFilters {
   meal?: Meal;
   questionId?: string;
   reasonId?: string;
+  commentKind?: CommentKind;
 }
+
+// Linha de GET /evaluations (histórico): anexos já com URL assinada temporária.
+export type EvaluationListItem = Omit<EvaluationRow, 'evaluation_attachments'> & {
+  attachments: { id: string; url: string | null }[];
+};
 
 export interface QuestionReport {
   id: string;
@@ -111,6 +124,7 @@ export interface EvaluationReport {
   filters: EvaluationFilters;
   totalEvaluations: number;
   withComment: number;
+  reports: number; // avaliações com denúncia
   questions: QuestionReport[];
   // por data da refeição: nº de avaliações e média de cada pergunta no dia
   daily: { date: string; evaluations: number; averages: Record<string, number> }[];

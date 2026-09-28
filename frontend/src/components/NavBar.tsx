@@ -8,7 +8,7 @@ interface NavBarProps {
 
 const ITEMS: { id: Tab; label: string; icon: typeof ClipboardList }[] = [
   { id: 'cardapio', label: 'Cardápio', icon: ClipboardList },
-  { id: 'avaliar', label: 'Avaliar', icon: Star },
+  { id: 'avaliar', label: 'Avaliar / Denunciar', icon: Star },
   { id: 'admin', label: 'Admin', icon: ShieldCheck },
 ];
 
