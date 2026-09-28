@@ -6,6 +6,10 @@ Arthur (Kobetech) e Arthur Janing.
 
 ## Visão geral
 
+> O canal público é **"Avaliar / Denunciar"**: a avaliação da refeição termina
+> com um campo de comentário ou denúncia, que aceita até 3 fotos (câmera ou
+> galeria, em celular, tablet ou computador).
+
 Plataforma web (com abordagem PWA para uso mobile) para divulgação do cardápio do RU,
 coleta de avaliações de satisfação (café da manhã/almoço/jantar) e um painel administrativo com
 dashboards e relatórios para apoiar a gestão do restaurante.
@@ -110,8 +114,11 @@ MenuEntry   { id, date, meal: 'cafe' | 'almoco' | 'jantar', mainDish, sides, des
 Question    { id, code (estável), dimension, prompt, kind: 'escala' | 'sim_nao',
               negativeAnswer?, required, position, active }   -- editável no admin
 QuestionReason { id, questionId, label, position, active }
-Evaluation  { id, mealDate, meal, comment?, dedupeKey (HMAC, sem identidade),
-              createdAt }   -- createdAt = quando respondeu; mealDate+meal = o que avaliou
+Evaluation  { id, mealDate, meal, comment?, commentKind?: 'comentario' | 'denuncia',
+              dedupeKey (HMAC, sem identidade), createdAt }
+              -- createdAt = quando respondeu; mealDate+meal = o que avaliou
+EvaluationAttachment { id, evaluationId, storagePath, contentType, sizeBytes }
+              -- até 3 fotos, bucket PRIVADO evaluation-attachments (URL assinada p/ admin)
 EvaluationAnswer { id, evaluationId, questionId,
               value: 'otimo'|'bom'|'regular'|'ruim'|'pessimo'|'sim'|'nao',
               detail?, reasonIds[] }   -- motivo obrigatório em resposta negativa

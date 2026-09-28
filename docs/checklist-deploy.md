@@ -151,6 +151,8 @@ vocês decidirem o que tratar.
 - ✅ **Avaliação por dimensões no ar** (deploy de 28/09/2026): migrations
   `006`, `007` e `008_drop_reviews.sql` aplicadas no Supabase; a tabela
   antiga `reviews` foi removida (estava vazia).
+- 📝 **Denúncia com fotos:** migration `009` já aplicada (aditiva). Depois do
+  deploy desse código, rodar `010_drop_submit_evaluation_v1.sql`.
 
 ## 6. Checklist manual de PWA (não dá pra automatizar daqui)
 

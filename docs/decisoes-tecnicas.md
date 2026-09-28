@@ -360,3 +360,66 @@ linha a 360px, erros ficam ligados ao campo (`aria-describedby`) e um resumo
 recebe o foco ao tentar enviar. Nos gráficos, a cor nunca é a única pista:
 a distribuição tem descrição em texto e a tabela de indicadores escreve
 todos os números.
+
+## Canal "Avaliar / Denunciar" com fotos
+
+O campo final da avaliação passou a aceitar **denúncia**, não só
+comentário, com até 3 fotos. Decisões:
+
+**Denúncia continua dentro da avaliação.** Como pedido, ela é o fim do mesmo
+formulário (a refeição avaliada dá contexto de data e horário para quem vai
+apurar). `evaluations.comment_kind` distingue `comentario` de `denuncia`, o
+painel filtra "Só com denúncia" e o Dashboard conta as denúncias do período.
+Denúncia exige descrição de pelo menos 10 caracteres: só a foto não diz o
+que aconteceu.
+
+**Não substitui a Ouvidoria — e o formulário diz isso.** O aviso antigo
+("não substitui os canais formais de denúncia") ficaria contraditório com o
+novo canal. O texto agora explica que a denúncia vai para a equipe que
+acompanha o RU (CIAE) e que casos que exigem apuração formal (assédio,
+discriminação, irregularidades graves) devem ir para a
+[Ouvidoria da UFSC](https://ouvidoria.ufsc.br) (Fala.BR). Continua anônima:
+não há como a CIAE responder a quem denunciou. Se a CIAE quiser retorno,
+seria preciso um campo opcional de contato — que traz dado pessoal e deve
+ser decidido com ela.
+
+**Câmera ou galeria, em qualquer aparelho.** Usamos `<input type="file">`
+nativo, que funciona em todo navegador moderno sem pedir permissão de
+câmera ao site:
+
+- Com tela de toque (`(any-pointer: coarse)` — celular, tablet, notebook
+  touch): dois botões. "Tirar foto" usa `capture="environment"` e abre
+  direto a câmera traseira; "Escolher da galeria" abre as fotos salvas
+  (várias de uma vez).
+- Só com mouse (computador): "Escolher imagem" + arrastar e soltar. Mostrar
+  "Tirar foto" ali seria enganoso — o navegador abriria o mesmo seletor de
+  arquivos. Capturar da webcam exigiria `getUserMedia` e uma tela de câmera
+  própria; fica como evolução, se a CIAE sentir falta.
+
+**Foto reduzida e sem metadados antes de sair do aparelho**
+(`frontend/src/lib/images.ts`). Foto de celular tem 5–12 MB; redesenhada num
+canvas com no máximo 1600 px e regravada em JPEG fica com ~30–500 KB. Isso
+poupa o plano de dados de quem está no RU e, principalmente, **descarta o
+EXIF — que inclui a localização GPS e o modelo do aparelho**. Numa denúncia
+anônima, esse metadado poderia identificar quem fotografou. Conferido na
+prática: uma foto 4000×3000 com GPS e marca de câmera chegou ao bucket com
+1600×1200, 32 KB e sem EXIF. O formulário também pede para evitar
+fotografar o rosto de pessoas.
+
+**Upload pelo backend, bucket privado.** O frontend continua sem falar com o
+Supabase: as imagens vão em base64 no JSON de `POST /evaluations` (limite de
+corpo de 9 MB só nessa rota), o backend confere o tipo **pelos bytes do
+arquivo** (JPEG/PNG/WebP; um PDF renomeado é recusado) e o tamanho (2 MB), e
+sobe para o bucket `evaluation-attachments`, **privado**. O admin vê as
+fotos por URL assinada de 1 hora gerada em `GET /evaluations`; o endereço
+público do arquivo não funciona (conferido: 400). Se a gravação da
+avaliação falhar depois do upload (ex.: avaliação repetida), os arquivos são
+apagados — nada de foto órfã.
+
+**Migration sem janela de quebra.** A 009 é aditiva: cria
+`submit_evaluation_v2` e mantém a função antiga, para o site em produção
+continuar funcionando entre a migration e o deploy. A 010 remove a antiga
+depois do deploy.
+
+**Pendente com a CIAE:** prazo de guarda das fotos (proposta: o mesmo dos
+textos livres) e se a denúncia deve ter campo opcional de contato.
