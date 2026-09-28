@@ -122,9 +122,17 @@ export function AdminEvaluationsHistory({ filters, onFiltersChange, questions }:
       {rows && rows.length > 0 && (
         <ul className="evaluation-list">
           {rows.slice(0, visible).map((row) => (
-            <li key={row.id} className="panel evaluation-item">
+            <li
+              key={row.id}
+              className={`panel evaluation-item${row.comment_kind === 'denuncia' ? ' panel--report' : ''}`}
+            >
               <div className="row row--between row--wrap">
                 <strong>
+                  {row.comment_kind === 'denuncia' && (
+                    <span className="badge badge-red" style={{ marginRight: '0.5rem' }}>
+                      Denúncia
+                    </span>
+                  )}
                   {MEAL_LABELS[row.meal]} de {formatDatePtBr(row.meal_date)}
                 </strong>
                 <span className="muted" style={{ fontSize: '0.8rem' }}>
@@ -156,7 +164,34 @@ export function AdminEvaluationsHistory({ filters, onFiltersChange, questions }:
                   );
                 })}
               </dl>
-              {row.comment && <p className="evaluation-item__comment">“{row.comment}”</p>}
+              {row.comment && (
+                <p
+                  className={`evaluation-item__comment${row.comment_kind === 'denuncia' ? ' evaluation-item__comment--report' : ''}`}
+                >
+                  “{row.comment}”
+                </p>
+              )}
+              {row.attachments.length > 0 && (
+                <ul className="evaluation-item__photos" aria-label="Imagens anexadas">
+                  {row.attachments.map((attachment, index) =>
+                    attachment.url ? (
+                      <li key={attachment.id}>
+                        <a href={attachment.url} target="_blank" rel="noreferrer">
+                          <img
+                            src={attachment.url}
+                            alt={`Imagem ${index + 1} anexada — abrir em tamanho real`}
+                            loading="lazy"
+                          />
+                        </a>
+                      </li>
+                    ) : (
+                      <li key={attachment.id} className="muted">
+                        Imagem {index + 1} indisponível
+                      </li>
+                    )
+                  )}
+                </ul>
+              )}
             </li>
           ))}
         </ul>

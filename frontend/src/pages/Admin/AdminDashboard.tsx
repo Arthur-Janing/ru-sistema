@@ -186,6 +186,15 @@ function DashboardBody({
             {negatives} de {answered} respostas · {report.withComment} com comentário
           </span>
         </div>
+        <div className="stat-card">
+          <span className="badge badge-red" style={{ alignSelf: 'flex-start' }}>
+            Denúncias
+          </span>
+          <span className="stat-card__value">{report.reports}</span>
+          <span className="stat-card__hint">
+            veja no Histórico, filtrando por “Só com denúncia”
+          </span>
+        </div>
       </div>
 
       <IndicatorsPanel questions={report.questions} />

@@ -1,5 +1,5 @@
 import { MEAL_LABELS, MEALS } from '../../lib/meals';
-import type { EvaluationFilters, Meal, Question } from '../../types';
+import type { CommentKind, EvaluationFilters, Meal, Question } from '../../types';
 
 interface Props {
   filters: EvaluationFilters;
@@ -73,6 +73,24 @@ export function EvaluationFiltersBar({ filters, onChange, questions, showReason 
               {q.active ? '' : ' (desativado)'}
             </option>
           ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="filtro-tipo">Comentário / denúncia</label>
+        <select
+          id="filtro-tipo"
+          className="input"
+          value={filters.commentKind ?? ''}
+          onChange={(e) =>
+            onChange({
+              ...filters,
+              commentKind: (e.target.value || undefined) as CommentKind | undefined,
+            })
+          }
+        >
+          <option value="">Todas as avaliações</option>
+          <option value="denuncia">Só com denúncia</option>
+          <option value="comentario">Só com comentário</option>
         </select>
       </div>
       {showReason && (
