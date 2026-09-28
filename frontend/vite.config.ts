@@ -17,9 +17,10 @@ export default defineConfig({
         lang: 'pt-BR',
         start_url: '/',
         display: 'standalone',
-        // Paleta do CLAUDE.md: papel (fundo) e carvão (tema/base do ícone)
+        // Paleta do CLAUDE.md: papel (fundo da tela de splash) e azul
+        // institucional UFSC (cor de tema — cabeçalho, barra do navegador).
         background_color: '#EDE8D8',
-        theme_color: '#22241F',
+        theme_color: '#004F80',
         icons: [
           {
             // PNGs gerados a partir de public/icons/icon.svg — ver
