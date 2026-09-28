@@ -5,7 +5,8 @@ divulgação do cardápio do Restaurante Universitário da UFSC — Campus
 Araranguá (unidade Jardim das Avenidas), coleta de avaliações de
 satisfação dos usuários (café da manhã, almoço e jantar) e um painel administrativo com
 dashboards e relatórios para apoiar a gestão do restaurante. É o projeto da
-disciplina de Engenharia de Software (UFSC), da dupla Arthur (Kobetech) e
+disciplina DEC0013 – Projeto Integrador I (Engenharia de Computação, UFSC
+Campus Araranguá), em parceria com a CIAE do campus, da dupla Arthur (Kobetech) e
 Arthur Janing, e cobre o ciclo completo pedido pela proposta da disciplina —
 levantamento de requisitos, modelagem de dados e implementação de um backend
 próprio sobre banco relacional, no lugar do protótipo de referência (que usa

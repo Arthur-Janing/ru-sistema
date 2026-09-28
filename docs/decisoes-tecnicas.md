@@ -213,7 +213,7 @@ por isso a semana do cardápio (`lib/dates.ts`, `weekRange`) vai de segunda
 a domingo e a sugestão de refeição da tela Avaliar não pula fim de semana.
 Também
 incluímos, no mesmo rodapé, um aviso discreto de que o sistema é um
-protótipo acadêmico (disciplina de Engenharia de Software) e não um canal
+protótipo acadêmico (disciplina DEC0013 – Projeto Integrador I, Engenharia de Computação) e não um canal
 oficial de comunicação da UFSC — consciente de que, quanto mais a identidade
 visual se aproxima da oficial, mais importa deixar claro que não é
 operado pela universidade, para não confundir um usuário real do RU que
