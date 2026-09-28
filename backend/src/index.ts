@@ -27,6 +27,11 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? 'http://localhost:5173')
   .filter(Boolean);
 
 app.use(cors({ origin: allowedOrigins }));
+// POST /evaluations leva até 3 imagens em base64 (já reduzidas no aparelho,
+// máx. 2 MB cada — ver utils/attachments.ts), então aceita um corpo maior só
+// nessa rota; o resto da API continua com o limite padrão de 100 KB. O
+// primeiro parser que ler o corpo marca a requisição e o segundo a ignora.
+app.use('/evaluations', express.json({ limit: '9mb' }));
 app.use(express.json());
 
 app.get('/health', (_req, res) => {

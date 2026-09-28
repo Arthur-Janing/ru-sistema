@@ -1,6 +1,7 @@
 import { Meal } from '../types/menu';
 import {
   AnswerValue,
+  CommentKind,
   EvaluationFilters,
   EvaluationReport,
   EvaluationRow,
@@ -13,6 +14,7 @@ import {
   ScaleValue,
   YES_NO_VALUES,
 } from '../types/evaluation';
+import { parseAttachments, ParsedAttachment } from '../utils/attachments';
 import { addDays } from '../utils/dates';
 import { isValidDate, isValidMeal } from '../utils/validation';
 
@@ -22,6 +24,8 @@ import { isValidDate, isValidMeal } from '../utils/validation';
 
 export const COMMENT_MAX = 1000;
 export const DETAIL_MAX = 500;
+// denúncia precisa de uma descrição mínima: só a foto não diz o que aconteceu
+export const REPORT_MIN = 10;
 
 export function isNegativeAnswer(
   question: Pick<Question, 'kind' | 'negative_answer'>,
@@ -48,6 +52,8 @@ export interface ValidSubmission {
   mealDate: string;
   meal: Meal;
   comment: string | null;
+  commentKind: CommentKind | null;
+  attachments: ParsedAttachment[];
   deviceId: string;
   answers: NormalizedAnswer[];
 }
@@ -61,7 +67,10 @@ type Result = { ok: true; value: ValidSubmission } | { ok: false; error: string 
  * - toda pergunta obrigatória foi respondida, e ao menos uma resposta existe;
  * - resposta negativa (Ruim/Péssimo, ou a resposta negativa de um Sim/Não)
  *   exige pelo menos um motivo, se a pergunta tiver motivos cadastrados;
- * - motivos e detalhe só são guardados em resposta negativa.
+ * - motivos e detalhe só são guardados em resposta negativa;
+ * - o texto final é um comentário (padrão) ou uma denúncia; denúncia exige
+ *   descrição de pelo menos REPORT_MIN caracteres; até 3 imagens em qualquer
+ *   um dos dois (ver utils/attachments.ts).
  */
 export function validateSubmission(
   body: unknown,
@@ -97,6 +106,28 @@ export function validateSubmission(
   if (comment === undefined) {
     return fail(`comment deve ser um texto de até ${COMMENT_MAX} caracteres`);
   }
+
+  if (
+    input.commentKind !== undefined &&
+    input.commentKind !== null &&
+    input.commentKind !== 'comentario' &&
+    input.commentKind !== 'denuncia'
+  ) {
+    return fail("commentKind deve ser 'comentario' ou 'denuncia'");
+  }
+
+  const attachments = parseAttachments(input.attachments);
+  if (!attachments.ok) {
+    return fail(attachments.error);
+  }
+
+  const isReport = input.commentKind === 'denuncia';
+  if (isReport && (comment ?? '').length < REPORT_MIN) {
+    return fail(`Descreva a denúncia (pelo menos ${REPORT_MIN} caracteres)`);
+  }
+  // sem texto nem imagem não há comentário nem denúncia para classificar
+  const hasText = comment !== null || attachments.value.length > 0;
+  const commentKind: CommentKind | null = hasText ? (isReport ? 'denuncia' : 'comentario') : null;
 
   if (!Array.isArray(input.answers) || input.answers.length === 0) {
     return fail('Responda pelo menos uma pergunta');
@@ -158,6 +189,8 @@ export function validateSubmission(
       mealDate: input.mealDate,
       meal: input.meal,
       comment,
+      commentKind,
+      attachments: attachments.value,
       deviceId: input.deviceId,
       answers,
     },
@@ -232,9 +265,11 @@ export function buildReport(
     { evaluations: number; sums: Map<string, { sum: number; n: number }> }
   >();
   let withComment = 0;
+  let reports = 0;
 
   for (const row of rows) {
     if (row.comment) withComment += 1;
+    if (row.comment_kind === 'denuncia') reports += 1;
 
     const day = days.get(row.meal_date) ?? { evaluations: 0, sums: new Map() };
     day.evaluations += 1;
@@ -287,6 +322,7 @@ export function buildReport(
     filters,
     totalEvaluations: rows.length,
     withComment,
+    reports,
     questions: questionList,
     daily,
   };
