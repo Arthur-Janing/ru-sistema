@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Bell,
   ListChecks,
   LayoutDashboard,
   LogOut,
@@ -18,21 +19,26 @@ import { AdminDashboard } from './AdminDashboard';
 import { AdminEvaluationsHistory } from './AdminEvaluationsHistory';
 import { AdminQuestions } from './AdminQuestions';
 import { AdminUsers } from './AdminUsers';
+import { AdminNotifications } from './AdminNotifications';
 import { defaultFilters } from './filters';
 
-type AdminTab = 'dashboard' | 'historico' | 'perguntas' | 'cardapio' | 'usuarios';
+type AdminTab = 'dashboard' | 'historico' | 'perguntas' | 'cardapio' | 'avisos' | 'usuarios';
+
+// abas que não dependem das perguntas da avaliação (não esperam carregá-las)
+const STANDALONE_TABS: AdminTab[] = ['cardapio', 'avisos', 'usuarios'];
 
 const TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'historico', label: 'Histórico', icon: History },
   { id: 'perguntas', label: 'Perguntas', icon: ListChecks },
   { id: 'cardapio', label: 'Cardápio', icon: UtensilsCrossed },
+  { id: 'avisos', label: 'Avisos', icon: Bell },
   { id: 'usuarios', label: 'Usuários', icon: Users },
 ];
 
-// RF12 Gerenciamento de Usuários (gate por papel) + RF01/02/09/10/11/13/16.
+// RF12 Gerenciamento de Usuários (gate por papel) + RF01/02/09/10/11/13/15/16.
 // A checagem de papel aqui é só conveniência de UI — toda rota sensível
-// (POST/DELETE /menu, /evaluations de admin, /questions) já exige admin no
+// (POST/DELETE /menu, /evaluations de admin, /questions, /notifications de admin) já exige admin no
 // backend (requireAdmin).
 export function AdminPage() {
   const { user, loading, logout } = useAuth();
@@ -119,13 +125,13 @@ export function AdminPage() {
         ))}
       </div>
 
-      {questionsError && tab !== 'cardapio' && tab !== 'usuarios' && (
+      {questionsError && !STANDALONE_TABS.includes(tab) && (
         <p className="notice notice--error">
           <TriangleAlert size={18} />
           {questionsError}
         </p>
       )}
-      {!questions && !questionsError && tab !== 'cardapio' && tab !== 'usuarios' && (
+      {!questions && !questionsError && !STANDALONE_TABS.includes(tab) && (
         <div className="skeleton" style={{ height: 160 }} aria-busy="true" />
       )}
 
@@ -143,6 +149,7 @@ export function AdminPage() {
         <AdminQuestions questions={questions} onQuestionsChange={setQuestions} />
       )}
       {tab === 'cardapio' && <AdminMenuManager />}
+      {tab === 'avisos' && <AdminNotifications />}
       {tab === 'usuarios' && <AdminUsers />}
     </div>
   );

@@ -130,3 +130,33 @@ export interface EvaluationReport {
   questions: QuestionReport[];
   daily: { date: string; evaluations: number; averages: Record<string, number> }[];
 }
+
+// ---------- Notificações (RF15 — backend/src/types/notification.ts) ----------
+
+export type NotificationPriority = 'normal' | 'importante';
+// aba do app aberta ao tocar no aviso
+export type NotificationAction = 'cardapio' | 'avaliar';
+
+// Resposta de GET /notifications (central de avisos, pública). "AppNotification"
+// para não colidir com a Notification do DOM.
+export interface AppNotification {
+  id: string;
+  title: string;
+  body: string;
+  priority: NotificationPriority;
+  action: NotificationAction | null;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
+export interface AdminNotification extends AppNotification {
+  createdByName: string | null;
+  pushSent: number;
+  pushFailed: number;
+}
+
+// Resposta de GET /notifications/admin
+export interface AdminNotificationsResponse {
+  notifications: AdminNotification[];
+  push: { enabled: boolean; subscribers: number };
+}
