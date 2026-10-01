@@ -38,6 +38,11 @@ export default defineConfig({
           },
         ],
       },
+      workbox: {
+        // RF15 — tratadores de push e de clique na notificação
+        // (public/push-sw.js), somados ao service worker gerado pelo Workbox.
+        importScripts: ['push-sw.js'],
+      },
       devOptions: {
         enabled: true,
       },

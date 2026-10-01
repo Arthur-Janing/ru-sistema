@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { NavBar } from './components/NavBar';
 import { NotificationBanner } from './components/NotificationBanner';
+import { NotificationCenter } from './components/NotificationCenter';
 import { Footer } from './components/Footer';
 import { CardapioPage } from './pages/Cardapio';
 import { AvaliarPage } from './pages/Avaliar';
 import { AdminPage } from './pages/Admin';
 import { ResetPassword } from './pages/Admin/ResetPassword';
 import { useMenuNotifications } from './hooks/useMenuNotifications';
+import { useNotifications } from './hooks/useNotifications';
 import { useAuth } from './hooks/useAuth';
 
 export type Tab = 'cardapio' | 'avaliar' | 'admin';
@@ -31,10 +33,31 @@ function getRecoveryTokenFromHash(): string | null {
   return params.get('type') === 'recovery' ? params.get('access_token') : null;
 }
 
+const TABS: Tab[] = ['cardapio', 'avaliar', 'admin'];
+
+// RF15 — tocar numa notificação push abre o app em /?aba=cardapio (ver
+// public/push-sw.js). Lido uma vez no carregamento e tirado da URL, para um
+// refresh depois não voltar à mesma aba.
+function getInitialTab(): Tab {
+  const params = new URLSearchParams(window.location.search);
+  const aba = params.get('aba');
+  if (aba === null) return 'cardapio';
+
+  params.delete('aba');
+  const query = params.toString();
+  window.history.replaceState(
+    null,
+    '',
+    window.location.pathname + (query ? `?${query}` : '') + window.location.hash
+  );
+  return TABS.includes(aba as Tab) ? (aba as Tab) : 'cardapio';
+}
+
 export default function App() {
-  const [tab, setTab] = useState<Tab>('cardapio');
+  const [tab, setTab] = useState<Tab>(getInitialTab);
   const [recoveryToken, setRecoveryToken] = useState<string | null>(getRecoveryTokenFromHash);
   const { hasNewMenu, dismiss } = useMenuNotifications();
+  const { notifications, unreadIds, markAllRead } = useNotifications();
   const { user } = useAuth();
 
   if (recoveryToken) {
@@ -73,15 +96,24 @@ export default function App() {
           </div>
         </div>
 
-        {user && (
-          <div className="header-user">
-            <span className="avatar-chip" aria-hidden="true">
-              {initials(user.name) || '?'}
-            </span>
-            <span className="visually-hidden">Sessão de</span>
-            {user.name}
-          </div>
-        )}
+        <div className="header-actions">
+          {user && (
+            <div className="header-user">
+              <span className="avatar-chip" aria-hidden="true">
+                {initials(user.name) || '?'}
+              </span>
+              <span className="visually-hidden">Sessão de</span>
+              <span className="header-user__name">{user.name}</span>
+            </div>
+          )}
+
+          <NotificationCenter
+            notifications={notifications}
+            unreadIds={unreadIds}
+            onOpen={markAllRead}
+            onNavigate={setTab}
+          />
+        </div>
       </header>
 
       {hasNewMenu && (
