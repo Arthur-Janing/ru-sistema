@@ -11,25 +11,18 @@ projeto Vercel recriado).
 > autenticada nem acesso interativo pra login OAuth — os passos de link/login
 > abaixo foram rodados por vocês, não por ele.
 
-## 1. Migrations pendentes no Supabase
+## 1. Migrations no Supabase
 
-Conferir se todas as migrations de `backend/sql/` já foram rodadas no SQL
-Editor do projeto Supabase, **na ordem numérica** (ver
-`backend/sql/README.md`). Neste momento existem duas migrations novas
-pendentes — nenhuma delas muda comportamento nem é bloqueante pro app
-funcionar, então rodar quando for conveniente:
+Conferir se todas as migrations de `backend/sql/` já foram rodadas no
+projeto Supabase, **na ordem numérica** (ver `backend/sql/README.md`).
 
-- `backend/sql/004_add_fk_indexes.sql` — índices de cobertura para as
-  foreign keys `menu_entries.created_by_id` e `reviews.user_id` (apontado
-  pelo advisor de performance do Supabase, `unindexed_foreign_keys`).
-  Idempotente (`create index if not exists`).
-- `backend/sql/005_optimize_profiles_rls.sql` — reescreve as duas policies
-  de `profiles` trocando `auth.uid()` por `(select auth.uid())`, mesmo
-  comportamento, plano de execução melhor em escala (advisor
-  `auth_rls_initplan`). Não apliquei nenhuma das duas direto no banco —
-  o Claude Code bloqueia DDL em produção mesmo sob instrução explícita na
-  conversa (ver nota no topo deste arquivo); é por isso que ficaram só como
-  arquivo aqui.
+Situação conferida via MCP do Supabase em 01/10/2026: **nenhuma pendente**
+— 001 a 011 aplicadas. A 004 (índices de FK) e a 005 (policies de
+`profiles` com `(select auth.uid())`) foram rodadas pelo SQL Editor, por
+isso não aparecem no histórico de migrations do Supabase
+(`supabase_migrations`); o efeito delas foi conferido direto no banco
+(índice `menu_entries_created_by_id_idx` e as duas policies reescritas).
+A 011 (`notifications` + `push_subscriptions`, RF15) foi aplicada pelo MCP.
 
 ## 2. Deploy do backend na Vercel
 
@@ -138,8 +131,13 @@ vocês decidirem o que tratar.
   (HaveIBeenPwned) e recusar as comprometidas. Hoje está desligado. É
   configuração de dashboard, não SQL: Authentication → Policies (ou
   Providers, dependendo da versão do painel) → ativar "Leaked password
-  protection". Grátis, recomendo ativar antes da entrega.
-- ℹ️ As tabelas de avaliação da migration 007 (`questions`, `evaluations` etc.) têm RLS ligado mas nenhuma policy — **isso é
+  protection". **Só existe no plano Pro ou acima** (conferido na doc do
+  Supabase em 01/10/2026) — no plano gratuito, atual do projeto, o aviso
+  continua aparecendo e não há o que fazer além de exigir senha forte
+  (mínimo de caracteres e tipos obrigatórios, na mesma tela).
+- ℹ️ As tabelas de avaliação da migration 007 (`questions`, `evaluations`
+  etc.) e as de notificação da 011 (`notifications`, `push_subscriptions`)
+  têm RLS ligado mas nenhuma policy — **isso é
   intencional**, não um bug: o backend só acessa essa tabela via service
   role (que ignora RLS), e sem nenhuma policy a chave anônima não
   consegue ler nem escrever nada na tabela, que é o comportamento querido
@@ -160,6 +158,10 @@ vocês decidirem o que tratar.
   antiga `reviews` foi removida (estava vazia).
 - ✅ **Denúncia com fotos no ar** (deploy de 28/09/2026): migrations `009` e
   `010` aplicadas; bucket privado `evaluation-attachments` criado.
+- ✅ **Notificações (RF15)**: migration `011` aplicada em 01/10/2026 (tabelas
+  vazias até o deploy do código). O advisor marca os índices novos como
+  "não usados" (`unused_index`, INFO) — esperado até o envio de avisos
+  entrar em uso; não remover.
 
 ## 6. Checklist manual de PWA (não dá pra automatizar daqui)
 
@@ -215,8 +217,8 @@ publicado tem teste quebrado.
 
 ## 9. Notificações (RF15) — passo a passo do primeiro uso
 
-1. Rodar `backend/sql/011_create_notifications.sql` no SQL Editor do
-   Supabase (aditiva: pode ser antes do deploy do código).
+1. ~~Rodar `backend/sql/011_create_notifications.sql` no Supabase~~ —
+   feito em 01/10/2026.
 2. Gerar as chaves VAPID e cadastrar as três variáveis no projeto do
    backend (seção 2). Redeploy do backend.
 3. Validar: `GET https://<backend>/notifications/push/config` deve devolver
