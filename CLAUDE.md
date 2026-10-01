@@ -94,7 +94,8 @@ camada e o porquê da separação.
 - RF12 Gerenciamento de Usuários (login real com papéis admin/usuário, não senha fixa)
 - RF13 Exportação de Dados (CSV, pelo menos)
 - RF14 Pesquisa Anônima
-- RF15 Notificações (in-app é aceitável para o MVP; documentar limitação de push real)
+- RF15 Notificações (admin envia avisos: central in-app para todos + Web Push
+  opcional nos aparelhos que ativarem — ver decisoes-tecnicas.md)
 - RF16 Histórico
 
 ## Requisitos não funcionais (RNF)
@@ -123,6 +124,11 @@ EvaluationAnswer { id, evaluationId, questionId,
               value: 'otimo'|'bom'|'regular'|'ruim'|'pessimo'|'sim'|'nao',
               detail?, reasonIds[] }   -- motivo obrigatório em resposta negativa
 AppSettings { key, value }   -- ex.: janela_retroativa_dias
+Notification { id, title, body, priority: 'normal' | 'importante',
+              action?: 'cardapio' | 'avaliar', expiresAt?, createdById,
+              createdAt, pushSent, pushFailed }   -- aviso enviado pelo admin
+PushSubscription { id, endpoint (único), p256dh, auth }
+              -- aparelho inscrito p/ push, sem identidade (RF14)
 ```
 
 ## Identidade visual (herdada do protótipo + camada institucional UFSC)
