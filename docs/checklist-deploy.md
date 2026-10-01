@@ -219,9 +219,12 @@ publicado tem teste quebrado.
 
 1. ~~Rodar `backend/sql/011_create_notifications.sql` no Supabase~~ —
    feito em 01/10/2026.
-2. Gerar as chaves VAPID e cadastrar as três variáveis no projeto do
-   backend (seção 2). Redeploy do backend.
-3. Validar: `GET https://<backend>/notifications/push/config` deve devolver
+2. ~~Gerar as chaves VAPID e cadastrar as três variáveis no projeto do
+   backend (seção 2). Redeploy do backend.~~ — feito em 01/10/2026
+   (Production e Preview; `VAPID_PRIVATE_KEY` como _sensitive_;
+   `VAPID_SUBJECT` = URL do frontend). O par está também no `backend/.env`
+   local de quem gerou — copiar de lá se outro ambiente precisar.
+3. ~~Validar:~~ conferido em 01/10/2026: `GET https://<backend>/notifications/push/config` deve devolver
    `{"enabled":true,"publicKey":"..."}`.
 4. No celular (Android/Chrome ou iPhone com o app na Tela de Início): abrir
    o app → sino → "Receber avisos neste aparelho" → permitir.
