@@ -54,6 +54,13 @@ Ver o raciocínio completo em
      separada por vírgula (ex.: incluir também a URL de preview).
    - `FRONTEND_URL` — mesma URL do frontend implantado, usada como
      `redirectTo` no e-mail de redefinição de senha (RF12).
+   - Opcional, para notificações push no aparelho (RF15):
+     `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT`. Gerar o
+     par uma vez com `npx web-push generate-vapid-keys` (a privada nunca
+     vai para o frontend nem para o git) e `VAPID_SUBJECT` com um contato
+     de quem envia, ex. `mailto:<e-mail da equipe>`. **Não trocar o par
+     depois** — invalida todas as inscrições. Sem as três, os avisos do
+     admin aparecem só no sino do app.
 4. No painel do Supabase: Authentication → URL Configuration → Redirect
    URLs → adicionar essa mesma URL do frontend. Sem isso o Supabase recusa
    o redirect e o link de redefinição de senha quebra silenciosamente.
@@ -205,3 +212,17 @@ app uma vez** para conferir que está de pé.
 `main` e em todo Pull Request. A Vercel publica a `main` de qualquer jeito,
 então **olhe a aba Actions**: um X vermelho ali significa que o que foi
 publicado tem teste quebrado.
+
+## 9. Notificações (RF15) — passo a passo do primeiro uso
+
+1. Rodar `backend/sql/011_create_notifications.sql` no SQL Editor do
+   Supabase (aditiva: pode ser antes do deploy do código).
+2. Gerar as chaves VAPID e cadastrar as três variáveis no projeto do
+   backend (seção 2). Redeploy do backend.
+3. Validar: `GET https://<backend>/notifications/push/config` deve devolver
+   `{"enabled":true,"publicKey":"..."}`.
+4. No celular (Android/Chrome ou iPhone com o app na Tela de Início): abrir
+   o app → sino → "Receber avisos neste aparelho" → permitir.
+5. Admin → Avisos → enviar um aviso de teste. O resultado deve dizer
+   "Push entregue em 1 aparelho", a notificação deve chegar com o app
+   fechado e, tocando nela, abrir o app na aba escolhida.

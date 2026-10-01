@@ -423,3 +423,66 @@ depois do deploy.
 
 **Pendente com a CIAE:** prazo de guarda das fotos (proposta: o mesmo dos
 textos livres) e se a denúncia deve ter campo opcional de contato.
+
+## Envio de notificações: central de avisos + Web Push (RF15)
+
+O RF15 começou só com o aviso automático de "novo cardápio publicado". Agora
+o admin também **escreve e envia avisos** (Admin → Avisos): "RU fechado no
+feriado", "cardápio da semana publicado", "faltou gás, jantar atrasado".
+Decisões:
+
+**Dois canais, um garantido e um "toque".** Todo aviso vai para a **central
+de avisos** do app (sino no cabeçalho, `GET /notifications` com polling de
+60 s) — funciona em qualquer navegador, sem permissão nenhuma. Quem ativar
+em "Receber avisos neste aparelho" recebe também uma **notificação push**
+(Web Push com chaves VAPID, lib `web-push`), mesmo com o app fechado. Se o
+push falhar ou não estiver configurado, o aviso continua no sino: o push
+nunca é o único caminho.
+
+**Sem login e sem identidade (RF14).** O público do RU não tem conta, então
+o "destinatário" é o aparelho, não a pessoa. `push_subscriptions` guarda só
+o endereço do serviço de push do navegador e as chaves públicas de
+criptografia que ele gerou; o que cada um já leu fica no `localStorage` do
+aparelho. Consequência: não dá para mandar aviso para um grupo específico
+(ex.: só bolsistas) — todo aviso é para todos. Segmentar exigiria login do
+público, o que mudaria o RF14.
+
+**Push opcional por configuração.** Sem `VAPID_PUBLIC_KEY`,
+`VAPID_PRIVATE_KEY` e `VAPID_SUBJECT` no backend, `GET
+/notifications/push/config` devolve `enabled: false`, o botão de ativar some
+do app e o admin vê "o aviso aparece só no sino". O par de chaves é gerado
+uma vez (`npx web-push generate-vapid-keys`) e **não pode ser trocado** sem
+invalidar todas as inscrições feitas.
+
+**Endpoint de inscrição só aceita serviços de push reais.** A inscrição é
+aberta (sem login) e, a cada aviso, o backend faz um POST para o endpoint
+de cada inscrição. Sem restrição, alguém poderia inscrever uma URL
+arbitrária — inclusive interna — e usar o disparo do admin para fazer o
+servidor chamá-la (SSRF). `utils/notifications.ts` só aceita HTTPS na porta
+padrão em FCM (Chrome/Edge Android/Samsung), Mozilla, Apple e Windows, e as
+chaves precisam ter o tamanho exato da especificação. A rota também tem
+rate limit (20/hora por IP).
+
+**Disparo síncrono, em lotes.** O envio acontece dentro do `POST
+/notifications`, 50 aparelhos em paralelo por vez. Para o volume de um RU
+de campus (centenas a poucos milhares de aparelhos) isso termina em
+segundos, dentro do limite de 300 s das funções da Vercel, e o admin vê o
+resultado na hora ("entregue em 312 aparelhos, 2 com falha"). Inscrições
+que o serviço de push responde 404/410 (app desinstalado, permissão
+revogada) são apagadas no mesmo disparo. Se um dia passar de dezenas de
+milhares, o caminho é uma fila (ex.: Vercel Queues) em vez do loop na
+requisição.
+
+**iPhone só com o app instalado.** O Safari no iOS (16.4+) só oferece Web
+Push para sites adicionados à Tela de Início. Em vez de um botão que não
+faz nada, o painel explica como instalar. A central de avisos funciona
+normalmente no Safari.
+
+**Validade e remoção.** O admin pode definir "exibir até" (fim do dia no
+horário de Brasília); sem data, o aviso fica no sino por 30 dias. Remover
+um aviso tira da central, mas **não apaga** a notificação que já chegou nos
+aparelhos — o painel avisa isso na confirmação.
+
+**Pendente com a CIAE:** quem pode enviar avisos (hoje: qualquer admin) e um
+contato institucional para o `VAPID_SUBJECT` (e-mail que os serviços de
+push usam se precisarem falar com quem envia).
