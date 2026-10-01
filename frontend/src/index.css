@@ -291,6 +291,136 @@ svg {
   font-weight: 700;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* Em tela estreita o nome sai e fica só o avatar, para caber o sino. */
+@media (max-width: 480px) {
+  .header-user__name {
+    display: none;
+  }
+}
+
+/* ---------- Central de avisos (RF15) ---------- */
+
+.notif {
+  position: relative;
+}
+
+.notif__bell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-on-blue);
+  cursor: pointer;
+}
+
+.notif__bell:hover,
+.notif__bell[aria-expanded='true'] {
+  background: var(--color-ufsc-blue-light);
+}
+
+/* o foco azul padrão sumiria sobre o cabeçalho azul */
+.notif__bell:focus-visible {
+  outline-color: var(--color-mustard);
+}
+
+.notif__count {
+  position: absolute;
+  top: 0.15rem;
+  right: 0.1rem;
+  min-width: 1.1rem;
+  height: 1.1rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background: var(--color-mustard);
+  color: var(--color-charcoal);
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.1rem;
+  text-align: center;
+}
+
+.notif__panel {
+  position: absolute;
+  top: calc(100% + 0.6rem);
+  right: 0;
+  z-index: 30;
+  width: min(24rem, calc(100vw - 2rem));
+  max-height: min(32rem, 75vh);
+  overflow-y: auto;
+  background: var(--color-panel);
+  color: var(--color-ink);
+  border: 1px solid var(--color-charcoal);
+  border-top: 3px solid var(--color-ufsc-blue);
+  border-radius: var(--radius-md);
+}
+
+.notif__head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  background: var(--color-panel);
+  border-bottom: 1px solid var(--color-steel);
+}
+
+.notif__head h2 {
+  font-size: 0.9rem;
+}
+
+.notif__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.notif__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-steel);
+  border-left: 3px solid transparent;
+}
+
+.notif__item--important {
+  border-left-color: var(--color-red);
+}
+
+.notif__item--unread {
+  background: var(--color-mustard-soft);
+}
+
+.notif__body {
+  margin: 0;
+  font-size: 0.9rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.notif__push {
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-paper);
+}
+
+.notif__push p {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
 .app-body {
   flex: 1;
   display: flex;

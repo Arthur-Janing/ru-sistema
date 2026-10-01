@@ -82,3 +82,29 @@ describe('App — link de recuperação de senha', () => {
     expect(screen.getByRole('heading', { name: 'Painel administrativo' })).toBeTruthy();
   });
 });
+
+describe('App — abrir numa aba pela URL (RF15, clique na notificação push)', () => {
+  afterEach(() => {
+    cleanup();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('?aba=admin abre a aba Admin e tira o parâmetro da URL', () => {
+    window.history.replaceState(null, '', '/?aba=admin');
+
+    render(<App />);
+
+    expect(screen.getByRole('button', { name: 'Admin' }).getAttribute('aria-current')).toBe('page');
+    expect(window.location.search).toBe('');
+  });
+
+  it('aba desconhecida cai no Cardápio', () => {
+    window.history.replaceState(null, '', '/?aba=qualquer');
+
+    render(<App />);
+
+    expect(screen.getByRole('button', { name: 'Cardápio' }).getAttribute('aria-current')).toBe(
+      'page'
+    );
+  });
+});

@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => {
   // index.ts só chama app.listen() quando VERCEL não está definido; sem isso
   // importar o app nos testes abriria uma porta de verdade.
   process.env.VERCEL = '1';
+  // push desligado nos testes mesmo se o backend/.env local tiver chaves
+  // VAPID (o dotenv não sobrescreve variável já definida)
+  process.env.VAPID_PUBLIC_KEY = '';
+  process.env.VAPID_PRIVATE_KEY = '';
 
   return {
     getUser: vi.fn(),
@@ -42,6 +46,9 @@ vi.mock('../lib/supabase', () => {
       'limit',
       'gte',
       'lte',
+      'or',
+      'in',
+      'range',
       'insert',
       'update',
       'upsert',
@@ -134,6 +141,14 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
     body: { role: 'admin' },
     okStatus: 200,
   },
+  { method: 'get', path: '/notifications/admin', okStatus: 200 },
+  {
+    method: 'post',
+    path: '/notifications',
+    body: { title: 'RU fechado', body: 'Feriado de 12/10.' },
+    okStatus: 201,
+  },
+  { method: 'delete', path: '/notifications/aviso-1', okStatus: 204 },
 ];
 
 function send(route: (typeof adminRoutes)[number]) {
@@ -201,6 +216,69 @@ describe('rotas públicas (não exigem login)', () => {
   it('GET /menu/latest (RF15) responde sem token', async () => {
     const res = await call('get', '/menu/latest');
     expect(res.status).toBe(200);
+  });
+
+  it('GET /notifications (RF15) lista os avisos em vigor sem token', async () => {
+    mocks.list.mockReturnValue({
+      data: [
+        {
+          id: 'aviso-1',
+          title: 'RU fechado',
+          body: 'Feriado.',
+          priority: 'importante',
+          action: null,
+          created_at: '2026-10-01T15:00:00Z',
+          expires_at: null,
+          push_sent: 12,
+          push_failed: 0,
+          profiles: { name: 'Admin' },
+        },
+      ],
+      error: null,
+    });
+    const res = await call('get', '/notifications');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([
+      {
+        id: 'aviso-1',
+        title: 'RU fechado',
+        body: 'Feriado.',
+        priority: 'importante',
+        action: null,
+        createdAt: '2026-10-01T15:00:00Z',
+        expiresAt: null,
+      },
+    ]);
+    // o público não vê quem escreveu nem as estatísticas de envio
+    expect(JSON.stringify(res.body)).not.toMatch(/Admin|push/);
+  });
+
+  it('GET /notifications/push/config responde sem token (push desligado sem VAPID)', async () => {
+    const res = await call('get', '/notifications/push/config');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ enabled: false, publicKey: null });
+  });
+
+  it('POST /notifications/push/subscriptions recusa endpoint fora dos serviços de push', async () => {
+    const res = await call('post', '/notifications/push/subscriptions').send({
+      endpoint: 'https://169.254.169.254/latest/meta-data',
+      keys: {
+        p256dh: Buffer.alloc(65, 4).toString('base64url'),
+        auth: Buffer.alloc(16, 7).toString('base64url'),
+      },
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('POST /notifications/push/subscriptions válida devolve 503 com push desligado', async () => {
+    const res = await call('post', '/notifications/push/subscriptions').send({
+      endpoint: 'https://fcm.googleapis.com/fcm/send/abc',
+      keys: {
+        p256dh: Buffer.alloc(65, 4).toString('base64url'),
+        auth: Buffer.alloc(16, 7).toString('base64url'),
+      },
+    });
+    expect(res.status).toBe(503);
   });
 
   it('GET /evaluations/form responde sem token', async () => {
@@ -451,6 +529,14 @@ describe('usuário logado com papel "admin"', () => {
     ]);
     expect(JSON.stringify(res.body)).not.toContain('storage_path');
     expect(mocks.createSignedUrls).toHaveBeenCalledWith(['2026-09/x.jpg'], 3600);
+  });
+
+  it('POST /notifications chega até a validação de input (400 sem mensagem)', async () => {
+    const res = await call('post', '/notifications')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ title: 'Só título' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/body/);
   });
 
   it('PATCH /auth/users/:id/role chega até a validação de input (400 com role inválido)', async () => {
