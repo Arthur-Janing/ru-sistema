@@ -27,3 +27,14 @@ export const evaluationsLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Muitas avaliações enviadas. Tente novamente mais tarde.' },
 });
+
+// RF15 — inscrição de aparelho para push também é aberta (sem login). Um
+// aparelho de verdade se inscreve uma vez e só repete se o navegador renovar
+// as chaves; o limite barra script enchendo push_subscriptions.
+export const pushSubscriptionLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hora
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Muitas tentativas. Tente novamente mais tarde.' },
+});
