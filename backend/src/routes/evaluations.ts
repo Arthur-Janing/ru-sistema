@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as evaluationsController from '../controllers/evaluations.controller';
 import { requireAdmin, requireAuth } from '../middleware/auth';
+import { requireCleanupSecret } from '../middleware/internalAuth';
 import { evaluationsLimiter } from '../middleware/rateLimit';
 
 export const evaluationsRouter = Router();
@@ -15,3 +16,12 @@ evaluationsRouter.post('/', evaluationsLimiter, evaluationsController.create);
 evaluationsRouter.get('/', requireAuth, requireAdmin, evaluationsController.list);
 evaluationsRouter.get('/report', requireAuth, requireAdmin, evaluationsController.report);
 evaluationsRouter.get('/export', requireAuth, requireAdmin, evaluationsController.exportCsv);
+
+// RF08/LGPD — limpeza diária das fotos com mais de 90 dias. Chamada pelo
+// workflow .github/workflows/cleanup-attachments.yml, com segredo
+// compartilhado (não é uma pessoa logada, não tem token de usuário).
+evaluationsRouter.post(
+  '/attachments/cleanup',
+  requireCleanupSecret,
+  evaluationsController.cleanupAttachments
+);

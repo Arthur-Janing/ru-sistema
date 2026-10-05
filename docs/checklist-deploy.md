@@ -231,3 +231,25 @@ publicado tem teste quebrado.
 5. Admin → Avisos → enviar um aviso de teste. O resultado deve dizer
    "Push entregue em 1 aparelho", a notificação deve chegar com o app
    fechado e, tocando nela, abrir o app na aba escolhida.
+
+## 10. Limpeza de fotos de avaliação (90 dias) — passo a passo do primeiro uso
+
+Decisão da CIAE (10/2026): fotos de avaliação/denúncia são guardadas por 90
+dias, com permissão de download — ver
+[decisoes-tecnicas.md](decisoes-tecnicas.md#canal-avaliar--denunciar-com-fotos).
+
+1. Gerar um segredo: `openssl rand -hex 32` (ou qualquer string longa e
+   aleatória).
+2. Cadastrar o MESMO valor em dois lugares:
+   - Variável de ambiente `ATTACHMENTS_CLEANUP_SECRET` no projeto do
+     backend na Vercel (seção 2) — Production e Preview, como _sensitive_.
+     Redeploy do backend depois.
+   - Secret `ATTACHMENTS_CLEANUP_SECRET` no GitHub (Settings → Secrets and
+     variables → Actions), pro workflow
+     `.github/workflows/cleanup-attachments.yml`.
+3. Validar: aba Actions → "Limpeza de fotos de avaliação (90 dias)" → Run
+   workflow (`workflow_dispatch`) → conferir que termina com sucesso e a
+   resposta é `{"removed": N}` (N pode ser 0, se não houver nada vencido
+   ainda).
+4. Sem os dois segredos cadastrados IGUAIS, o endpoint devolve 503 e o
+   workflow falha explicitamente — nunca roda "sem fazer nada" por engano.
