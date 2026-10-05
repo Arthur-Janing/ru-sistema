@@ -513,6 +513,13 @@ horário de Brasília); sem data, o aviso fica no sino por 30 dias. Remover
 um aviso tira da central, mas **não apaga** a notificação que já chegou nos
 aparelhos — o painel avisa isso na confirmação.
 
-**Pendente com a CIAE:** quem pode enviar avisos (hoje: qualquer admin) e um
-contato institucional para o `VAPID_SUBJECT` (e-mail que os serviços de
-push usam se precisarem falar com quem envia).
+**Quem pode enviar avisos — decidido com o projeto (10/2026): qualquer
+admin,** sem papel/permissão extra. Já era o comportamento implementado
+(`POST /notifications` só exige `requireAuth` + `requireAdmin`, igual a
+toda outra ação de admin do sistema) — não precisou de mudança de código,
+só deixar de estar em aberto.
+
+**Ainda pendente com a CIAE:** um contato institucional para o
+`VAPID_SUBJECT` (e-mail que os serviços de push usam se precisarem falar
+com quem envia) — hoje está configurado como a URL do frontend, que
+funciona, mas um e-mail de contato real seria mais correto.
