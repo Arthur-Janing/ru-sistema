@@ -301,34 +301,49 @@ UTC, e depois das 21h o "hoje" em UTC já seria o dia seguinte.
 na terça e lembrei na quarta" e o fim de semana, sem deixar a percepção ficar
 distante demais da refeição.
 
-**Anonimato e avaliações repetidas — a validar com a CIAE.** O documento
-deixa em aberto entre "completamente anônima" e "autenticação sem vincular
-identidade". Implementamos um meio-termo que não depende de ninguém de fora
-do projeto:
+**Anonimato e avaliações repetidas — decidido com o projeto (10/2026):
+totalmente anônima, com limite de 3 avaliações por IP por dia.**
+O documento deixava em aberto entre "completamente anônima" e
+"autenticação sem vincular identidade"; ficou a primeira. Duas camadas,
+nenhuma delas grava quem avaliou:
 
 - **Nada que identifique a pessoa é gravado** na avaliação — nem `user_id`,
-  nem IP, nem o id do aparelho. Isso atende o princípio do documento
-  ("coletar somente os dados necessários") e simplifica a LGPD: sem dado
-  pessoal, não há o que pedir para apagar. A opção "enviar identificada"
-  do modelo antigo saiu, porque não serve à finalidade da avaliação.
-- **Barreira contra repetição:** o navegador guarda um id aleatório do
+  nem IP em texto puro, nem o id do aparelho. Isso atende o princípio do
+  documento ("coletar somente os dados necessários") e simplifica a LGPD:
+  sem dado pessoal, não há o que pedir para apagar. A opção "enviar
+  identificada" do modelo antigo saiu, porque não serve à finalidade da
+  avaliação.
+- **Barreira por refeição:** o navegador guarda um id aleatório do
   aparelho; o backend grava só um HMAC dele (`dedupe_key`, segredo no
   servidor) e o banco tem `unique (dedupe_key, meal_date, meal)` — uma
   avaliação por refeição por aparelho. Se a pessoa estiver logada, a chave
   é derivada da conta, o que é mais forte (não muda ao limpar o navegador).
-- **Limite de taxa** por IP continua (20 envios/hora).
+- **Barreira por dia, por IP:** `evaluation_ip_limits` (sql/012) guarda
+  `(hash do IP, dia, contador)` — nunca o IP em texto puro, mesmo esquema
+  do `dedupe_key` (`utils/dedupe.ts`, `ipHashKey`) — e
+  `check_and_increment_ip_limit` incrementa e checa o limite (3/dia) numa
+  única operação atômica, pra duas requisições do mesmo IP ao mesmo tempo
+  não passarem as duas pelo limite. Checado logo depois da validação de
+  input e antes de subir qualquer foto, pra não desperdiçar upload numa
+  avaliação que vai ser recusada. Complementa, sem substituir, o rate
+  limit genérico de 20/hora (`middleware/rateLimit.ts`) que continua na
+  rota: esse é em memória e barato (não toca o banco), primeira barreira
+  contra um script disparando requisições; o limite por IP é o que importa
+  de verdade pro uso normal (3/dia é bem mais estrito que 20/hora).
 
-Limitação honesta: quem limpar os dados do navegador ou usar outro aparelho
-consegue avaliar de novo. Para barrar isso de verdade seria preciso login
-obrigatório — e login com a conta institucional da UFSC depende de
-integração autorizada pela área de TI da universidade (o servidor de TI
-previsto no projeto é quem pode encaminhar). A estrutura já comporta: bastaria
-exigir token em `POST /evaluations`, e a chave anti-duplicidade passaria a
-vir sempre da conta, continuando sem gravar quem é.
+Limitação honesta e assumida: um limite por IP é compartilhado por quem
+está na mesma rede. No Wi-Fi do próprio RU, várias pessoas de verdade podem
+esbarrar no limite de 3 no mesmo dia — é o trade-off de não exigir login
+pra identificar quem avalia. Pelo lado contrário, quem troca de rede (dados
+móveis, outro Wi-Fi) ganha outro contador. Login obrigatório resolveria os
+dois lados, mas depende de integração com a conta institucional da UFSC,
+autorizada pela área de TI (fora do alcance deste projeto); a estrutura já
+comporta — bastaria exigir token em `POST /evaluations`.
 
-Segredo do HMAC: `EVALUATION_HASH_SECRET` (opcional). Sem ele, o backend
-deriva um segredo da service role key, para o deploy não exigir variável
-nova. Trocar o segredo apenas "zera" a deduplicação — não expõe nada.
+Segredo do HMAC: `EVALUATION_HASH_SECRET` (opcional, usado pelos dois
+hashes — aparelho/conta e IP). Sem ele, o backend deriva um segredo da
+service role key, para o deploy não exigir variável nova. Trocar o segredo
+"zera" a deduplicação e o limite por IP acumulado — não expõe nada.
 
 **Prazo de guarda — a decidir.** O documento pede definir "tempo de
 armazenamento das informações". Como as avaliações não têm dado pessoal, o

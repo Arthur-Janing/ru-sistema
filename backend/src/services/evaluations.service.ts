@@ -11,7 +11,7 @@ import { ParsedAttachment } from '../utils/attachments';
 import { MEAL_LABELS } from '../types/menu';
 import { buildCsv } from '../utils/csv';
 import { addDays, todayInRuTimeZone } from '../utils/dates';
-import { dedupeKey } from '../utils/dedupe';
+import { dedupeKey, ipHashKey } from '../utils/dedupe';
 import { ServiceError } from '../utils/service-error';
 import {
   buildReport,
@@ -42,6 +42,12 @@ const ATTACHMENTS_RETENTION_DAYS = 90;
 // Um lote por execução do job diário de limpeza — sobra fica pro dia
 // seguinte, então não precisa dar conta do acervo inteiro de uma vez.
 const CLEANUP_BATCH_SIZE = 500;
+
+// RF14 + LGPD — limite de avaliações por IP por dia (decisão do projeto,
+// 10/2026), complementar à deduplicação por aparelho/conta. Quem está numa
+// mesma rede (Wi-Fi do próprio RU, por exemplo) compartilha o limite — é a
+// natureza de um limite por IP; documentado em decisoes-tecnicas.md.
+const EVALUATIONS_PER_IP_PER_DAY = 3;
 
 // Sobe as imagens antes de gravar a avaliação e devolve os caminhos. Se uma
 // falhar, apaga as que já subiram — nada de arquivo órfão sem avaliação.
@@ -104,7 +110,9 @@ export async function resolveUserIdFromToken(
 }
 
 // RF05–RF08, RF14 — valida e grava uma avaliação (anônima por construção).
-export async function submitEvaluation(body: unknown, userId: string | null) {
+// ip: usado só pro limite de 3 por dia (hash, nunca gravado em texto puro) —
+// nunca pra identificar quem avaliou.
+export async function submitEvaluation(body: unknown, userId: string | null, ip: string) {
   const form = await getForm();
   const result = validateSubmission(body, {
     questions: form.questions,
@@ -114,6 +122,24 @@ export async function submitEvaluation(body: unknown, userId: string | null) {
 
   if (!result.ok) {
     throw new ServiceError(400, result.error);
+  }
+
+  const { data: allowed, error: limitError } = await supabase.rpc('check_and_increment_ip_limit', {
+    p_ip_hash: ipHashKey(ip),
+    p_day: form.today,
+    p_limit: EVALUATIONS_PER_IP_PER_DAY,
+  });
+
+  if (limitError) {
+    console.error('Erro ao checar limite de avaliações por IP:', limitError);
+    throw new ServiceError(500, 'Não foi possível registrar a avaliação');
+  }
+
+  if (!allowed) {
+    throw new ServiceError(
+      429,
+      `Limite de ${EVALUATIONS_PER_IP_PER_DAY} avaliações por dia atingido para esta rede. Tente novamente amanhã.`
+    );
   }
 
   const { mealDate, meal, comment, commentKind, attachments, deviceId, answers } = result.value;
