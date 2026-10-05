@@ -20,6 +20,7 @@ arquivo: crie uma nova migration numerada para alterar o schema.
 | `009_add_reports_and_attachments.sql` | `evaluations.comment_kind` (comentário/denúncia), `evaluation_attachments`, bucket privado `evaluation-attachments`, RPC `submit_evaluation_v2` (aditiva) | RF05, RF08, RF10, RF16      |
 | `010_drop_submit_evaluation_v1.sql`   | remove a RPC `submit_evaluation` antiga — **só depois do deploy** do código da 009                                                                        | —                           |
 | `011_create_notifications.sql`        | `notifications` (avisos enviados pelo admin) e `push_subscriptions` (aparelhos inscritos para push, sem identidade) + RLS — aditiva                       | RF15, RF14                  |
+| `012_create_evaluation_ip_limits.sql` | `evaluation_ip_limits` + função `check_and_increment_ip_limit` (3 avaliações por IP por dia, sem gravar o IP em texto puro) — aditiva                     | RF14                        |
 
 ## Convenção para novas migrations
 

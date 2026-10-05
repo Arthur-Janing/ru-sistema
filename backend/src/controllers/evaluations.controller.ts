@@ -64,7 +64,7 @@ export async function create(req: Request, res: Response) {
   const userId = await evaluationsService.resolveUserIdFromToken(req.headers.authorization);
 
   try {
-    const created = await evaluationsService.submitEvaluation(req.body, userId);
+    const created = await evaluationsService.submitEvaluation(req.body, userId, req.ip ?? '');
     return res.status(201).json(created);
   } catch (err) {
     return handleServiceError(res, err);
