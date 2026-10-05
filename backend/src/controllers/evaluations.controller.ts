@@ -95,6 +95,17 @@ export async function report(req: Request, res: Response) {
   }
 }
 
+// RF08/LGPD — remove fotos com mais de 90 dias. Chamado por um job agendado
+// (requireCleanupSecret na rota), não por uma pessoa logada.
+export async function cleanupAttachments(_req: Request, res: Response) {
+  try {
+    const result = await evaluationsService.cleanupOldAttachments();
+    return res.json(result);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
 // RF13 — exportação CSV com os mesmos filtros do painel. Só admin.
 export async function exportCsv(req: Request, res: Response) {
   const filters = parseFilters(req.query);

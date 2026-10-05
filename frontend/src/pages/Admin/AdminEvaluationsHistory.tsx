@@ -176,13 +176,28 @@ export function AdminEvaluationsHistory({ filters, onFiltersChange, questions }:
                   {row.attachments.map((attachment, index) =>
                     attachment.url ? (
                       <li key={attachment.id}>
-                        <a href={attachment.url} target="_blank" rel="noreferrer">
+                        <a
+                          href={attachment.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="evaluation-item__photo-view"
+                        >
                           <img
                             src={attachment.url}
                             alt={`Imagem ${index + 1} anexada — abrir em tamanho real`}
                             loading="lazy"
                           />
                         </a>
+                        {attachment.downloadUrl && (
+                          <a
+                            href={attachment.downloadUrl}
+                            download
+                            className="evaluation-item__photo-download"
+                            aria-label={`Baixar imagem ${index + 1}`}
+                          >
+                            <Download size={14} /> Baixar
+                          </a>
+                        )}
                       </li>
                     ) : (
                       <li key={attachment.id} className="muted">

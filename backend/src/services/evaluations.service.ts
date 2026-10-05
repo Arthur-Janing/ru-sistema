@@ -10,7 +10,7 @@ import {
 import { ParsedAttachment } from '../utils/attachments';
 import { MEAL_LABELS } from '../types/menu';
 import { buildCsv } from '../utils/csv';
-import { todayInRuTimeZone } from '../utils/dates';
+import { addDays, todayInRuTimeZone } from '../utils/dates';
 import { dedupeKey } from '../utils/dedupe';
 import { ServiceError } from '../utils/service-error';
 import {
@@ -33,6 +33,15 @@ const MAX_ROWS = 5000;
 // assinada, gerada aqui para o admin, válida por SIGNED_URL_SECONDS.
 const ATTACHMENTS_BUCKET = 'evaluation-attachments';
 const SIGNED_URL_SECONDS = 60 * 60;
+
+// RF08/LGPD — prazo de guarda das fotos definido com a CIAE: 90 dias contados
+// de quando a avaliação foi respondida (evaluations.created_at), não da data
+// da refeição avaliada (a janela retroativa é só de alguns dias, então na
+// prática é quase a mesma data, mas created_at é o critério certo).
+const ATTACHMENTS_RETENTION_DAYS = 90;
+// Um lote por execução do job diário de limpeza — sobra fica pro dia
+// seguinte, então não precisa dar conta do acervo inteiro de uma vez.
+const CLEANUP_BATCH_SIZE = 500;
 
 // Sobe as imagens antes de gravar a avaliação e devolve os caminhos. Se uma
 // falhar, apaga as que já subiram — nada de arquivo órfão sem avaliação.
@@ -160,6 +169,9 @@ async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationR
 
 // RF10/RF16 — histórico filtrável (período, refeição, pergunta, motivo,
 // só denúncias), com as imagens anexadas como URLs assinadas temporárias.
+// Cada imagem ganha duas URLs: "url" (exibição inline, pro thumbnail) e
+// "downloadUrl" (mesmo arquivo, com Content-Disposition: attachment — a
+// CIAE pediu que a foto possa ser baixada, não só vista na tela).
 export async function listEvaluations(filters: EvaluationFilters): Promise<EvaluationListItem[]> {
   const rows = await fetchEvaluations(filters);
   const paths = rows.flatMap((row) =>
@@ -167,17 +179,25 @@ export async function listEvaluations(filters: EvaluationFilters): Promise<Evalu
   );
 
   const urls = new Map<string, string>();
-  if (paths.length > 0) {
-    const { data, error } = await supabase.storage
-      .from(ATTACHMENTS_BUCKET)
-      .createSignedUrls(paths, SIGNED_URL_SECONDS);
+  const downloadUrls = new Map<string, string>();
 
-    if (error) {
-      // sem as URLs o histórico ainda é útil; as imagens aparecem como indisponíveis
-      console.error('Erro ao gerar links das imagens:', error);
-    }
-    for (const item of data ?? []) {
+  if (paths.length > 0) {
+    const bucket = supabase.storage.from(ATTACHMENTS_BUCKET);
+    const [viewResult, downloadResult] = await Promise.all([
+      bucket.createSignedUrls(paths, SIGNED_URL_SECONDS),
+      bucket.createSignedUrls(paths, SIGNED_URL_SECONDS, { download: true }),
+    ]);
+
+    // sem as URLs o histórico ainda é útil; as imagens aparecem como indisponíveis
+    if (viewResult.error) console.error('Erro ao gerar links de visualização:', viewResult.error);
+    if (downloadResult.error)
+      console.error('Erro ao gerar links de download:', downloadResult.error);
+
+    for (const item of viewResult.data ?? []) {
       if (item.path && item.signedUrl) urls.set(item.path, item.signedUrl);
+    }
+    for (const item of downloadResult.data ?? []) {
+      if (item.path && item.signedUrl) downloadUrls.set(item.path, item.signedUrl);
     }
   }
 
@@ -186,8 +206,61 @@ export async function listEvaluations(filters: EvaluationFilters): Promise<Evalu
     attachments: (evaluation_attachments ?? []).map((a) => ({
       id: a.id,
       url: urls.get(a.storage_path) ?? null,
+      downloadUrl: downloadUrls.get(a.storage_path) ?? null,
     })),
   }));
+}
+
+// RF08/LGPD — remove do Storage e do banco as fotos com mais de
+// ATTACHMENTS_RETENTION_DAYS (90 dias, decisão da CIAE). Chamado pelo
+// workflow diário de limpeza (.github/workflows/cleanup-attachments.yml),
+// nunca pelo painel. Não toca no texto do comentário/denúncia nem nas
+// respostas — só as imagens têm prazo de guarda.
+export async function cleanupOldAttachments(): Promise<{ removed: number }> {
+  const cutoff = addDays(todayInRuTimeZone(), -ATTACHMENTS_RETENTION_DAYS);
+  const cutoffIso = `${cutoff}T00:00:00-03:00`; // início do dia em America/Sao_Paulo
+
+  const { data, error } = await supabase
+    .from('evaluation_attachments')
+    .select('id, storage_path, evaluations!inner(created_at)')
+    .lt('evaluations.created_at', cutoffIso)
+    .limit(CLEANUP_BATCH_SIZE);
+
+  if (error) {
+    console.error('Erro ao consultar anexos vencidos:', error);
+    throw new ServiceError(500, 'Não foi possível consultar os anexos vencidos');
+  }
+
+  const rows = data ?? [];
+  if (rows.length === 0) return { removed: 0 };
+
+  const paths = rows.map((r) => r.storage_path as string);
+  const ids = rows.map((r) => r.id as string);
+
+  const { error: removeError } = await supabase.storage.from(ATTACHMENTS_BUCKET).remove(paths);
+  if (removeError) {
+    console.error('Erro ao remover arquivos vencidos do Storage:', removeError);
+    throw new ServiceError(500, 'Não foi possível remover os arquivos do Storage');
+  }
+
+  const { error: deleteError } = await supabase
+    .from('evaluation_attachments')
+    .delete()
+    .in('id', ids);
+
+  if (deleteError) {
+    // os arquivos já saíram do Storage; o registro órfão no banco só deixa
+    // de aparecer pro admin (createSignedUrls falha para o path e o
+    // frontend já trata isso como "imagem indisponível") — não é perda de
+    // dado, mas precisa de limpeza manual depois.
+    console.error('Erro ao remover registros de anexos vencidos:', deleteError);
+    throw new ServiceError(
+      500,
+      'Arquivos removidos do Storage, mas os registros no banco não — verifique manualmente'
+    );
+  }
+
+  return { removed: rows.length };
 }
 
 // RF09/RF11 — indicadores, recorrências de motivos e série diária.
