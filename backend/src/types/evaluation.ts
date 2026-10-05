@@ -101,8 +101,11 @@ export interface EvaluationFilters {
 }
 
 // Linha de GET /evaluations (histórico): anexos já com URL assinada temporária.
+// url = exibição inline; downloadUrl = mesma imagem, mas com
+// Content-Disposition: attachment (RF08 — a CIAE pediu que a foto possa ser
+// baixada, não só visualizada).
 export type EvaluationListItem = Omit<EvaluationRow, 'evaluation_attachments'> & {
-  attachments: { id: string; url: string | null }[];
+  attachments: { id: string; url: string | null; downloadUrl: string | null }[];
 };
 
 export interface QuestionReport {

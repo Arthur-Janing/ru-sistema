@@ -421,8 +421,23 @@ apagados — nada de foto órfã.
 continuar funcionando entre a migration e o deploy. A 010 remove a antiga
 depois do deploy.
 
-**Pendente com a CIAE:** prazo de guarda das fotos (proposta: o mesmo dos
-textos livres) e se a denúncia deve ter campo opcional de contato.
+**Prazo de guarda e download — decidido com a CIAE (10/2026): 90 dias,
+com permissão de baixar a foto.** `evaluations.service.ts`
+(`cleanupOldAttachments`) remove do Storage e do banco as fotos com mais de
+90 dias, contados de `evaluations.created_at` (quando a pessoa respondeu,
+não a data da refeição); chamado todo dia por
+`.github/workflows/cleanup-attachments.yml` via
+`POST /evaluations/attachments/cleanup`, protegido por segredo
+compartilhado (`ATTACHMENTS_CLEANUP_SECRET` — não é uma pessoa logada, não
+faz sentido pedir token de usuário). Só a foto tem prazo; o texto do
+comentário/denúncia e as respostas continuam para sempre, pro histórico de
+indicadores (RF09/RF11) não perder dado.
+
+Download: `GET /evaluations` já gerava uma URL assinada pra exibir a
+imagem; agora gera uma segunda, com `{ download: true }` (Supabase Storage
+seta `Content-Disposition: attachment`), e o histórico mostra um link
+"Baixar" ao lado da miniatura. Ainda pendente com a CIAE: se a denúncia
+deve ter campo opcional de contato.
 
 ## Envio de notificações: central de avisos + Web Push (RF15)
 

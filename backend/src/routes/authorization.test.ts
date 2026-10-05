@@ -525,10 +525,18 @@ describe('usuário logado com papel "admin"', () => {
     );
     expect(res.status).toBe(200);
     expect(res.body[0].attachments).toEqual([
-      { id: 'a1', url: 'https://assinada.example/x.jpg?token=1' },
+      {
+        id: 'a1',
+        url: 'https://assinada.example/x.jpg?token=1',
+        downloadUrl: 'https://assinada.example/x.jpg?token=1',
+      },
     ]);
     expect(JSON.stringify(res.body)).not.toContain('storage_path');
+    // uma URL pra exibir inline, outra com download forçado (Content-Disposition)
     expect(mocks.createSignedUrls).toHaveBeenCalledWith(['2026-09/x.jpg'], 3600);
+    expect(mocks.createSignedUrls).toHaveBeenCalledWith(['2026-09/x.jpg'], 3600, {
+      download: true,
+    });
   });
 
   it('POST /notifications chega até a validação de input (400 sem mensagem)', async () => {
