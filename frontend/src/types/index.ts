@@ -88,8 +88,9 @@ export interface EvaluationRow {
   comment: string | null;
   comment_kind: CommentKind | null;
   created_at: string;
-  // imagens anexadas, com URL assinada temporária (null se indisponível)
-  attachments: { id: string; url: string | null }[];
+  // imagens anexadas: url (exibição) e downloadUrl (força o download),
+  // ambas assinadas e temporárias — null se indisponível
+  attachments: { id: string; url: string | null; downloadUrl: string | null }[];
   evaluation_answers: {
     question_id: string;
     value: AnswerValue;

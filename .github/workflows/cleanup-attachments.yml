@@ -1,0 +1,46 @@
+name: Limpeza de fotos de avaliação (90 dias)
+
+# RF08/LGPD — a CIAE definiu 90 dias de guarda para as fotos anexadas a
+# avaliações/denúncias. Chama POST /evaluations/attachments/cleanup todo dia;
+# o backend remove as fotos vencidas do Storage e do banco (texto e notas da
+# avaliação não têm prazo, só as imagens).
+#
+# Secret necessário (Settings > Secrets and variables > Actions):
+#   ATTACHMENTS_CLEANUP_SECRET
+#     O MESMO valor cadastrado como variável de ambiente no projeto do
+#     backend na Vercel (ver backend/.env.example). Sem o secret aqui, o
+#     job falha explicitamente em vez de rodar sem fazer nada.
+
+on:
+  schedule:
+    # 13:00 UTC = 10:00 em Brasília, todo dia.
+    - cron: '0 13 * * *'
+  workflow_dispatch: {}
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Remove fotos com mais de 90 dias
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL || 'https://ru-sistema-backend.vercel.app' }}
+          SECRET: ${{ secrets.ATTACHMENTS_CLEANUP_SECRET }}
+        run: |
+          if [ -z "$SECRET" ]; then
+            echo "::error::Secret ATTACHMENTS_CLEANUP_SECRET não configurado neste repositório."
+            exit 1
+          fi
+
+          status=$(curl -sS -o response.json -w '%{http_code}' \
+            --retry 3 --retry-delay 10 --retry-all-errors --max-time 30 \
+            -X POST "$BACKEND_URL/evaluations/attachments/cleanup" \
+            -H "Authorization: Bearer $SECRET")
+
+          echo "POST $BACKEND_URL/evaluations/attachments/cleanup -> HTTP $status"
+          cat response.json
+          echo
+
+          if [ "$status" != "200" ]; then
+            echo "::error::Limpeza falhou (HTTP $status). Ver resposta acima."
+            exit 1
+          fi
