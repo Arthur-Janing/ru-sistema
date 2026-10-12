@@ -172,7 +172,7 @@ svg {
   padding: 0 var(--space-4);
   background: var(--color-ufsc-blue-deep);
   color: var(--color-steel);
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   white-space: nowrap;
@@ -430,7 +430,6 @@ svg {
 .appmain {
   flex: 1;
   min-width: 0;
-  padding-bottom: calc(var(--nav-size) + var(--space-4));
 }
 
 .page {
@@ -469,7 +468,10 @@ svg {
   right: 0;
   z-index: 20;
   display: flex;
-  height: var(--nav-size);
+  /* viewport-fit=cover: a barra cresce para baixo da área segura (gesto de
+     "home" do iPhone / barra de gestos do Android) em vez de ficar sob ela */
+  height: calc(var(--nav-size) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   border-top: 1px solid var(--color-steel);
   background: var(--color-panel);
 }
@@ -488,7 +490,7 @@ svg {
   border-right: 1px solid var(--color-steel);
   cursor: pointer;
   font-family: var(--font-display);
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   position: relative;
@@ -1021,7 +1023,7 @@ textarea.input {
 }
 
 .day-pill span {
-  font-size: 0.65rem;
+  font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: #5c5e52;
@@ -1507,6 +1509,85 @@ textarea.input {
   color: var(--color-ufsc-blue);
 }
 
+/* Abas do painel admin: no celular as 6 abas quebram em linhas (todas
+   visíveis de cara, sem rolagem horizontal escondida); em tela larga cabem
+   numa linha só. */
+.admin-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  border-bottom: 1px solid var(--color-steel);
+}
+
+.admin-tabs__tab {
+  margin-bottom: -1px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: #5c5e52;
+}
+
+.admin-tabs__tab:hover:not(:disabled) {
+  background: var(--color-paper-strong);
+  color: var(--color-ink);
+}
+
+.admin-tabs__tab[aria-pressed='true'],
+.admin-tabs__tab[aria-pressed='true']:hover:not(:disabled) {
+  background: transparent;
+  color: var(--color-ufsc-blue);
+  border-bottom-color: var(--color-ufsc-blue);
+}
+
+@media (min-width: 720px) {
+  .admin-tabs {
+    display: flex;
+  }
+
+  .admin-tabs__tab {
+    flex: none;
+  }
+}
+
+/* ---------- Alvos de toque (RNF Usabilidade) ----------
+   Em tela de toque os controles compactos crescem para >= 44px (recomendação
+   WCAG 2.5.5 / guias Apple e Android) sem engordar o painel no desktop, onde
+   o ponteiro é fino. */
+@media (pointer: coarse) {
+  .btn-sm {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+
+  .link-button {
+    min-height: 2.75rem;
+    padding: 0.5rem 0;
+  }
+
+  .notif__bell {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  details > summary {
+    min-height: 2.75rem;
+    padding: 0.6rem 0;
+  }
+
+  select.input {
+    min-height: 2.75rem;
+  }
+
+  .checkbox-field {
+    min-height: 2.5rem;
+  }
+
+  .checkbox-field input {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+}
+
 /* ---------- Breakpoints principais (RNF Responsividade) ---------- */
 
 @media (min-width: 720px) {
@@ -1567,10 +1648,6 @@ textarea.input {
     background: var(--color-paper-strong);
   }
 
-  .appmain {
-    padding-bottom: 0;
-  }
-
   .page {
     padding: var(--space-6);
   }
@@ -1578,14 +1655,16 @@ textarea.input {
 
 /* ---------- Rodapé institucional ---------- */
 
-/* O espaço reservado para a barra de navegação fixa do mobile já vem de
-   .appmain (Footer é sempre o último filho dela) — não duplicar aqui, senão
-   sobra um vão vazio enorme abaixo do rodapé. */
+/* O rodapé é o último elemento da página, então é ele quem reserva o espaço
+   da barra de navegação fixa do celular (+ área segura inferior): sem isso a
+   barra cobre o endereço e o aviso de protótipo. Acima de 960px a navegação
+   vira rail lateral e o espaço some. */
 .appfooter {
   margin-top: var(--space-6);
   border-top: 3px solid var(--color-ufsc-blue);
   background: var(--color-panel);
-  padding: var(--space-5) var(--space-4);
+  padding: var(--space-5) var(--space-4)
+    calc(var(--space-5) + var(--nav-size) + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -1616,5 +1695,6 @@ textarea.input {
 @media (min-width: 960px) {
   .appfooter {
     margin-top: 0;
+    padding-bottom: var(--space-5);
   }
 }
