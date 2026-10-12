@@ -19,6 +19,10 @@ authRouter.get('/me', requireAuth, authController.me);
 // dispara um e-mail, a segunda exige o token de recuperação recebido nele.
 authRouter.post('/forgot-password', authLimiter, authController.forgotPassword);
 authRouter.post('/reset-password', authLimiter, authController.resetPassword);
+// RF12 — troca de senha dentro do painel (logado + senha atual). Passa pelo
+// authLimiter porque confere a senha atual: é uma porta de força bruta como
+// o login.
+authRouter.post('/change-password', authLimiter, requireAuth, authController.changePassword);
 
 // RF12 — gerenciamento de usuários (promover/rebaixar a admin). Admin only.
 authRouter.get('/users', requireAuth, requireAdmin, authController.listUsers);

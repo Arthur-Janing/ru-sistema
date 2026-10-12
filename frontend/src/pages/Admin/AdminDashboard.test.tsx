@@ -89,6 +89,47 @@ describe('AdminDashboard', () => {
     expect(within(section).queryByText('Experiência geral')).toBeNull();
   });
 
+  // RF10 — comparativo com o período imediatamente anterior, do mesmo tamanho
+  it('busca o período anterior de mesmo tamanho e mostra a variação', async () => {
+    const previous: EvaluationReport = {
+      ...report,
+      totalEvaluations: 30,
+      reports: 5,
+      questions: [{ ...report.questions[1], average: 3.5 }],
+    };
+    get.mockImplementation(async (path: string) =>
+      path.includes('from=2026-08-02') ? previous : report
+    );
+
+    render(<AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} />);
+
+    const prevLabel = await screen.findByText(
+      'Comparado com o período anterior (02/08/2026 a 31/08/2026).'
+    );
+    expect(prevLabel).toBeTruthy();
+    expect(get.mock.calls.map((c) => c[0])).toEqual([
+      '/evaluations/report?from=2026-09-01&to=2026-09-30&meal=almoco',
+      '/evaluations/report?from=2026-08-02&to=2026-08-31&meal=almoco',
+    ]);
+
+    // 40 avaliações contra 30; média geral 4,00 contra 3,50; denúncias 2 contra 5
+    expect(await screen.findByText('+10')).toBeTruthy();
+    // no card de média geral e na linha do indicador na tabela
+    expect(screen.getAllByText('+0.50')).toHaveLength(2);
+    expect(screen.getByText('−3')).toBeTruthy();
+    // indicador sem dados no período anterior
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+  });
+
+  it('"Salvar em PDF" abre a impressão do navegador', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    render(<AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} />);
+
+    (await screen.findByRole('button', { name: 'Salvar em PDF' })).click();
+
+    expect(print).toHaveBeenCalledTimes(1);
+  });
+
   it('distribuição tem descrição em texto (não depende só da cor)', async () => {
     render(<AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} />);
     expect(

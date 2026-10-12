@@ -111,6 +111,32 @@ export async function resetPassword(req: Request, res: Response) {
   }
 }
 
+// RF12 — troca a senha do próprio usuário logado (exige a senha atual).
+export async function changePassword(req: Request, res: Response) {
+  const { currentPassword, newPassword } = req.body ?? {};
+
+  if (typeof currentPassword !== 'string' || !currentPassword) {
+    return res.status(400).json({ error: 'currentPassword é obrigatório' });
+  }
+
+  if (!isValidPassword(newPassword)) {
+    return res
+      .status(400)
+      .json({ error: 'newPassword é obrigatório e deve ter pelo menos 8 caracteres' });
+  }
+
+  if (newPassword === currentPassword) {
+    return res.status(400).json({ error: 'A nova senha deve ser diferente da atual' });
+  }
+
+  try {
+    await authService.changePassword(req.user!, currentPassword, newPassword);
+    return res.json({ message: 'Senha alterada com sucesso.' });
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
 // RF12 — lista usuários para a tela de gerenciamento de usuários. Admin only
 // (requireAuth + requireAdmin na rota, ver routes/auth.ts).
 export async function listUsers(_req: Request, res: Response) {
