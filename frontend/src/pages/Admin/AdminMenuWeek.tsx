@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Copy, Save, TriangleAlert } from 'lucide-react';
 import { MealIcon } from '../../components/MealIcon';
 import { api, ApiError } from '../../lib/api';
@@ -73,6 +73,25 @@ function sameDraft(a: Draft, b: Draft) {
   );
 }
 
+// Preferência do painel: jantar repete o almoço (o normal no RU)
+const MIRROR_KEY = 'ru_sistema_admin_jantar_igual_almoco';
+
+function loadMirrorPreference(): boolean {
+  try {
+    return localStorage.getItem(MIRROR_KEY) !== 'nao';
+  } catch {
+    return true;
+  }
+}
+
+function saveMirrorPreference(value: boolean) {
+  try {
+    localStorage.setItem(MIRROR_KEY, value ? 'sim' : 'nao');
+  } catch {
+    // sem localStorage: só não lembra
+  }
+}
+
 interface Props {
   // avisa o pai (lista "Próximos dias cadastrados") que o cardápio mudou
   onSaved?: () => void;
@@ -94,6 +113,8 @@ export function AdminMenuWeek({ onSaved }: Props) {
   const [copying, setCopying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  // jantar igual ao almoço: esconde a linha do jantar e grava a cópia do almoço
+  const [dinnerSameAsLunch, setDinnerSameAsLunch] = useState(loadMirrorPreference);
 
   useEffect(() => {
     let cancelled = false;
@@ -123,9 +144,23 @@ export function AdminMenuWeek({ onSaved }: Props) {
   }, [from, to]);
 
   // o que está no servidor, no mesmo formato do rascunho, para saber o que mudou
-  const loaded = useMemo(() => draftsFromEntries(weekRange(from).days, entries), [from, entries]);
+  // (barato: 21 objetos por render — sem useMemo, que o React Compiler não
+  // conseguia preservar junto com o rascunho efetivo abaixo)
+  const loaded = draftsFromEntries(weekRange(from).days, entries);
 
-  const changed = Object.entries(draft).filter(([k, d]) => !sameDraft(d, loaded[k] ?? EMPTY));
+  // com "jantar igual ao almoço", o rascunho do jantar é o do almoço
+  const effectiveDraft: DraftMap = dinnerSameAsLunch
+    ? {
+        ...draft,
+        ...Object.fromEntries(
+          days.map((date) => [keyOf(date, 'jantar'), draft[keyOf(date, 'almoco')] ?? EMPTY])
+        ),
+      }
+    : draft;
+
+  const changed = Object.entries(effectiveDraft).filter(
+    ([k, d]) => !sameDraft(d, loaded[k] ?? EMPTY)
+  );
   const toSave = changed.filter(([, d]) => d.mainDish.trim() !== '');
   const emptied = changed.filter(([, d]) => d.mainDish.trim() === '');
 
@@ -252,6 +287,19 @@ export function AdminMenuWeek({ onSaved }: Props) {
         </button>
       </div>
 
+      <label className="checkbox-field" htmlFor="week-mirror-dinner">
+        <input
+          id="week-mirror-dinner"
+          type="checkbox"
+          checked={dinnerSameAsLunch}
+          onChange={(e) => {
+            setDinnerSameAsLunch(e.target.checked);
+            saveMirrorPreference(e.target.checked);
+          }}
+        />
+        Jantar com o mesmo cardápio do almoço
+      </label>
+
       <p className="muted">
         Preencha o prato principal de cada refeição e marque lácteos, glúten e origem animal como no
         quadro do RU (guarnição, saladas e sobremesa são opcionais). Só o que você alterar é
@@ -275,7 +323,7 @@ export function AdminMenuWeek({ onSaved }: Props) {
                 </span>
               </h3>
               <div className="week-day__meals">
-                {MEALS.map((meal) => {
+                {MEALS.filter((meal) => !(dinnerSameAsLunch && meal === 'jantar')).map((meal) => {
                   const k = keyOf(date, meal);
                   const d = draft[k] ?? EMPTY;
                   const label = `${MEAL_LABELS[meal]} de ${formatDatePtBr(date)}`;
@@ -340,6 +388,11 @@ export function AdminMenuWeek({ onSaved }: Props) {
                     </div>
                   );
                 })}
+                {dinnerSameAsLunch && (
+                  <p className="muted" style={{ fontSize: '0.78rem' }}>
+                    Jantar: mesmo cardápio do almoço.
+                  </p>
+                )}
               </div>
             </section>
           ))}

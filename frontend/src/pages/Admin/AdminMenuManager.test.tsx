@@ -19,8 +19,11 @@ vi.mock('../../lib/api', async (importOriginal) => ({
   },
 }));
 
+// corpo da última refeição enviada: POST /menu (uma) ou o 1º item de
+// POST /menu/bulk (almoço + jantar igual, o padrão do painel)
 function lastPostBody(): Record<string, unknown> {
-  return post.mock.calls[post.mock.calls.length - 1][1] as Record<string, unknown>;
+  const body = post.mock.calls[post.mock.calls.length - 1][1] as Record<string, unknown>;
+  return Array.isArray(body.entries) ? (body.entries[0] as Record<string, unknown>) : body;
 }
 
 describe('AdminMenuManager', () => {
@@ -49,11 +52,28 @@ describe('AdminMenuManager', () => {
     await user.type(screen.getByLabelText('Prato principal'), 'Arroz e feijão');
     await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
 
-    expect(await screen.findByText('Cardápio salvo com sucesso.')).toBeTruthy();
+    expect(await screen.findByText('Cardápio salvo para almoço e jantar.')).toBeTruthy();
     expect(post).toHaveBeenCalledTimes(1);
-    expect(post.mock.calls[0][0]).toBe('/menu');
+    // almoço grava o jantar igual (padrão do RU), num só lote
+    expect(post.mock.calls[0][0]).toBe('/menu/bulk');
+    const { entries } = post.mock.calls[0][1] as { entries: Record<string, unknown>[] };
+    expect(entries.map((e) => e.meal)).toEqual(['almoco', 'jantar']);
+    expect(entries[1]).toMatchObject({ mainDish: 'Arroz e feijão' });
     expect(lastPostBody()).toMatchObject({ meal: 'almoco', mainDish: 'Arroz e feijão' });
     expect(lastPostBody().nutritionInfo).toBeUndefined();
+  });
+
+  it('desmarcando "jantar com o mesmo cardápio" salva só o almoço', async () => {
+    const user = userEvent.setup();
+    render(<AdminMenuManager />);
+
+    await user.click(screen.getByLabelText('Jantar com o mesmo cardápio do almoço'));
+    await user.type(screen.getByLabelText('Prato principal'), 'Arroz e feijão');
+    await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
+
+    expect(await screen.findByText(/Cardápio salvo/)).toBeTruthy();
+    expect(post.mock.calls[0][0]).toBe('/menu');
+    expect(lastPostBody()).toMatchObject({ meal: 'almoco' });
   });
 
   it('cadastra o café da manhã', async () => {
@@ -64,7 +84,7 @@ describe('AdminMenuManager', () => {
     await user.type(screen.getByLabelText('Prato principal'), 'Pão com ovos');
     await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
 
-    expect(await screen.findByText('Cardápio salvo com sucesso.')).toBeTruthy();
+    expect(await screen.findByText(/Cardápio salvo/)).toBeTruthy();
     expect(lastPostBody()).toMatchObject({ meal: 'cafe', mainDish: 'Pão com ovos' });
   });
 
@@ -78,7 +98,7 @@ describe('AdminMenuManager', () => {
     await user.type(screen.getByLabelText('Alérgenos'), 'glúten, leite; ovos');
     await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
 
-    expect(await screen.findByText('Cardápio salvo com sucesso.')).toBeTruthy();
+    expect(await screen.findByText(/Cardápio salvo/)).toBeTruthy();
     expect(lastPostBody().nutritionInfo).toEqual({
       calorias: 650,
       proteinas: 30.5,
@@ -93,7 +113,7 @@ describe('AdminMenuManager', () => {
     await user.type(screen.getByLabelText('Prato principal'), 'Frango grelhado');
     await user.type(screen.getByLabelText('Calorias (kcal)'), '650');
     await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
-    await screen.findByText('Cardápio salvo com sucesso.');
+    await screen.findByText(/Cardápio salvo/);
 
     expect((screen.getByLabelText('Prato principal') as HTMLInputElement).value).toBe('');
     expect((screen.getByLabelText('Calorias (kcal)') as HTMLInputElement).value).toBe('');
@@ -139,7 +159,7 @@ describe('AdminMenuManager — guarnição, saladas e marcações', () => {
     await user.type(screen.getByLabelText('Saladas'), '2 opções');
     await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
 
-    expect(await screen.findByText('Cardápio salvo com sucesso.')).toBeTruthy();
+    expect(await screen.findByText(/Cardápio salvo/)).toBeTruthy();
     expect(lastPostBody()).toMatchObject({
       mainDish: 'Strogonoff',
       garnish: 'Macarrão ao pesto',
@@ -158,7 +178,7 @@ describe('AdminMenuManager — guarnição, saladas e marcações', () => {
     await user.type(screen.getByLabelText('Prato principal'), 'Frango grelhado');
     await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
 
-    await screen.findByText('Cardápio salvo com sucesso.');
+    await screen.findByText(/Cardápio salvo/);
     expect(lastPostBody().itemFlags).toEqual({ main_dish: { lactose: false, gluten: false } });
     expect(lastPostBody().garnish).toBeUndefined();
   });
