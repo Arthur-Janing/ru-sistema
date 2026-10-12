@@ -25,5 +25,8 @@ export function filtersQuery(filters: EvaluationFilters) {
   if (filters.questionId) params.set('questionId', filters.questionId);
   if (filters.reasonId) params.set('reasonId', filters.reasonId);
   if (filters.commentKind) params.set('commentKind', filters.commentKind);
+  if (filters.commentKind === 'denuncia' && filters.treatmentStatus) {
+    params.set('treatmentStatus', filters.treatmentStatus);
+  }
   return params.toString();
 }
