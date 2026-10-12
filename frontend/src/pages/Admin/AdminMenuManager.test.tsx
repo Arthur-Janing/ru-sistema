@@ -114,3 +114,52 @@ describe('AdminMenuManager', () => {
     expect(post).not.toHaveBeenCalled();
   });
 });
+
+// RF01 — quadro do RU: guarnição, saladas e sim/não de lácteos, glúten e
+// origem animal por item.
+describe('AdminMenuManager — guarnição, saladas e marcações', () => {
+  beforeEach(() => {
+    get.mockReset();
+    post.mockReset();
+    get.mockResolvedValue([]);
+    post.mockResolvedValue({});
+  });
+  afterEach(cleanup);
+
+  it('envia guarnição, saladas e as marcações de cada item', async () => {
+    const user = userEvent.setup();
+    render(<AdminMenuManager />);
+
+    await user.type(screen.getByLabelText('Prato principal'), 'Strogonoff');
+    await user.click(screen.getByLabelText('Contém lácteos'));
+    await user.type(screen.getByLabelText('Guarnição'), 'Macarrão ao pesto');
+    // com guarnição preenchida aparecem as caixas dela (a 2ª "Contém glúten")
+    await user.click(screen.getAllByLabelText('Contém glúten')[1]);
+    await user.click(screen.getByLabelText('Adição de origem animal'));
+    await user.type(screen.getByLabelText('Saladas'), '2 opções');
+    await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
+
+    expect(await screen.findByText('Cardápio salvo com sucesso.')).toBeTruthy();
+    expect(lastPostBody()).toMatchObject({
+      mainDish: 'Strogonoff',
+      garnish: 'Macarrão ao pesto',
+      salads: '2 opções',
+      itemFlags: {
+        main_dish: { lactose: true, gluten: false },
+        garnish: { lactose: false, gluten: true, animal_origin: true },
+      },
+    });
+  });
+
+  it('sem guarnição, declara só o prato principal', async () => {
+    const user = userEvent.setup();
+    render(<AdminMenuManager />);
+
+    await user.type(screen.getByLabelText('Prato principal'), 'Frango grelhado');
+    await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
+
+    await screen.findByText('Cardápio salvo com sucesso.');
+    expect(lastPostBody().itemFlags).toEqual({ main_dish: { lactose: false, gluten: false } });
+    expect(lastPostBody().garnish).toBeUndefined();
+  });
+});

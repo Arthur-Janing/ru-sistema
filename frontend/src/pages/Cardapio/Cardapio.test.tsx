@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../lib/api';
 import { todayISO } from '../../lib/dates';
-import type { MenuEntry } from '../../types';
+import type { MenuEntry, MenuSettings } from '../../types';
 import { CardapioPage } from '.';
 
-// RF03/RF04 — consulta pública do cardápio, agora com a informação
-// nutricional opcional.
+// RF03/RF04 — consulta pública do cardápio no formato do quadro do RU:
+// itens fixos, prato principal, guarnição, saladas, sobremesa, com
+// lácteos/glúten/origem animal por item, nutricionista e aviso.
 
 const get = vi.fn();
 
@@ -16,6 +17,12 @@ vi.mock('../../lib/api', async (importOriginal) => ({
   api: { get: (...args: unknown[]) => get(...args) },
 }));
 
+const settings: MenuSettings = {
+  fixedItems: ['Arroz branco', 'Feijão', 'Proteína vegetal'],
+  nutritionist: 'Cristine Arcaro CRN 12532P',
+  notice: 'Cardápio sujeito a alteração.',
+};
+
 function entry(overrides: Partial<MenuEntry>): MenuEntry {
   return {
     id: 'e1',
@@ -23,12 +30,24 @@ function entry(overrides: Partial<MenuEntry>): MenuEntry {
     meal: 'almoco',
     main_dish: 'Arroz e feijão',
     sides: null,
+    garnish: null,
+    salads: null,
     dessert: null,
+    item_flags: null,
     nutrition_info: null,
     created_by_id: null,
     updated_at: '2026-09-10T12:00:00Z',
     ...overrides,
   };
+}
+
+// /menu/settings devolve as configurações; /menu?from=... devolve as entradas
+function mockMenu(entries: MenuEntry[] | Error) {
+  get.mockImplementation(async (path: string) => {
+    if (path.startsWith('/menu/settings')) return settings;
+    if (entries instanceof Error) throw entries;
+    return entries;
+  });
 }
 
 describe('CardapioPage', () => {
@@ -38,34 +57,64 @@ describe('CardapioPage', () => {
   });
   afterEach(cleanup);
 
-  // RF03 — sem rede, mostra a última semana guardada no aparelho
-  it('sem resposta da API mostra o cardápio visto por último, avisando de quando é', async () => {
-    get.mockResolvedValueOnce([entry({ main_dish: 'Feijoada' })]);
-    const first = render(<CardapioPage />);
-    await screen.findByText('Feijoada');
-    first.unmount();
-
-    get.mockRejectedValue(new TypeError('Failed to fetch'));
-    render(<CardapioPage />);
-
-    expect(await screen.findByText('Feijoada')).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toMatch(
-      /Sem conexão com o servidor\. Mostrando o cardápio visto por último em \d{2}\/\d{2} às \d{2}:\d{2}\./
-    );
-    expect(screen.queryByText(/Não foi possível/)).toBeNull();
-  });
-
   it('mostra prato, acompanhamento e sobremesa do dia', async () => {
-    get.mockResolvedValue([entry({ sides: 'Salada', dessert: 'Banana' })]);
+    mockMenu([entry({ sides: 'Farofa', dessert: 'Banana' })]);
     render(<CardapioPage />);
 
     expect(await screen.findByText('Arroz e feijão')).toBeTruthy();
-    expect(screen.getByText('Salada')).toBeTruthy();
-    expect(screen.getByText('Sobremesa: Banana')).toBeTruthy();
+    expect(screen.getByText('Farofa')).toBeTruthy();
+    expect(screen.getByText('Sobremesa')).toBeTruthy();
+    expect(screen.getByText('Banana')).toBeTruthy();
+  });
+
+  it('mostra o quadro completo: fixo, guarnição, saladas e sim/não de lácteos, glúten e origem animal', async () => {
+    mockMenu([
+      entry({
+        main_dish: 'Strogonoff de frango',
+        garnish: 'Macarrão ao molho pesto',
+        salads: '2 opções',
+        item_flags: {
+          main_dish: { lactose: true, gluten: false },
+          garnish: { lactose: false, gluten: true, animal_origin: true },
+        },
+      }),
+    ]);
+    render(<CardapioPage />);
+
+    const card = (await screen.findByText('Strogonoff de frango')).closest(
+      '.meal-card'
+    ) as HTMLElement;
+    expect(within(card).getByText('Arroz branco · Feijão · Proteína vegetal')).toBeTruthy();
+    expect(within(card).getByText('Macarrão ao molho pesto')).toBeTruthy();
+    expect(within(card).getByText('2 opções')).toBeTruthy();
+
+    const [mainChips, garnishChips] = within(card).getAllByRole('list', {
+      name: /lácteos, glúten e origem animal/i,
+    });
+    expect(within(mainChips).getByText('Lácteos: sim')).toBeTruthy();
+    expect(within(mainChips).getByText('Glúten: não')).toBeTruthy();
+    expect(within(garnishChips).getByText('Glúten: sim')).toBeTruthy();
+    expect(within(garnishChips).getByText('Origem animal: sim')).toBeTruthy();
+
+    // aviso e nutricionista responsável no topo
+    expect(
+      screen.getByText(
+        'Cardápio sujeito a alteração. · Nutricionista responsável: Cristine Arcaro CRN 12532P'
+      )
+    ).toBeTruthy();
+  });
+
+  it('entrada antiga sem as marcações não mostra chips nem bloco de guarnição', async () => {
+    mockMenu([entry({})]);
+    render(<CardapioPage />);
+
+    await screen.findByText('Arroz e feijão');
+    expect(screen.queryByRole('list', { name: /lácteos/i })).toBeNull();
+    expect(screen.queryByText('Guarnição')).toBeNull();
   });
 
   it('mostra o resumo nutricional e os alérgenos quando informados', async () => {
-    get.mockResolvedValue([
+    mockMenu([
       entry({
         nutrition_info: {
           calorias: 650,
@@ -83,7 +132,7 @@ describe('CardapioPage', () => {
   });
 
   it('não mostra nada de nutrição quando a refeição não tem esses dados', async () => {
-    get.mockResolvedValue([entry({ nutrition_info: null })]);
+    mockMenu([entry({ nutrition_info: null })]);
     render(<CardapioPage />);
 
     await screen.findByText('Arroz e feijão');
@@ -92,7 +141,7 @@ describe('CardapioPage', () => {
   });
 
   it('sem entrada para a refeição mostra "Cardápio não divulgado"', async () => {
-    get.mockResolvedValue([entry({ meal: 'almoco' })]);
+    mockMenu([entry({ meal: 'almoco' })]);
     render(<CardapioPage />);
 
     await screen.findByText('Arroz e feijão');
@@ -100,7 +149,7 @@ describe('CardapioPage', () => {
   });
 
   it('mostra o café da manhã como terceira refeição do dia', async () => {
-    get.mockResolvedValue([entry({ meal: 'cafe', main_dish: 'Pão com manteiga e café' })]);
+    mockMenu([entry({ meal: 'cafe', main_dish: 'Pão com manteiga e café' })]);
     render(<CardapioPage />);
 
     expect(await screen.findByText('Pão com manteiga e café')).toBeTruthy();
@@ -109,9 +158,29 @@ describe('CardapioPage', () => {
   });
 
   it('erro da API aparece na tela', async () => {
-    get.mockRejectedValue(new ApiError('Não foi possível consultar o cardápio', 500));
+    mockMenu(new ApiError('Não foi possível consultar o cardápio', 500));
     render(<CardapioPage />);
 
     expect(await screen.findByText('Não foi possível consultar o cardápio')).toBeTruthy();
+  });
+
+  // RF03 — sem rede, mostra a última semana guardada no aparelho
+  it('sem resposta da API mostra o cardápio visto por último, avisando de quando é', async () => {
+    mockMenu([entry({ main_dish: 'Feijoada' })]);
+    const first = render(<CardapioPage />);
+    await screen.findByText('Feijoada');
+    first.unmount();
+
+    get.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<CardapioPage />);
+
+    expect(await screen.findByText('Feijoada')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toMatch(
+      /Sem conexão com o servidor\. Mostrando o cardápio visto por último em \d{2}\/\d{2} às \d{2}:\d{2}\./
+    );
+    // itens fixos e nutricionista também vêm do cache
+    expect(screen.getByText(/Arroz branco · Feijão/)).toBeTruthy();
+    expect(screen.getByText(/Nutricionista responsável/)).toBeTruthy();
+    expect(screen.queryByText(/Não foi possível/)).toBeNull();
   });
 });

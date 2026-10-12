@@ -145,6 +145,16 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
     okStatus: 201,
   },
   { method: 'delete', path: '/menu/entrada-1', okStatus: 204 },
+  {
+    method: 'put',
+    path: '/menu/settings',
+    body: {
+      fixedItems: ['Arroz', 'Feijão'],
+      nutritionist: 'Fulana CRN 1',
+      notice: 'Sujeito a alteração',
+    },
+    okStatus: 200,
+  },
   { method: 'get', path: '/evaluations', okStatus: 200 },
   { method: 'get', path: '/evaluations/report', okStatus: 200 },
   { method: 'get', path: '/evaluations/export', okStatus: 200 },
@@ -263,6 +273,32 @@ describe('rotas públicas (não exigem login)', () => {
   it('GET /menu/latest (RF15) responde sem token', async () => {
     const res = await call('get', '/menu/latest');
     expect(res.status).toBe(200);
+  });
+
+  it('GET /menu/settings (RF03) responde sem token, com o padrão quando nada foi gravado', async () => {
+    const res = await call('get', '/menu/settings');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      fixedItems: ['Arroz branco', 'Arroz integral', 'Feijão', 'Proteína vegetal'],
+      nutritionist: '',
+      notice: 'Cardápio sujeito a alteração.',
+    });
+  });
+
+  it('GET /menu/settings devolve o que está gravado em app_settings', async () => {
+    mocks.list.mockReturnValue({
+      data: [
+        { key: 'cardapio_itens_fixos', value: ['Arroz', 'Feijão'] },
+        { key: 'cardapio_nutricionista', value: 'Fulana CRN 1' },
+      ],
+      error: null,
+    });
+    const res = await call('get', '/menu/settings');
+    expect(res.body).toEqual({
+      fixedItems: ['Arroz', 'Feijão'],
+      nutritionist: 'Fulana CRN 1',
+      notice: 'Cardápio sujeito a alteração.',
+    });
   });
 
   it('GET /notifications (RF15) lista os avisos em vigor sem token', async () => {
@@ -849,6 +885,53 @@ describe('usuário logado com papel "admin"', () => {
       .send({ role: 'usuario' });
 
     expect(res.status).toBe(200);
+  });
+
+  // RF01 — guarnição, saladas e sim/não de lácteos, glúten e origem animal
+  it('POST /menu aceita garnish/salads/itemFlags válidos e barra itemFlags inválido', async () => {
+    const base = { date: '2026-09-10', meal: 'almoco', mainDish: 'Strogonoff' };
+    const auth = (body: object) =>
+      call('post', '/menu').set('Authorization', 'Bearer token-valido').send(body);
+
+    const ok = await auth({
+      ...base,
+      garnish: 'Macarrão ao pesto',
+      salads: '2 opções',
+      itemFlags: {
+        main_dish: { lactose: true, gluten: false },
+        garnish: { lactose: false, gluten: true, animal_origin: true },
+      },
+    });
+    expect(ok.status).toBe(201);
+
+    for (const itemFlags of [
+      { main_dish: { lactose: 'sim', gluten: false } },
+      { garnish: { lactose: false, gluten: true } },
+      { dessert: { lactose: true, gluten: true } },
+      'contém lácteos',
+    ]) {
+      const res = await auth({ ...base, itemFlags });
+      expect(res.status, JSON.stringify(itemFlags)).toBe(400);
+    }
+  });
+
+  it('PUT /menu/settings valida a lista de itens fixos e os textos', async () => {
+    const auth = (body: object) =>
+      call('put', '/menu/settings').set('Authorization', 'Bearer token-valido').send(body);
+
+    for (const body of [
+      { fixedItems: 'Arroz', nutritionist: '', notice: '' },
+      { fixedItems: ['Arroz', ''], nutritionist: '', notice: '' },
+      { fixedItems: ['Arroz'], nutritionist: 42, notice: '' },
+      { fixedItems: ['Arroz'], nutritionist: '', notice: 'x'.repeat(301) },
+    ]) {
+      const res = await auth(body);
+      expect(res.status, JSON.stringify(body).slice(0, 50)).toBe(400);
+    }
+
+    const ok = await auth({ fixedItems: [' Arroz '], nutritionist: null, notice: ' Aviso ' });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ fixedItems: ['Arroz'], nutritionist: '', notice: 'Aviso' });
   });
 
   // RF01/RF02 — cadastro em lote (semana inteira)

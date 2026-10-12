@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, TriangleAlert, UtensilsCrossed, WifiOff } from 'lucide-react';
 import { MealIcon } from '../../components/MealIcon';
+import { MenuEntryDetails } from '../../components/MenuEntryDetails';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr, formatWeekdayLong, toISO, todayISO, weekRange } from '../../lib/dates';
 import { MEAL_LABELS, MEALS } from '../../lib/meals';
-import { formatSavedAt, loadWeekCache, saveWeekCache } from '../../lib/menuCache';
-import { formatAllergens, formatNutritionSummary } from '../../lib/nutrition';
-import type { Meal, MenuEntry } from '../../types';
+import {
+  formatSavedAt,
+  isMenuSettings,
+  loadMenuSettingsCache,
+  loadWeekCache,
+  saveMenuSettingsCache,
+  saveWeekCache,
+} from '../../lib/menuCache';
+import type { Meal, MenuEntry, MenuSettings } from '../../types';
 
 const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
@@ -37,8 +44,27 @@ export function CardapioPage() {
   const [error, setError] = useState<string | null>(null);
   // quando o cardápio exibido veio do cache: hora em que foi guardado
   const [offlineSince, setOfflineSince] = useState<string | null>(null);
+  // itens fixos, nutricionista e aviso (GET /menu/settings); null = sem info
+  const [settings, setSettings] = useState<MenuSettings | null>(null);
 
   const { from, to, days } = weekRange(selectedDate);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<MenuSettings>('/menu/settings', { auth: false })
+      .then((data) => {
+        if (cancelled || !isMenuSettings(data)) return;
+        setSettings(data);
+        saveMenuSettingsCache(data);
+      })
+      .catch(() => {
+        if (!cancelled) setSettings(loadMenuSettingsCache());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -82,6 +108,14 @@ export function CardapioPage() {
           Consulte o que será servido no café da manhã, no almoço e no jantar.
         </p>
       </header>
+
+      {settings && (settings.notice || settings.nutritionist) && (
+        <p className="menu-notice">
+          {settings.notice}
+          {settings.notice && settings.nutritionist && ' · '}
+          {settings.nutritionist && `Nutricionista responsável: ${settings.nutritionist}`}
+        </p>
+      )}
 
       <div className="row row--between">
         <div className="row" style={{ gap: 'var(--space-1)' }}>
@@ -172,6 +206,7 @@ export function CardapioPage() {
                 key={meal}
                 meal={meal}
                 entry={entries.find((e) => e.date === selectedDate && e.meal === meal)}
+                fixedItems={settings?.fixedItems}
               />
             ))}
           </div>
@@ -181,10 +216,15 @@ export function CardapioPage() {
   );
 }
 
-function MealCard({ meal, entry }: { meal: Meal; entry?: MenuEntry }) {
-  const nutritionSummary = formatNutritionSummary(entry?.nutrition_info);
-  const allergens = formatAllergens(entry?.nutrition_info);
-
+function MealCard({
+  meal,
+  entry,
+  fixedItems,
+}: {
+  meal: Meal;
+  entry?: MenuEntry;
+  fixedItems?: string[];
+}) {
   return (
     <div className={`meal-card meal-card--${meal}`}>
       <div className="meal-card__head">
@@ -192,13 +232,7 @@ function MealCard({ meal, entry }: { meal: Meal; entry?: MenuEntry }) {
         {MEAL_LABELS[meal]}
       </div>
       {entry ? (
-        <div>
-          <p className="meal-card__dish">{entry.main_dish}</p>
-          {entry.sides && <p className="muted">{entry.sides}</p>}
-          {entry.dessert && <p className="muted">Sobremesa: {entry.dessert}</p>}
-          {nutritionSummary && <p className="muted">{nutritionSummary}</p>}
-          {allergens && <p className="muted">Alérgenos: {allergens}</p>}
-        </div>
+        <MenuEntryDetails entry={entry} fixedItems={fixedItems} />
       ) : (
         <p className="muted row" style={{ gap: '0.4rem' }}>
           <UtensilsCrossed size={15} /> Cardápio não divulgado

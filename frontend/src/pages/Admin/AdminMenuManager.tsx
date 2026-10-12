@@ -6,20 +6,26 @@ import { api, ApiError } from '../../lib/api';
 import { addDays } from '../../lib/evaluation';
 import { formatDatePtBr, formatWeekdayLong, todayISO, weekRange } from '../../lib/dates';
 import { compareMeals, MEAL_LABELS, MEAL_SHORT_LABELS, MEALS } from '../../lib/meals';
+import { buildItemFlags, EMPTY_DISH_FLAGS, EMPTY_GARNISH_FLAGS } from '../../lib/menuFlags';
 import {
   emptyNutritionFields,
   parseNutritionForm,
   type NutritionFormFields,
 } from '../../lib/nutrition';
-import type { Meal, MenuEntry } from '../../types';
+import type { DishFlags, GarnishFlags, Meal, MenuEntry } from '../../types';
+import { AdminMenuSettings } from './AdminMenuSettings';
 import { AdminMenuWeek } from './AdminMenuWeek';
 
 const emptyForm = {
   date: todayISO(),
   meal: 'almoco' as Meal,
   mainDish: '',
-  sides: '',
+  mainFlags: EMPTY_DISH_FLAGS,
+  garnish: '',
+  garnishFlags: EMPTY_GARNISH_FLAGS,
+  salads: '',
   dessert: '',
+  sides: '',
   nutrition: emptyNutritionFields,
 };
 
@@ -33,17 +39,57 @@ const NUTRITION_AMOUNT_INPUTS: {
   { key: 'gorduras', label: 'Gorduras (g)' },
 ];
 
-type Mode = 'uma' | 'semana';
+type Mode = 'uma' | 'semana' | 'config';
 
 const MODE_OPTIONS: { value: Mode; label: string }[] = [
   { value: 'uma', label: 'Uma refeição' },
   { value: 'semana', label: 'Semana inteira' },
+  { value: 'config', label: 'Configurações' },
 ];
+
+// Caixas de sim/não de um item: "Contém lácteos", "Contém glúten" e, na
+// guarnição, "Adição intencional de origem animal" (como o quadro do RU).
+export function FlagFields({
+  idPrefix,
+  flags,
+  onChange,
+  withAnimalOrigin,
+}: {
+  idPrefix: string;
+  flags: DishFlags | GarnishFlags;
+  onChange: (flags: DishFlags | GarnishFlags) => void;
+  withAnimalOrigin?: boolean;
+}) {
+  const items: { key: keyof GarnishFlags; label: string }[] = [
+    { key: 'lactose', label: 'Contém lácteos' },
+    { key: 'gluten', label: 'Contém glúten' },
+    ...(withAnimalOrigin
+      ? [{ key: 'animal_origin' as const, label: 'Adição de origem animal' }]
+      : []),
+  ];
+  return (
+    <div className="flag-fields">
+      {items.map(({ key, label }) => (
+        <label key={key} className="checkbox-field" htmlFor={`${idPrefix}-${key}`}>
+          <input
+            id={`${idPrefix}-${key}`}
+            type="checkbox"
+            checked={Boolean((flags as GarnishFlags)[key])}
+            onChange={(e) => onChange({ ...flags, [key]: e.target.checked })}
+          />
+          {label}
+        </label>
+      ))}
+    </div>
+  );
+}
 
 // RF01 Cadastro de Cardápio / RF02 Atualização de Cardápio.
 // POST /menu faz upsert por (date, meal), então o mesmo formulário serve
 // tanto para cadastrar quanto para atualizar uma entrada existente. O modo
-// "Semana inteira" (AdminMenuWeek) cadastra os 7 dias de uma vez.
+// "Semana inteira" (AdminMenuWeek) cadastra os 7 dias de uma vez e
+// "Configurações" (AdminMenuSettings) cuida dos itens fixos, da
+// nutricionista e do aviso.
 export function AdminMenuManager() {
   const [mode, setMode] = useState<Mode>('uma');
   const [entries, setEntries] = useState<MenuEntry[]>([]);
@@ -105,8 +151,11 @@ export function AdminMenuManager() {
         date: form.date,
         meal: form.meal,
         mainDish: form.mainDish.trim(),
-        sides: form.sides.trim() || undefined,
+        garnish: form.garnish.trim() || undefined,
+        salads: form.salads.trim() || undefined,
         dessert: form.dessert.trim() || undefined,
+        sides: form.sides.trim() || undefined,
+        itemFlags: buildItemFlags(form.mainFlags, form.garnish, form.garnishFlags),
         nutritionInfo: nutrition.info,
       });
       setSuccess('Cardápio salvo com sucesso.');
@@ -137,7 +186,7 @@ export function AdminMenuManager() {
   );
 
   const modeSwitch = (
-    <div className="field" style={{ maxWidth: 360 }}>
+    <div className="field" style={{ maxWidth: 480 }}>
       <label id="menu-mode-label">Como cadastrar</label>
       <div className="segmented" role="group" aria-labelledby="menu-mode-label">
         {MODE_OPTIONS.map(({ value, label }) => (
@@ -159,6 +208,15 @@ export function AdminMenuManager() {
       <div className="stack">
         {modeSwitch}
         <AdminMenuWeek onSaved={loadEntries} />
+      </div>
+    );
+  }
+
+  if (mode === 'config') {
+    return (
+      <div className="stack">
+        {modeSwitch}
+        <AdminMenuSettings />
       </div>
     );
   }
@@ -208,26 +266,68 @@ export function AdminMenuManager() {
               value={form.mainDish}
               onChange={(e) => setForm((f) => ({ ...f, mainDish: e.target.value }))}
             />
+            <FlagFields
+              idPrefix="menu-form-main-flags"
+              flags={form.mainFlags}
+              onChange={(flags) => setForm((f) => ({ ...f, mainFlags: flags as DishFlags }))}
+            />
           </div>
 
           <div className="field">
-            <label htmlFor="menu-form-sides">Acompanhamentos</label>
+            <label htmlFor="menu-form-garnish">Guarnição</label>
+            <input
+              id="menu-form-garnish"
+              className="input"
+              placeholder="Ex.: macarrão ao molho pesto"
+              value={form.garnish}
+              onChange={(e) => setForm((f) => ({ ...f, garnish: e.target.value }))}
+            />
+            {form.garnish.trim() !== '' && (
+              <FlagFields
+                idPrefix="menu-form-garnish-flags"
+                flags={form.garnishFlags}
+                withAnimalOrigin
+                onChange={(flags) =>
+                  setForm((f) => ({ ...f, garnishFlags: flags as GarnishFlags }))
+                }
+              />
+            )}
+          </div>
+
+          <div className="grid-2">
+            <div className="field">
+              <label htmlFor="menu-form-salads">Saladas</label>
+              <input
+                id="menu-form-salads"
+                className="input"
+                placeholder="Ex.: 2 opções"
+                value={form.salads}
+                onChange={(e) => setForm((f) => ({ ...f, salads: e.target.value }))}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="menu-form-dessert">Sobremesa</label>
+              <input
+                id="menu-form-dessert"
+                className="input"
+                value={form.dessert}
+                onChange={(e) => setForm((f) => ({ ...f, dessert: e.target.value }))}
+              />
+            </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="menu-form-sides">Outros acompanhamentos (opcional)</label>
             <input
               id="menu-form-sides"
               className="input"
               value={form.sides}
               onChange={(e) => setForm((f) => ({ ...f, sides: e.target.value }))}
             />
-          </div>
-
-          <div className="field">
-            <label htmlFor="menu-form-dessert">Sobremesa</label>
-            <input
-              id="menu-form-dessert"
-              className="input"
-              value={form.dessert}
-              onChange={(e) => setForm((f) => ({ ...f, dessert: e.target.value }))}
-            />
+            <span className="muted" style={{ fontSize: '0.75rem' }}>
+              Os itens fixos (arroz, feijão, proteína vegetal…) ficam em “Configurações” e aparecem
+              em todas as refeições.
+            </span>
           </div>
 
           <details>
@@ -331,7 +431,10 @@ export function AdminMenuManager() {
                         <strong>{formatWeekdayLong(entry.date)}</strong>
                         <span className="muted">{formatDatePtBr(entry.date)}</span>
                       </div>
-                      <p className="muted">{entry.main_dish}</p>
+                      <p className="muted">
+                        {entry.main_dish}
+                        {entry.garnish && ` · ${entry.garnish}`}
+                      </p>
                     </div>
                   </div>
                   <button
