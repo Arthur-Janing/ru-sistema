@@ -100,6 +100,9 @@ export function AdminMenuManager() {
   const [success, setSuccess] = useState<string | null>(null);
   const [removing, setRemoving] = useState<MenuEntry | null>(null);
   const [removingBusy, setRemovingBusy] = useState(false);
+  // No RU o jantar costuma repetir o almoço: ao salvar o almoço, grava o
+  // jantar igual (desligável quando for diferente)
+  const [mirrorDinner, setMirrorDinner] = useState(true);
 
   async function loadEntries() {
     setLoading(true);
@@ -145,20 +148,31 @@ export function AdminMenuManager() {
       return;
     }
 
+    const payload = {
+      date: form.date,
+      meal: form.meal,
+      mainDish: form.mainDish.trim(),
+      garnish: form.garnish.trim() || undefined,
+      salads: form.salads.trim() || undefined,
+      dessert: form.dessert.trim() || undefined,
+      sides: form.sides.trim() || undefined,
+      itemFlags: buildItemFlags(form.mainFlags, form.garnish, form.garnishFlags),
+      nutritionInfo: nutrition.info,
+    };
+    const alsoDinner = form.meal === 'almoco' && mirrorDinner;
+
     setSaving(true);
     try {
-      await api.post('/menu', {
-        date: form.date,
-        meal: form.meal,
-        mainDish: form.mainDish.trim(),
-        garnish: form.garnish.trim() || undefined,
-        salads: form.salads.trim() || undefined,
-        dessert: form.dessert.trim() || undefined,
-        sides: form.sides.trim() || undefined,
-        itemFlags: buildItemFlags(form.mainFlags, form.garnish, form.garnishFlags),
-        nutritionInfo: nutrition.info,
-      });
-      setSuccess('Cardápio salvo com sucesso.');
+      if (alsoDinner) {
+        await api.post('/menu/bulk', {
+          entries: [payload, { ...payload, meal: 'jantar' as Meal }],
+        });
+      } else {
+        await api.post('/menu', payload);
+      }
+      setSuccess(
+        alsoDinner ? 'Cardápio salvo para almoço e jantar.' : 'Cardápio salvo com sucesso.'
+      );
       setForm((f) => ({ ...emptyForm, date: f.date, meal: f.meal }));
       await loadEntries();
     } catch (err) {
@@ -257,6 +271,18 @@ export function AdminMenuManager() {
               </div>
             </div>
           </div>
+
+          {form.meal === 'almoco' && (
+            <label className="checkbox-field" htmlFor="menu-form-mirror-dinner">
+              <input
+                id="menu-form-mirror-dinner"
+                type="checkbox"
+                checked={mirrorDinner}
+                onChange={(e) => setMirrorDinner(e.target.checked)}
+              />
+              Jantar com o mesmo cardápio do almoço
+            </label>
+          )}
 
           <div className="field">
             <label htmlFor="menu-form-main">Prato principal</label>
