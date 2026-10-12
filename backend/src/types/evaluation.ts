@@ -74,6 +74,23 @@ export interface NormalizedAnswer {
   reason_ids: string[];
 }
 
+// RF08 — situação do tratamento de uma denúncia pelo admin (sql/014).
+export const REPORT_TREATMENT_STATUSES = ['recebida', 'em_apuracao', 'resolvida'] as const;
+export type ReportTreatmentStatus = (typeof REPORT_TREATMENT_STATUSES)[number];
+export const REPORT_TREATMENT_LABELS: Record<ReportTreatmentStatus, string> = {
+  recebida: 'Recebida',
+  em_apuracao: 'Em apuração',
+  resolvida: 'Resolvida',
+};
+
+// Tratamento da denúncia como sai da API (null para quem não é denúncia).
+export interface ReportTreatment {
+  status: ReportTreatmentStatus;
+  note: string | null;
+  updatedAt: string | null;
+  updatedByName: string | null;
+}
+
 // Linha de avaliação como vem do Supabase (select aninhado).
 export interface EvaluationRow {
   id: string;
@@ -82,6 +99,12 @@ export interface EvaluationRow {
   comment: string | null;
   comment_kind: CommentKind | null;
   created_at: string;
+  treatment_status?: ReportTreatmentStatus | null;
+  treatment_note?: string | null;
+  treatment_updated_at?: string | null;
+  // embed do profiles pela FK: objeto (to-one) — a lista é só defesa, o
+  // cliente sem tipos gerados tipa todo embed como lista
+  treatment_updated_by?: { name: string } | { name: string }[] | null;
   evaluation_attachments?: { id: string; storage_path: string; content_type: string }[];
   evaluation_answers: {
     question_id: string;
@@ -98,14 +121,24 @@ export interface EvaluationFilters {
   questionId?: string;
   reasonId?: string;
   commentKind?: CommentKind;
+  // só faz sentido junto de commentKind = 'denuncia'
+  treatmentStatus?: ReportTreatmentStatus;
 }
 
 // Linha de GET /evaluations (histórico): anexos já com URL assinada temporária.
 // url = exibição inline; downloadUrl = mesma imagem, mas com
 // Content-Disposition: attachment (RF08 — a CIAE pediu que a foto possa ser
-// baixada, não só visualizada).
-export type EvaluationListItem = Omit<EvaluationRow, 'evaluation_attachments'> & {
+// baixada, não só visualizada). treatment: situação/anotação da denúncia.
+export type EvaluationListItem = Omit<
+  EvaluationRow,
+  | 'evaluation_attachments'
+  | 'treatment_status'
+  | 'treatment_note'
+  | 'treatment_updated_at'
+  | 'treatment_updated_by'
+> & {
   attachments: { id: string; url: string | null; downloadUrl: string | null }[];
+  treatment: ReportTreatment | null;
 };
 
 export interface QuestionReport {
@@ -128,6 +161,7 @@ export interface EvaluationReport {
   totalEvaluations: number;
   withComment: number;
   reports: number; // avaliações com denúncia
+  reportsOpen: number; // denúncias ainda não resolvidas (RF08)
   questions: QuestionReport[];
   // por data da refeição: nº de avaliações e média de cada pergunta no dia
   daily: { date: string; evaluations: number; averages: Record<string, number> }[];

@@ -1544,6 +1544,51 @@ textarea.input {
   font-style: normal;
 }
 
+/* RF08 — tratamento da denúncia pelo admin (situação + anotação) */
+.treatment {
+  border-top: 1px dashed var(--color-steel);
+  padding-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.treatment__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.treatment__title {
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.8rem;
+}
+
+.treatment__note {
+  white-space: pre-wrap;
+  font-size: 0.9rem;
+}
+
+.treatment .segmented {
+  max-width: 28rem;
+}
+
+.badge-treatment--recebida {
+  color: var(--color-red);
+}
+
+.badge-treatment--em_apuracao {
+  color: var(--color-mustard-ink);
+}
+
+.badge-treatment--resolvida {
+  color: var(--color-green);
+}
+
 /* ---------- Painel de avaliações ---------- */
 
 /* Filtros numa linha só acima dos resultados; quebra em telas estreitas. */

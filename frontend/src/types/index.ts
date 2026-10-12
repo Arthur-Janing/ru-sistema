@@ -80,6 +80,16 @@ export interface EvaluationForm {
   today: string; // YYYY-MM-DD no fuso do RU
 }
 
+// RF08 — situação do tratamento de uma denúncia pelo admin
+export type ReportTreatmentStatus = 'recebida' | 'em_apuracao' | 'resolvida';
+
+export interface ReportTreatment {
+  status: ReportTreatmentStatus;
+  note: string | null;
+  updatedAt: string | null;
+  updatedByName: string | null;
+}
+
 // Linha de GET /evaluations (histórico)
 export interface EvaluationRow {
   id: string;
@@ -88,6 +98,8 @@ export interface EvaluationRow {
   comment: string | null;
   comment_kind: CommentKind | null;
   created_at: string;
+  // tratamento da denúncia (null quando não é denúncia)
+  treatment: ReportTreatment | null;
   // imagens anexadas: url (exibição) e downloadUrl (força o download),
   // ambas assinadas e temporárias — null se indisponível
   attachments: { id: string; url: string | null; downloadUrl: string | null }[];
@@ -106,6 +118,8 @@ export interface EvaluationFilters {
   questionId?: string;
   reasonId?: string;
   commentKind?: CommentKind;
+  // só com commentKind = 'denuncia'
+  treatmentStatus?: ReportTreatmentStatus;
 }
 
 export interface QuestionReport {
@@ -128,6 +142,7 @@ export interface EvaluationReport {
   totalEvaluations: number;
   withComment: number;
   reports: number;
+  reportsOpen: number; // denúncias ainda não resolvidas
   questions: QuestionReport[];
   daily: { date: string; evaluations: number; averages: Record<string, number> }[];
 }

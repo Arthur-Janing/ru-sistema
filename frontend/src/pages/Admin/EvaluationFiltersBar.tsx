@@ -1,5 +1,12 @@
+import { REPORT_TREATMENT_OPTIONS } from '../../lib/evaluation';
 import { MEAL_LABELS, MEALS } from '../../lib/meals';
-import type { CommentKind, EvaluationFilters, Meal, Question } from '../../types';
+import type {
+  CommentKind,
+  EvaluationFilters,
+  Meal,
+  Question,
+  ReportTreatmentStatus,
+} from '../../types';
 
 interface Props {
   filters: EvaluationFilters;
@@ -95,6 +102,8 @@ export function EvaluationFiltersBar({ filters, onChange, questions, showReason 
             onChange({
               ...filters,
               commentKind: (e.target.value || undefined) as CommentKind | undefined,
+              // a situação só existe para denúncias
+              treatmentStatus: e.target.value === 'denuncia' ? filters.treatmentStatus : undefined,
             })
           }
         >
@@ -103,6 +112,29 @@ export function EvaluationFiltersBar({ filters, onChange, questions, showReason 
           <option value="comentario">Só com comentário</option>
         </select>
       </div>
+      {filters.commentKind === 'denuncia' && (
+        <div className="field">
+          <label htmlFor="filtro-situacao">Situação da denúncia</label>
+          <select
+            id="filtro-situacao"
+            className="input"
+            value={filters.treatmentStatus ?? ''}
+            onChange={(e) =>
+              onChange({
+                ...filters,
+                treatmentStatus: (e.target.value || undefined) as ReportTreatmentStatus | undefined,
+              })
+            }
+          >
+            <option value="">Todas</option>
+            {REPORT_TREATMENT_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       {showReason && (
         <div className="field">
           <label htmlFor="filtro-motivo">Motivo</label>

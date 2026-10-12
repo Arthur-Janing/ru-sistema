@@ -634,3 +634,30 @@ de confirmar sem ler. `components/Dialog.tsx` é um modal próprio
 rola, foco volta a quem abriu). Overlay simples em vez de
 `<dialog>.showModal()`: mesmo comportamento em todo navegador e no jsdom
 dos testes. O mesmo componente serve para a troca de senha.
+
+## Resposta à denúncia: situação e anotação na própria avaliação (RF08)
+
+Até aqui o ciclo da denúncia parava em "o admin viu". Agora cada denúncia
+tem uma situação (`recebida` → `em_apuracao` → `resolvida`), uma anotação
+do que foi feito (até 1000 caracteres) e quem/quando registrou
+(`PATCH /evaluations/:id/treatment`, só admin). Aparece no Histórico (com
+filtro "Situação da denúncia"), no card de Denúncias do dashboard ("N em
+aberto") e no CSV (`situacao_denuncia`, `tratamento_denuncia`,
+`tratada_por`, `tratada_em`).
+
+**Colunas na própria `evaluations`, não uma tabela de histórico de
+tratamento.** Uma denúncia de RU tem um dono (a CIAE) e uma resposta; a
+gestão quer saber "em que pé está e o que foi feito", não uma trilha de
+auditoria por mudança de estado. Um registro por denúncia é o que a tela
+mostra e o que o CSV exporta. Se um dia precisar de trilha, a migration é
+aditiva.
+
+**Quem denunciou continua anônimo (RF14).** `treatment_updated_by_id`
+aponta para o admin que tratou, nunca para quem avaliou — a avaliação não
+tem identidade para apontar.
+
+**Denúncia nasce "recebida" por gatilho** (`sql/014`), então a RPC
+`submit_evaluation_v2` não mudou e denúncias anteriores à migration foram
+preenchidas pelo `update` da própria migration. O backend ainda trata
+`treatment_status = null` em denúncia como "recebida" (inclusive no filtro),
+para o caso de a migration rodar depois do deploy.
