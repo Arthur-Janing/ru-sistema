@@ -63,6 +63,7 @@ export function AdminNotifications() {
 
   async function load() {
     setLoading(true);
+    setError(null);
     try {
       const data = await api.get<AdminNotificationsResponse>('/notifications/admin');
       setNotifications(data.notifications);

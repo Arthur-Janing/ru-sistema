@@ -1,18 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { login } from './auth.service';
+import { login, refreshSession } from './auth.service';
 
 // login() precisa distinguir "credencial inválida" (4xx do Supabase Auth) de
 // "serviço indisponível" (projeto pausado, 5xx, sem rede) — antes tudo virava
 // 401 e o usuário achava que tinha errado a senha (RF12).
 
 const signInWithPassword = vi.fn();
+const refreshSessionMock = vi.fn();
 
 vi.mock('../lib/supabase', () => ({
   supabase: {},
-  createUserAuthClient: () => ({ auth: { signInWithPassword } }),
+  createUserAuthClient: () => ({
+    auth: { signInWithPassword, refreshSession: refreshSessionMock },
+  }),
 }));
 
-const session = { access_token: 'token-abc', expires_in: 3600 };
+const session = { access_token: 'token-abc', refresh_token: 'refresh-abc', expires_in: 3600 };
 const user = { id: 'user-1', email: 'fulano@example.com' };
 
 describe('login', () => {
@@ -26,6 +29,7 @@ describe('login', () => {
 
     await expect(login('fulano@example.com', 'senha-certa')).resolves.toEqual({
       access_token: 'token-abc',
+      refresh_token: 'refresh-abc',
       expires_in: 3600,
       user: { id: 'user-1', email: 'fulano@example.com' },
     });
@@ -77,5 +81,50 @@ describe('login', () => {
     signInWithPassword.mockResolvedValue({ data: { session: null, user: null }, error: null });
 
     await expect(login('fulano@example.com', 'senha')).rejects.toMatchObject({ statusCode: 401 });
+  });
+});
+
+// RF12 — renovação da sessão: o access_token do Supabase vence em 1 hora; sem
+// refresh o admin era deslogado no meio do trabalho.
+describe('refreshSession', () => {
+  beforeEach(() => {
+    refreshSessionMock.mockReset();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('devolve a sessão nova (access_token e refresh_token renovados)', async () => {
+    refreshSessionMock.mockResolvedValue({
+      data: {
+        session: { access_token: 'token-novo', refresh_token: 'refresh-novo', expires_in: 3600 },
+        user,
+      },
+      error: null,
+    });
+
+    await expect(refreshSession('refresh-abc')).resolves.toEqual({
+      access_token: 'token-novo',
+      refresh_token: 'refresh-novo',
+      expires_in: 3600,
+      user: { id: 'user-1', email: 'fulano@example.com' },
+    });
+    expect(refreshSessionMock).toHaveBeenCalledWith({ refresh_token: 'refresh-abc' });
+  });
+
+  it('refresh_token vencido/já usado (4xx) vira 401', async () => {
+    refreshSessionMock.mockResolvedValue({
+      data: { session: null, user: null },
+      error: { status: 400, code: 'refresh_token_not_found', message: 'Invalid Refresh Token' },
+    });
+
+    await expect(refreshSession('refresh-velho')).rejects.toMatchObject({ statusCode: 401 });
+  });
+
+  it('Auth fora do ar (5xx) vira 503, não 401', async () => {
+    refreshSessionMock.mockResolvedValue({
+      data: { session: null, user: null },
+      error: { status: 502, message: 'Bad Gateway' },
+    });
+
+    await expect(refreshSession('refresh-abc')).rejects.toMatchObject({ statusCode: 503 });
   });
 });

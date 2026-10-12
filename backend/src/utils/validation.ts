@@ -11,8 +11,48 @@ export function isValidRole(role: unknown): role is UserRole {
   return role === 'admin' || role === 'usuario';
 }
 
+// Data de calendário real no formato YYYY-MM-DD. Só o regex deixaria passar
+// "2026-02-31" ou "2026-13-01", que o Postgres recusa — e isso virava 500 em
+// vez de 400 nas rotas de cardápio, avaliação e relatório.
 export function isValidDate(date: unknown): date is string {
-  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date);
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+
+  const [year, month, day] = date.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  );
+}
+
+const MAX_NAME_LENGTH = 120;
+const MAX_EMAIL_LENGTH = 254;
+
+// E-mail "com cara de e-mail": o Supabase Auth valida de verdade; aqui só
+// barramos lixo óbvio (objeto, número, texto sem @) antes de chamar o Auth.
+export function isValidEmail(email: unknown): email is string {
+  return (
+    typeof email === 'string' &&
+    email.length <= MAX_EMAIL_LENGTH &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  );
+}
+
+// Nome exibido no painel (profiles.name): texto não vazio e curto.
+export function normalizeName(name: unknown): string | null {
+  if (typeof name !== 'string') return null;
+  const trimmed = name.trim();
+  return trimmed.length >= 1 && trimmed.length <= MAX_NAME_LENGTH ? trimmed : null;
+}
+
+// Campo de texto opcional (acompanhamentos, sobremesa): ausente/null/vazio
+// vira null; qualquer coisa que não seja string curta é inválida (undefined).
+export function optionalShortText(value: unknown, max: number): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || value.length > max) return undefined;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
 }
 
 export function isValidRating(rating: unknown): rating is number {

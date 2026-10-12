@@ -14,10 +14,16 @@ const MAX_PERIOD_DAYS = 366;
 export function parseFilters(query: Request['query']): EvaluationFilters | string {
   const today = todayInRuTimeZone();
   const to = query.to ?? today;
-  const from =
-    query.from ?? addDays(typeof to === 'string' ? to : today, -(DEFAULT_PERIOD_DAYS - 1));
 
-  if (!isValidDate(from) || !isValidDate(to)) {
+  // valida `to` antes de derivar `from` dele: addDays('abc') lançaria e a
+  // requisição morria com a página de erro padrão em vez de um 400
+  if (!isValidDate(to)) {
+    return 'from e to devem estar no formato YYYY-MM-DD';
+  }
+
+  const from = query.from ?? addDays(to, -(DEFAULT_PERIOD_DAYS - 1));
+
+  if (!isValidDate(from)) {
     return 'from e to devem estar no formato YYYY-MM-DD';
   }
   if (from > to) {

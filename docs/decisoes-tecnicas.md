@@ -67,6 +67,27 @@ Regra prática daqui pra frente: **nunca** chamar `signInWithPassword`,
 `signUp` ou `setSession` no cliente `supabase` exportado de `lib/supabase.ts`
 — sempre via `createUserAuthClient()`.
 
+## Renovação da sessão do admin (refresh_token), em vez de deslogar em 1 hora
+
+O access_token do Supabase Auth vence em 1 hora. Até a correção
+(10/2026) o frontend guardava só ele: depois de uma hora no painel, toda
+ação dava "Token inválido ou expirado" e o painel continuava aberto —
+o admin perdia o cardápio que estava digitando sem entender por quê.
+
+**Correção:** `POST /auth/login` devolve também o `refresh_token`, e
+`POST /auth/refresh` troca ele por uma sessão nova (mesmo cliente
+descartável do login — ver seção anterior). No frontend, `lib/api.ts`
+renova sozinho num 401 de requisição autenticada e repete a requisição,
+com uma única renovação em andamento por vez (o Supabase invalida o
+refresh_token usado; duas renovações paralelas com o mesmo token fariam a
+segunda falhar). Só quando o refresh também não vale (401) a sessão é
+limpa e o `AuthProvider` desloga com "Sua sessão expirou. Entre novamente."
+— 503/falha de rede mantém os tokens, porque podem voltar a valer.
+
+Não entra no `authLimiter` do login: um painel aberto renova uma vez por
+hora e um refresh_token não é adivinhável por força bruta; o limiter
+poderia travar justamente quem já está logado.
+
 ## Backup do banco via GitHub Actions, em vez de backup automático do Supabase
 
 O Supabase só oferece backup automático (diário + point-in-time recovery) a
@@ -330,6 +351,14 @@ nenhuma delas grava quem avaliou:
   rota: esse é em memória e barato (não toca o banco), primeira barreira
   contra um script disparando requisições; o limite por IP é o que importa
   de verdade pro uso normal (3/dia é bem mais estrito que 20/hora).
+
+  Quando a avaliação **não** é gravada depois do incremento (refeição já
+  avaliada → 409, upload de foto ou RPC que falhou), `release_ip_limit`
+  (sql/013) devolve a vaga. Sem isso, dois reenvios da mesma refeição —
+  o caso típico de um refresh depois de erro de rede — gastavam a cota do
+  dia e a pessoa não conseguia mais avaliar a terceira refeição. Mantém o
+  incremento-antes-de-gravar (atômico, sem janela de corrida) e só desfaz
+  nos caminhos de falha.
 
 Limitação honesta e assumida: um limite por IP é compartilhado por quem
 está na mesma rede. No Wi-Fi do próprio RU, várias pessoas de verdade podem
