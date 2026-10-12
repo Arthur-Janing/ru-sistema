@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import app from '../index';
+import { authLimiter } from '../middleware/rateLimit';
 import { todayInRuTimeZone } from '../utils/dates';
 
 // Testes de integração da "parede" de autorização (RNF Segurança): sobem o app
@@ -32,6 +33,9 @@ const mocks = vi.hoisted(() => {
     upload: vi.fn(),
     remove: vi.fn(),
     createSignedUrls: vi.fn(),
+    // troca de senha (RF12): confere a senha atual e grava a nova
+    signInWithPassword: vi.fn(),
+    updateUserById: vi.fn(),
   };
 });
 
@@ -88,11 +92,13 @@ vi.mock('../lib/supabase', () => {
             data: { user: { email: 'fulano@example.com' } },
             error: null,
           }),
+          updateUserById: mocks.updateUserById,
         },
       },
     },
     createUserAuthClient: () => ({
       auth: {
+        signInWithPassword: mocks.signInWithPassword,
         refreshSession: async () => ({
           data: {
             session: {
@@ -130,6 +136,12 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
     method: 'post',
     path: '/menu',
     body: { date: '2026-09-10', meal: 'almoco', mainDish: 'Arroz e feijão' },
+    okStatus: 201,
+  },
+  {
+    method: 'post',
+    path: '/menu/bulk',
+    body: { entries: [{ date: '2026-09-10', meal: 'almoco', mainDish: 'Arroz e feijão' }] },
     okStatus: 201,
   },
   { method: 'delete', path: '/menu/entrada-1', okStatus: 204 },
@@ -171,6 +183,11 @@ function send(route: (typeof adminRoutes)[number]) {
 }
 
 beforeEach(() => {
+  // o limite de 10 tentativas/15 min das rotas de senha é por IP e vive no
+  // processo: este arquivo passa de 10 chamadas a /auth/* (login, signup,
+  // change-password), então zera a contagem do supertest a cada teste —
+  // o limiter em si é testado em rateLimit.test.ts
+  for (const ip of ['::ffff:127.0.0.1', '127.0.0.1', '::1']) authLimiter.resetKey(ip);
   mocks.getUser.mockReset();
   mocks.single.mockReset();
   mocks.single.mockResolvedValue({ data: { id: 'registro-1' }, error: null });
@@ -190,6 +207,10 @@ beforeEach(() => {
   mocks.upload.mockResolvedValue({ data: {}, error: null });
   mocks.remove.mockResolvedValue({ data: [], error: null });
   mocks.createSignedUrls.mockResolvedValue({ data: [], error: null });
+  mocks.signInWithPassword.mockReset();
+  mocks.signInWithPassword.mockResolvedValue({ data: { session: {} }, error: null });
+  mocks.updateUserById.mockReset();
+  mocks.updateUserById.mockResolvedValue({ data: {}, error: null });
 });
 
 // "JPEG" mínimo (só o cabeçalho) — o backend decide o tipo pelos bytes.
@@ -536,6 +557,15 @@ describe('sem token', () => {
     expect(res.status).toBe(401);
   });
 
+  it('POST /auth/change-password devolve 401', async () => {
+    const res = await call('post', '/auth/change-password').send({
+      currentPassword: 'antiga-123',
+      newPassword: 'nova-senha-123',
+    });
+    expect(res.status).toBe(401);
+    expect(mocks.updateUserById).not.toHaveBeenCalled();
+  });
+
   it('header Authorization fora do formato Bearer devolve 401', async () => {
     const res = await call('get', '/auth/users').set('Authorization', 'Basic dXNlcjpwYXNz');
     expect(res.status).toBe(401);
@@ -627,6 +657,65 @@ describe('usuário logado com papel "usuario"', () => {
     const res = await call('get', '/auth/me').set('Authorization', 'Bearer token-valido');
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ id: 'user-1', name: 'Fulano', role: 'usuario' });
+  });
+
+  // RF12 — qualquer usuário logado troca a própria senha (não é rota admin)
+  describe('POST /auth/change-password', () => {
+    const body = { currentPassword: 'antiga-123', newPassword: 'nova-senha-123' };
+
+    it('confere a senha atual com o e-mail da sessão e grava a nova', async () => {
+      const res = await call('post', '/auth/change-password')
+        .set('Authorization', 'Bearer token-valido')
+        .send(body);
+
+      expect(res.status).toBe(200);
+      expect(mocks.signInWithPassword).toHaveBeenCalledWith({
+        email: 'fulano@example.com',
+        password: 'antiga-123',
+      });
+      expect(mocks.updateUserById).toHaveBeenCalledWith('user-1', { password: 'nova-senha-123' });
+    });
+
+    it('senha atual errada devolve 400 sem gravar nada', async () => {
+      mocks.signInWithPassword.mockResolvedValue({
+        data: { session: null },
+        error: { status: 400, code: 'invalid_credentials', message: 'Invalid login credentials' },
+      });
+
+      const res = await call('post', '/auth/change-password')
+        .set('Authorization', 'Bearer token-valido')
+        .send(body);
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/Senha atual/);
+      expect(mocks.updateUserById).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['sem senha atual', { newPassword: 'nova-senha-123' }],
+      ['nova senha curta', { currentPassword: 'antiga-123', newPassword: '1234567' }],
+      ['nova igual à atual', { currentPassword: 'mesma-senha-1', newPassword: 'mesma-senha-1' }],
+    ])('%s devolve 400 antes de falar com o Auth', async (_label, invalid) => {
+      const res = await call('post', '/auth/change-password')
+        .set('Authorization', 'Bearer token-valido')
+        .send(invalid);
+
+      expect(res.status).toBe(400);
+      expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+    });
+
+    it('Auth fora do ar devolve 503, não "senha incorreta"', async () => {
+      mocks.signInWithPassword.mockResolvedValue({
+        data: { session: null },
+        error: { status: 502, name: 'AuthRetryableFetchError', message: 'fetch failed' },
+      });
+
+      const res = await call('post', '/auth/change-password')
+        .set('Authorization', 'Bearer token-valido')
+        .send(body);
+
+      expect(res.status).toBe(503);
+    });
   });
 });
 
@@ -731,6 +820,57 @@ describe('usuário logado com papel "admin"', () => {
     const ok = await call('post', '/menu')
       .set('Authorization', 'Bearer token-valido')
       .send({ ...base, sides: '  Salada  ', dessert: '' });
+    expect(ok.status).toBe(201);
+  });
+
+  // RF12 — sempre resta pelo menos um admin
+  it('PATCH /auth/users/:id/role recusa rebaixar o único admin (409)', async () => {
+    mocks.list.mockReturnValue({ data: [{ id: 'user-2' }], error: null });
+
+    const res = await call('patch', '/auth/users/user-2/role')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ role: 'usuario' });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/único admin/);
+  });
+
+  it('PATCH /auth/users/:id/role rebaixa quando sobra outro admin', async () => {
+    mocks.list.mockReturnValue({ data: [{ id: 'user-1' }, { id: 'user-2' }], error: null });
+
+    const res = await call('patch', '/auth/users/user-2/role')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ role: 'usuario' });
+
+    expect(res.status).toBe(200);
+  });
+
+  // RF01/RF02 — cadastro em lote (semana inteira)
+  it('POST /menu/bulk valida cada item e recusa refeição repetida no lote', async () => {
+    const item = { date: '2026-09-10', meal: 'almoco', mainDish: 'Arroz e feijão' };
+    const auth = (body: object) =>
+      call('post', '/menu/bulk').set('Authorization', 'Bearer token-valido').send(body);
+
+    expect((await auth({ entries: [] })).status).toBe(400);
+    expect((await auth({ entries: 'x' })).status).toBe(400);
+
+    const invalidItem = await auth({ entries: [item, { ...item, meal: 'lanche' }] });
+    expect(invalidItem.status).toBe(400);
+    expect(invalidItem.body.error).toMatch(/entries\[1\]/);
+
+    const repeated = await auth({ entries: [item, { ...item, mainDish: 'Outro prato' }] });
+    expect(repeated.status).toBe(400);
+    expect(repeated.body.error).toMatch(/repetida/);
+
+    const tooMany = await auth({
+      entries: Array.from({ length: 43 }, (_, i) => ({
+        ...item,
+        date: `2026-0${1 + (i % 9)}-${String(1 + Math.floor(i / 3)).padStart(2, '0')}`,
+      })),
+    });
+    expect(tooMany.status).toBe(400);
+
+    const ok = await auth({ entries: [item, { ...item, meal: 'jantar', sides: ' Salada ' }] });
     expect(ok.status).toBe(201);
   });
 

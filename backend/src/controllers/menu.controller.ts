@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import * as menuService from '../services/menu.service';
+import { CreateMenuEntryInput } from '../types/menu';
 import { handleServiceError } from '../utils/service-error';
 import {
   isValidDate,
@@ -11,64 +12,118 @@ import {
 // Limites de sanidade dos textos do cardápio (colunas text sem check no SQL).
 const MAX_DISH_LENGTH = 200;
 const MAX_SIDES_LENGTH = 500;
+// Lote: duas semanas inteiras (7 dias × 3 refeições × 2) é o máximo que o
+// painel manda de uma vez.
+const MAX_BULK_ENTRIES = 42;
 
-// RF01/RF02 — só admin pode cadastrar/atualizar cardápio (requireAdmin na rota,
-// validado no backend, não só no frontend).
-export async function create(req: Request, res: Response) {
-  const { date, meal, mainDish, sides, dessert, nutritionInfo } = req.body ?? {};
+// Valida e normaliza o payload de uma refeição (POST /menu e cada item de
+// POST /menu/bulk) — a mesma regra nos dois caminhos.
+function parseMenuEntry(body: unknown): { value: CreateMenuEntryInput } | { error: string } {
+  const { date, meal, mainDish, sides, dessert, nutritionInfo } = (body ?? {}) as Record<
+    string,
+    unknown
+  >;
 
   if (!isValidDate(date)) {
-    return res.status(400).json({ error: 'date é obrigatório no formato YYYY-MM-DD' });
+    return { error: 'date é obrigatório no formato YYYY-MM-DD' };
   }
 
   if (!isValidMeal(meal)) {
-    return res
-      .status(400)
-      .json({ error: "meal é obrigatório e deve ser 'cafe', 'almoco' ou 'jantar'" });
+    return { error: "meal é obrigatório e deve ser 'cafe', 'almoco' ou 'jantar'" };
   }
 
   const normalizedMainDish = typeof mainDish === 'string' ? mainDish.trim() : '';
   if (!normalizedMainDish || normalizedMainDish.length > MAX_DISH_LENGTH) {
-    return res
-      .status(400)
-      .json({ error: `mainDish é obrigatório (até ${MAX_DISH_LENGTH} caracteres)` });
+    return { error: `mainDish é obrigatório (até ${MAX_DISH_LENGTH} caracteres)` };
   }
 
   // sides/dessert chegavam sem validação: um número ou objeto no body ia
   // direto pro Postgres (coluna text) e virava 500
   const normalizedSides = optionalShortText(sides, MAX_SIDES_LENGTH);
   if (normalizedSides === undefined) {
-    return res
-      .status(400)
-      .json({ error: `sides deve ser um texto de até ${MAX_SIDES_LENGTH} caracteres` });
+    return { error: `sides deve ser um texto de até ${MAX_SIDES_LENGTH} caracteres` };
   }
   const normalizedDessert = optionalShortText(dessert, MAX_DISH_LENGTH);
   if (normalizedDessert === undefined) {
-    return res
-      .status(400)
-      .json({ error: `dessert deve ser um texto de até ${MAX_DISH_LENGTH} caracteres` });
+    return { error: `dessert deve ser um texto de até ${MAX_DISH_LENGTH} caracteres` };
   }
 
   if (nutritionInfo != null && !isValidNutritionInfo(nutritionInfo)) {
-    return res.status(400).json({
+    return {
       error:
         'nutritionInfo inválido: use calorias, proteinas, carboidratos e gorduras (números >= 0) e alergenos (lista de textos)',
-    });
+    };
+  }
+
+  return {
+    value: {
+      date,
+      meal,
+      mainDish: normalizedMainDish,
+      sides: normalizedSides,
+      dessert: normalizedDessert,
+      nutritionInfo: nutritionInfo ?? null,
+    },
+  };
+}
+
+// RF01/RF02 — só admin pode cadastrar/atualizar cardápio (requireAdmin na rota,
+// validado no backend, não só no frontend).
+export async function create(req: Request, res: Response) {
+  const parsed = parseMenuEntry(req.body);
+
+  if ('error' in parsed) {
+    return res.status(400).json({ error: parsed.error });
   }
 
   try {
-    const entry = await menuService.upsertMenuEntry(
-      {
-        date,
-        meal,
-        mainDish: normalizedMainDish,
-        sides: normalizedSides,
-        dessert: normalizedDessert,
-        nutritionInfo,
-      },
-      req.user!.id
-    );
+    const entry = await menuService.upsertMenuEntry(parsed.value, req.user!.id);
     return res.status(201).json(entry);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF01/RF02 — cadastra/atualiza várias refeições de uma vez (a semana inteira
+// no painel). Cada item passa pela mesma validação de POST /menu; um item
+// inválido recusa o lote todo, apontando a posição.
+export async function createMany(req: Request, res: Response) {
+  const { entries } = (req.body ?? {}) as { entries?: unknown };
+
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return res.status(400).json({ error: 'entries deve ser uma lista com pelo menos 1 refeição' });
+  }
+
+  if (entries.length > MAX_BULK_ENTRIES) {
+    return res
+      .status(400)
+      .json({ error: `entries aceita no máximo ${MAX_BULK_ENTRIES} refeições por vez` });
+  }
+
+  const inputs: CreateMenuEntryInput[] = [];
+  const seen = new Set<string>();
+
+  for (const [index, item] of entries.entries()) {
+    const parsed = parseMenuEntry(item);
+    if ('error' in parsed) {
+      return res.status(400).json({ error: `entries[${index}]: ${parsed.error}` });
+    }
+
+    // a mesma refeição duas vezes no lote faria o upsert do Postgres falhar
+    // ("cannot affect row a second time") — melhor um 400 claro
+    const key = `${parsed.value.date}|${parsed.value.meal}`;
+    if (seen.has(key)) {
+      return res.status(400).json({
+        error: `entries[${index}]: refeição repetida no lote (${parsed.value.meal} de ${parsed.value.date})`,
+      });
+    }
+    seen.add(key);
+    inputs.push(parsed.value);
+  }
+
+  try {
+    const saved = await menuService.upsertMenuEntries(inputs, req.user!.id);
+    return res.status(201).json(saved);
   } catch (err) {
     return handleServiceError(res, err);
   }

@@ -34,8 +34,26 @@ function entry(overrides: Partial<MenuEntry>): MenuEntry {
 describe('CardapioPage', () => {
   beforeEach(() => {
     get.mockReset();
+    localStorage.clear();
   });
   afterEach(cleanup);
+
+  // RF03 — sem rede, mostra a última semana guardada no aparelho
+  it('sem resposta da API mostra o cardápio visto por último, avisando de quando é', async () => {
+    get.mockResolvedValueOnce([entry({ main_dish: 'Feijoada' })]);
+    const first = render(<CardapioPage />);
+    await screen.findByText('Feijoada');
+    first.unmount();
+
+    get.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<CardapioPage />);
+
+    expect(await screen.findByText('Feijoada')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toMatch(
+      /Sem conexão com o servidor\. Mostrando o cardápio visto por último em \d{2}\/\d{2} às \d{2}:\d{2}\./
+    );
+    expect(screen.queryByText(/Não foi possível/)).toBeNull();
+  });
 
   it('mostra prato, acompanhamento e sobremesa do dia', async () => {
     get.mockResolvedValue([entry({ sides: 'Salada', dessert: 'Banana' })]);
