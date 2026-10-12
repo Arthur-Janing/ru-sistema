@@ -50,6 +50,7 @@ function entry(overrides: Partial<MenuEntry>): MenuEntry {
 describe('AdminMenuWeek', () => {
   beforeEach(() => {
     get.mockReset();
+    localStorage.clear(); // preferência "jantar igual ao almoço" não vaza entre testes
     post.mockReset();
     get.mockResolvedValue([]);
   });
@@ -60,57 +61,75 @@ describe('AdminMenuWeek', () => {
 
     expect(await screen.findByText(`${formatDatePtBr(week.from)} a ${formatDatePtBr(week.to)}`));
     expect(get).toHaveBeenCalledWith(`/menu?from=${week.from}&to=${week.to}`);
-    expect(screen.getAllByPlaceholderText('Prato principal')).toHaveLength(21);
+    // jantar igual ao almoço (padrão): 7 dias × café + almoço
+    expect(screen.getAllByPlaceholderText('Prato principal')).toHaveLength(14);
+    expect(screen.getAllByText('Jantar: mesmo cardápio do almoço.')).toHaveLength(7);
     expect(
       (screen.getByRole('button', { name: 'Salvar semana' }) as HTMLButtonElement).disabled
     ).toBe(true);
   });
 
-  it('envia só as refeições alteradas, em lote, com as marcações do prato', async () => {
+  it('desligando "jantar igual ao almoço" aparecem as 21 refeições', async () => {
+    const user = userEvent.setup();
+    render(<AdminMenuWeek />);
+    await screen.findAllByPlaceholderText('Prato principal');
+
+    await user.click(screen.getByLabelText('Jantar com o mesmo cardápio do almoço'));
+
+    expect(screen.getAllByPlaceholderText('Prato principal')).toHaveLength(21);
+    expect(screen.queryByText('Jantar: mesmo cardápio do almoço.')).toBeNull();
+  });
+
+  it('envia só as refeições alteradas, em lote, com as marcações e o jantar igual ao almoço', async () => {
+    const sopaSalva = {
+      main_dish: 'Sopa',
+      garnish: null,
+      salads: null,
+      sides: null,
+      item_flags: { main_dish: { lactose: true, gluten: false } },
+    };
     post.mockResolvedValue([
-      entry({
-        meal: 'jantar',
-        main_dish: 'Sopa',
-        garnish: null,
-        salads: null,
-        sides: null,
-        item_flags: { main_dish: { lactose: true, gluten: false } },
-      }),
+      entry({ ...sopaSalva, meal: 'almoco' }),
+      entry({ ...sopaSalva, id: 'e2', meal: 'jantar' }),
     ]);
     const user = userEvent.setup();
     const onSaved = vi.fn();
     render(<AdminMenuWeek onSaved={onSaved} />);
     await screen.findAllByPlaceholderText('Prato principal');
 
-    await user.type(screen.getByLabelText(`Prato principal — Jantar de ${mondayLabel}`), 'Sopa');
+    await user.type(screen.getByLabelText(`Prato principal — Almoço de ${mondayLabel}`), 'Sopa');
     // as caixas de sim/não aparecem assim que há prato
     await user.click(screen.getByLabelText('Contém lácteos'));
-    expect(screen.getByText('1 refeição alterada.')).toBeTruthy();
+    expect(screen.getByText('2 refeições alteradas.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Salvar semana' }));
 
+    const sopa = {
+      date: monday,
+      mainDish: 'Sopa',
+      garnish: undefined,
+      salads: undefined,
+      dessert: undefined,
+      sides: undefined,
+      itemFlags: { main_dish: { lactose: true, gluten: false } },
+      nutritionInfo: undefined,
+    };
     expect(post).toHaveBeenCalledWith('/menu/bulk', {
       entries: [
-        {
-          date: monday,
-          meal: 'jantar',
-          mainDish: 'Sopa',
-          garnish: undefined,
-          salads: undefined,
-          dessert: undefined,
-          sides: undefined,
-          itemFlags: { main_dish: { lactose: true, gluten: false } },
-          nutritionInfo: undefined,
-        },
+        { ...sopa, meal: 'almoco' },
+        { ...sopa, meal: 'jantar' },
       ],
     });
-    expect(await screen.findByText('1 refeição salva.')).toBeTruthy();
+    expect(await screen.findByText('2 refeições salvas.')).toBeTruthy();
     expect(onSaved).toHaveBeenCalled();
     expect(screen.getByText('Nenhuma alteração para salvar.')).toBeTruthy();
   });
 
   it('preenche com o cadastrado e preserva acompanhamentos, marcações e nutrição ao editar', async () => {
     get.mockResolvedValue([entry({})]);
-    post.mockResolvedValue([entry({ main_dish: 'Feijoada' })]);
+    post.mockResolvedValue([
+      entry({ main_dish: 'Feijoada' }),
+      entry({ id: 'e2', meal: 'jantar', main_dish: 'Feijoada' }),
+    ]);
     const user = userEvent.setup();
     render(<AdminMenuWeek />);
 
@@ -126,22 +145,22 @@ describe('AdminMenuWeek', () => {
     await user.type(main, 'Feijoada');
     await user.click(screen.getByRole('button', { name: 'Salvar semana' }));
 
+    const feijoada = {
+      date: monday,
+      mainDish: 'Feijoada',
+      garnish: 'Macarrão',
+      salads: '2 opções',
+      dessert: undefined,
+      itemFlags: {
+        main_dish: { lactose: true, gluten: false },
+        garnish: { lactose: false, gluten: true, animal_origin: true },
+      },
+    };
     expect(post.mock.calls[0][1]).toEqual({
       entries: [
-        {
-          date: monday,
-          meal: 'almoco',
-          mainDish: 'Feijoada',
-          garnish: 'Macarrão',
-          salads: '2 opções',
-          dessert: undefined,
-          sides: 'Farofa',
-          itemFlags: {
-            main_dish: { lactose: true, gluten: false },
-            garnish: { lactose: false, gluten: true, animal_origin: true },
-          },
-          nutritionInfo: { calorias: 650 },
-        },
+        // almoço preserva o que já tinha; o jantar (ainda não cadastrado) nasce sem isso
+        { ...feijoada, meal: 'almoco', sides: 'Farofa', nutritionInfo: { calorias: 650 } },
+        { ...feijoada, meal: 'jantar', sides: undefined, nutritionInfo: undefined },
       ],
     });
   });
