@@ -41,6 +41,20 @@ describe('isValidDate', () => {
     expect(isValidDate(undefined)).toBe(false);
     expect(isValidDate(20260910)).toBe(false);
   });
+
+  it('rejeita datas que não existem no calendário (o Postgres recusaria com 500)', () => {
+    expect(isValidDate('2026-02-31')).toBe(false);
+    expect(isValidDate('2026-13-01')).toBe(false);
+    expect(isValidDate('2026-00-10')).toBe(false);
+    expect(isValidDate('2026-04-31')).toBe(false);
+    expect(isValidDate('2025-02-29')).toBe(false); // 2025 não é bissexto
+  });
+
+  it('aceita 29 de fevereiro em ano bissexto e o último dia de cada mês', () => {
+    expect(isValidDate('2028-02-29')).toBe(true);
+    expect(isValidDate('2026-12-31')).toBe(true);
+    expect(isValidDate('2026-04-30')).toBe(true);
+  });
 });
 
 describe('isValidRating', () => {

@@ -1,9 +1,16 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, getAccessToken, setAccessToken } from '../lib/api';
-import { AuthProvider, useAuth } from './useAuth';
+import {
+  ApiError,
+  getAccessToken,
+  getRefreshToken,
+  SESSION_EXPIRED_EVENT,
+  setAccessToken,
+  setRefreshToken,
+} from '../lib/api';
+import { AuthProvider, SESSION_EXPIRED_MESSAGE, useAuth } from './useAuth';
 
 // RF12 — sessão ao carregar o app. O token só pode ser descartado quando o
 // backend diz que ele não vale (401/403); instabilidade do Supabase (503) ou
@@ -79,5 +86,46 @@ describe('AuthProvider — sessão ao carregar', () => {
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(getAccessToken()).toBe('token-bom');
+  });
+
+  it('token 401 descarta também o refresh_token guardado', async () => {
+    setAccessToken('token-ruim');
+    setRefreshToken('refresh-ruim');
+    get.mockRejectedValue(new ApiError('Token inválido ou expirado', 401));
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(getRefreshToken()).toBeNull();
+  });
+
+  it('quando o cliente HTTP avisa que a sessão expirou, desloga com mensagem', async () => {
+    setAccessToken('token-bom');
+    get.mockResolvedValue(profile);
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.user).toEqual(profile));
+
+    act(() => {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+    });
+
+    await waitFor(() => expect(result.current.user).toBeNull());
+    expect(result.current.error).toBe(SESSION_EXPIRED_MESSAGE);
+  });
+
+  it('logout limpa access_token e refresh_token', async () => {
+    setAccessToken('token-bom');
+    setRefreshToken('refresh-bom');
+    get.mockResolvedValue(profile);
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.user).toEqual(profile));
+
+    act(() => result.current.logout());
+
+    expect(result.current.user).toBeNull();
+    expect(getAccessToken()).toBeNull();
+    expect(getRefreshToken()).toBeNull();
   });
 });

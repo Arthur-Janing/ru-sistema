@@ -104,9 +104,26 @@ export async function resolveUserIdFromToken(
   }
 
   const token = authHeader.slice('Bearer '.length).trim();
-  const { data } = await supabase.auth.getUser(token);
 
-  return data?.user?.id ?? null;
+  try {
+    const { data } = await supabase.auth.getUser(token);
+    return data?.user?.id ?? null;
+  } catch (err) {
+    // Auth fora do ar não pode derrubar uma avaliação anônima: segue como
+    // aparelho sem login (a chave anti-duplicidade usa o deviceId)
+    console.error('Falha ao validar token opcional da avaliação:', err);
+    return null;
+  }
+}
+
+// Devolve a vaga do limite diário por IP quando a avaliação não foi gravada
+// (refeição já avaliada, upload que falhou, erro do banco). Sem isso, duas
+// tentativas repetidas da mesma refeição — comum num refresh depois de um
+// erro de rede — consumiam a cota do dia e a pessoa não conseguia mais
+// avaliar a terceira refeição (sql/013_release_ip_limit.sql).
+async function releaseIpLimit(ipHash: string, day: string) {
+  const { error } = await supabase.rpc('release_ip_limit', { p_ip_hash: ipHash, p_day: day });
+  if (error) console.error('Erro ao devolver a vaga do limite por IP:', error);
 }
 
 // RF05–RF08, RF14 — valida e grava uma avaliação (anônima por construção).
@@ -124,8 +141,9 @@ export async function submitEvaluation(body: unknown, userId: string | null, ip:
     throw new ServiceError(400, result.error);
   }
 
+  const ipHash = ipHashKey(ip);
   const { data: allowed, error: limitError } = await supabase.rpc('check_and_increment_ip_limit', {
-    p_ip_hash: ipHashKey(ip),
+    p_ip_hash: ipHash,
     p_day: form.today,
     p_limit: EVALUATIONS_PER_IP_PER_DAY,
   });
@@ -144,7 +162,14 @@ export async function submitEvaluation(body: unknown, userId: string | null, ip:
 
   const { mealDate, meal, comment, commentKind, attachments, deviceId, answers } = result.value;
   const key = dedupeKey(userId ? { userId } : { deviceId });
-  const uploaded = await uploadAttachments(mealDate, attachments);
+
+  let uploaded: Awaited<ReturnType<typeof uploadAttachments>>;
+  try {
+    uploaded = await uploadAttachments(mealDate, attachments);
+  } catch (err) {
+    await releaseIpLimit(ipHash, form.today);
+    throw err;
+  }
 
   const { data, error } = await supabase.rpc('submit_evaluation_v2', {
     p_meal_date: mealDate,
@@ -157,7 +182,10 @@ export async function submitEvaluation(body: unknown, userId: string | null, ip:
   });
 
   if (error) {
-    await removeAttachments(uploaded.map((u) => u.storage_path));
+    await Promise.all([
+      removeAttachments(uploaded.map((u) => u.storage_path)),
+      releaseIpLimit(ipHash, form.today),
+    ]);
     if (error.code === UNIQUE_VIOLATION) {
       throw new ServiceError(409, 'Você já avaliou esta refeição. Obrigado!');
     }

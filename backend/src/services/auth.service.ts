@@ -17,6 +17,8 @@ export interface SignupResult {
 
 export interface LoginResult {
   access_token: string;
+  // renova o access_token quando ele vence (POST /auth/refresh)
+  refresh_token: string;
   expires_in: number;
   user: {
     id: string | undefined;
@@ -94,6 +96,44 @@ export async function login(email: string, password: string): Promise<LoginResul
 
   return {
     access_token: data.session.access_token,
+    refresh_token: data.session.refresh_token,
+    expires_in: data.session.expires_in,
+    user: {
+      id: data.user?.id,
+      email: data.user?.email,
+    },
+  };
+}
+
+// RF12 — troca o refresh_token por uma sessão nova. O Supabase invalida o
+// refresh_token usado e devolve outro, por isso o frontend precisa guardar o
+// que vier aqui. Mesmo cliente descartável do login (ver lib/supabase.ts).
+export async function refreshSession(refreshToken: string): Promise<LoginResult> {
+  const authClient = createUserAuthClient();
+  const { data, error } = await authClient.auth.refreshSession({ refresh_token: refreshToken });
+
+  if (error) {
+    const status = error.status ?? 0;
+
+    if (status >= 400 && status < 500 && status !== 429) {
+      // refresh_token vencido, já usado ou revogado: a sessão acabou de vez
+      throw new ServiceError(401, 'Sessão expirada. Entre novamente.');
+    }
+
+    console.error('Serviço de autenticação indisponível (refresh):', error);
+    throw new ServiceError(
+      503,
+      'Serviço de autenticação indisponível no momento. Tente novamente em instantes.'
+    );
+  }
+
+  if (!data?.session) {
+    throw new ServiceError(401, 'Sessão expirada. Entre novamente.');
+  }
+
+  return {
+    access_token: data.session.access_token,
+    refresh_token: data.session.refresh_token,
     expires_in: data.session.expires_in,
     user: {
       id: data.user?.id,

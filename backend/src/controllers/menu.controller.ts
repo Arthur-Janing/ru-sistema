@@ -1,7 +1,16 @@
 import { Request, Response } from 'express';
 import * as menuService from '../services/menu.service';
 import { handleServiceError } from '../utils/service-error';
-import { isValidDate, isValidMeal, isValidNutritionInfo } from '../utils/validation';
+import {
+  isValidDate,
+  isValidMeal,
+  isValidNutritionInfo,
+  optionalShortText,
+} from '../utils/validation';
+
+// Limites de sanidade dos textos do cardápio (colunas text sem check no SQL).
+const MAX_DISH_LENGTH = 200;
+const MAX_SIDES_LENGTH = 500;
 
 // RF01/RF02 — só admin pode cadastrar/atualizar cardápio (requireAdmin na rota,
 // validado no backend, não só no frontend).
@@ -18,8 +27,26 @@ export async function create(req: Request, res: Response) {
       .json({ error: "meal é obrigatório e deve ser 'cafe', 'almoco' ou 'jantar'" });
   }
 
-  if (!mainDish || typeof mainDish !== 'string') {
-    return res.status(400).json({ error: 'mainDish é obrigatório' });
+  const normalizedMainDish = typeof mainDish === 'string' ? mainDish.trim() : '';
+  if (!normalizedMainDish || normalizedMainDish.length > MAX_DISH_LENGTH) {
+    return res
+      .status(400)
+      .json({ error: `mainDish é obrigatório (até ${MAX_DISH_LENGTH} caracteres)` });
+  }
+
+  // sides/dessert chegavam sem validação: um número ou objeto no body ia
+  // direto pro Postgres (coluna text) e virava 500
+  const normalizedSides = optionalShortText(sides, MAX_SIDES_LENGTH);
+  if (normalizedSides === undefined) {
+    return res
+      .status(400)
+      .json({ error: `sides deve ser um texto de até ${MAX_SIDES_LENGTH} caracteres` });
+  }
+  const normalizedDessert = optionalShortText(dessert, MAX_DISH_LENGTH);
+  if (normalizedDessert === undefined) {
+    return res
+      .status(400)
+      .json({ error: `dessert deve ser um texto de até ${MAX_DISH_LENGTH} caracteres` });
   }
 
   if (nutritionInfo != null && !isValidNutritionInfo(nutritionInfo)) {
@@ -31,7 +58,14 @@ export async function create(req: Request, res: Response) {
 
   try {
     const entry = await menuService.upsertMenuEntry(
-      { date, meal, mainDish, sides, dessert, nutritionInfo },
+      {
+        date,
+        meal,
+        mainDish: normalizedMainDish,
+        sides: normalizedSides,
+        dessert: normalizedDessert,
+        nutritionInfo,
+      },
       req.user!.id
     );
     return res.status(201).json(entry);

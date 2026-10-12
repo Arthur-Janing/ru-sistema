@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import express from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { authRouter } from './routes/auth';
 import { menuRouter } from './routes/menu';
@@ -44,6 +44,33 @@ app.use('/menu', menuRouter);
 app.use('/evaluations', evaluationsRouter);
 app.use('/questions', questionsRouter);
 app.use('/notifications', notificationsRouter);
+
+// Rota inexistente: JSON como o resto da API, não a página HTML padrão.
+app.use((_req, res) => {
+  res.status(404).json({ error: 'Rota não encontrada' });
+});
+
+// Erros que acontecem antes dos controllers (JSON malformado no body, corpo
+// acima do limite, falha inesperada num middleware) caíam no handler padrão
+// do Express, que responde HTML — o frontend lê `error` do JSON e mostrava a
+// mensagem genérica "Erro 400 ao acessar ...". Mantém o status (400/413...)
+// e devolve { error } como todas as outras respostas.
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  const { status, type } = (err ?? {}) as { status?: number; type?: string };
+
+  if (type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Corpo da requisição não é um JSON válido' });
+  }
+  if (type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Corpo da requisição grande demais' });
+  }
+  if (typeof status === 'number' && status >= 400 && status < 500) {
+    return res.status(status).json({ error: 'Requisição inválida' });
+  }
+
+  console.error('Erro inesperado:', err);
+  return res.status(500).json({ error: 'Erro inesperado' });
+});
 
 const PORT = process.env.PORT ?? 3333;
 
