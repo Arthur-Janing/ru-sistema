@@ -100,25 +100,15 @@ export function AdminPage() {
         </button>
       </header>
 
-      <div
-        className="row"
-        style={{ gap: 0, borderBottom: '1px solid var(--color-steel)', overflowX: 'auto' }}
-      >
+      {/* .admin-tabs quebra em linhas no celular (ver index.css) — antes era uma
+          faixa com rolagem horizontal escondida, e as últimas abas sumiam */}
+      <div className="admin-tabs" role="group" aria-label="Seções do painel">
         {TABS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             onClick={() => setTab(id)}
             aria-pressed={tab === id}
-            className="btn"
-            style={{
-              flex: 'none',
-              border: 'none',
-              borderBottom:
-                tab === id ? '2px solid var(--color-ufsc-blue)' : '2px solid transparent',
-              borderRadius: 0,
-              background: 'transparent',
-              color: tab === id ? 'var(--color-ufsc-blue)' : '#5c5e52',
-            }}
+            className="btn admin-tabs__tab"
           >
             <Icon size={16} /> {label}
           </button>
