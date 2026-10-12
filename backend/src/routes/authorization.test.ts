@@ -148,6 +148,12 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
   { method: 'get', path: '/evaluations', okStatus: 200 },
   { method: 'get', path: '/evaluations/report', okStatus: 200 },
   { method: 'get', path: '/evaluations/export', okStatus: 200 },
+  {
+    method: 'patch',
+    path: '/evaluations/ev-1/treatment',
+    body: { status: 'resolvida', note: 'Limpeza reforçada no dia seguinte.' },
+    okStatus: 200,
+  },
   { method: 'get', path: '/questions', okStatus: 200 },
   {
     method: 'post',
@@ -872,6 +878,97 @@ describe('usuário logado com papel "admin"', () => {
 
     const ok = await auth({ entries: [item, { ...item, meal: 'jantar', sides: ' Salada ' }] });
     expect(ok.status).toBe(201);
+  });
+
+  // RF08 — resposta à denúncia
+  describe('tratamento de denúncia', () => {
+    const auth = (req: request.Test) => req.set('Authorization', 'Bearer token-valido');
+
+    it('PATCH /evaluations/:id/treatment grava situação, anotação, quem e quando', async () => {
+      const res = await auth(call('patch', '/evaluations/ev-1/treatment')).send({
+        status: 'em_apuracao',
+        note: '  Falamos com a equipe da cozinha.  ',
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        status: 'em_apuracao',
+        note: 'Falamos com a equipe da cozinha.',
+        updatedByName: 'Fulano',
+      });
+      expect(res.body.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    });
+
+    it.each([
+      ['status inválido', { status: 'arquivada' }],
+      ['sem status', { note: 'x' }],
+      ['anotação longa demais', { status: 'resolvida', note: 'x'.repeat(1001) }],
+      ['anotação que não é texto', { status: 'resolvida', note: 42 }],
+    ])('%s devolve 400', async (_label, body) => {
+      const res = await auth(call('patch', '/evaluations/ev-1/treatment')).send(body);
+      expect(res.status).toBe(400);
+    });
+
+    it('avaliação que não é denúncia (ou não existe) devolve 404', async () => {
+      // 1ª chamada a single(): perfil do requireAuth; 2ª: o update sem linha
+      mocks.single
+        .mockResolvedValueOnce({ data: { name: 'Fulano', role: 'admin' }, error: null })
+        .mockResolvedValueOnce({ data: null, error: null });
+
+      const res = await auth(call('patch', '/evaluations/ev-x/treatment')).send({
+        status: 'resolvida',
+      });
+      expect(res.status).toBe(404);
+    });
+
+    it('GET /evaluations devolve o tratamento das denúncias (sem situação gravada = recebida)', async () => {
+      mocks.list.mockReturnValue({
+        data: [
+          {
+            id: 'e1',
+            meal_date: '2026-09-10',
+            meal: 'almoco',
+            comment: 'Barata',
+            comment_kind: 'denuncia',
+            created_at: '2026-09-10T15:00:00Z',
+            treatment_status: null,
+            treatment_note: null,
+            treatment_updated_at: null,
+            treatment_updated_by: null,
+            evaluation_answers: [],
+            evaluation_attachments: [],
+          },
+          {
+            id: 'e2',
+            meal_date: '2026-09-10',
+            meal: 'almoco',
+            comment: 'Muito bom',
+            comment_kind: 'comentario',
+            created_at: '2026-09-10T15:00:00Z',
+            treatment_status: null,
+            evaluation_answers: [],
+            evaluation_attachments: [],
+          },
+        ],
+        error: null,
+      });
+
+      const res = await auth(call('get', '/evaluations'));
+      expect(res.status).toBe(200);
+      expect(res.body[0].treatment).toEqual({
+        status: 'recebida',
+        note: null,
+        updatedAt: null,
+        updatedByName: null,
+      });
+      expect(res.body[1].treatment).toBeNull();
+      expect(JSON.stringify(res.body)).not.toContain('treatment_status');
+    });
+
+    it('GET /evaluations recusa treatmentStatus inválido (400)', async () => {
+      const res = await auth(call('get', '/evaluations?treatmentStatus=arquivada'));
+      expect(res.status).toBe(400);
+    });
   });
 
   it('PATCH /auth/users/:id/role chega até a validação de input (400 com role inválido)', async () => {

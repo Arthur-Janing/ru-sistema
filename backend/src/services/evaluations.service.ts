@@ -6,6 +6,9 @@ import {
   EvaluationReport,
   EvaluationRow,
   Question,
+  REPORT_TREATMENT_LABELS,
+  ReportTreatment,
+  ReportTreatmentStatus,
 } from '../types/evaluation';
 import { ParsedAttachment } from '../utils/attachments';
 import { MEAL_LABELS } from '../types/menu';
@@ -196,17 +199,43 @@ export async function submitEvaluation(body: unknown, userId: string | null, ip:
   return { id: data as string };
 }
 
+// Campos do tratamento da denúncia (sql/014). O nome de quem tratou vem do
+// profiles pela FK treatment_updated_by_id — é um admin, não quem denunciou.
+const TREATMENT_SELECT =
+  'treatment_status, treatment_note, treatment_updated_at, treatment_updated_by:profiles!evaluations_treatment_updated_by_id_fkey(name)';
+
+// Situação efetiva: denúncia sem situação gravada (anterior à migration 014,
+// ou gatilho ausente) conta como "recebida".
+function treatmentOf(row: EvaluationRow): ReportTreatment | null {
+  if (row.comment_kind !== 'denuncia') return null;
+  const by = row.treatment_updated_by;
+  return {
+    status: row.treatment_status ?? 'recebida',
+    note: row.treatment_note ?? null,
+    updatedAt: row.treatment_updated_at ?? null,
+    updatedByName: (Array.isArray(by) ? by[0]?.name : by?.name) ?? null,
+  };
+}
+
 async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationRow[]> {
   let query = supabase
     .from('evaluations')
     .select(
-      'id, meal_date, meal, comment, comment_kind, created_at, evaluation_attachments(id, storage_path, content_type), evaluation_answers(question_id, value, detail, evaluation_answer_reasons(reason_id))'
+      `id, meal_date, meal, comment, comment_kind, created_at, ${TREATMENT_SELECT}, evaluation_attachments(id, storage_path, content_type), evaluation_answers(question_id, value, detail, evaluation_answer_reasons(reason_id))`
     )
     .gte('meal_date', filters.from)
     .lte('meal_date', filters.to);
 
   if (filters.meal) query = query.eq('meal', filters.meal);
   if (filters.commentKind) query = query.eq('comment_kind', filters.commentKind);
+  if (filters.treatmentStatus) {
+    query = query.eq('comment_kind', 'denuncia');
+    // "recebida" inclui denúncias sem situação gravada (ver treatmentOf)
+    query =
+      filters.treatmentStatus === 'recebida'
+        ? query.or('treatment_status.eq.recebida,treatment_status.is.null')
+        : query.eq('treatment_status', filters.treatmentStatus);
+  }
 
   const { data, error } = await query
     .order('meal_date', { ascending: false })
@@ -218,7 +247,8 @@ async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationR
     throw new ServiceError(500, 'Não foi possível consultar as avaliações');
   }
 
-  return filterEvaluations((data ?? []) as EvaluationRow[], filters);
+  // sem tipos gerados do banco, o cliente tipa o embed de profiles como lista
+  return filterEvaluations((data ?? []) as unknown as EvaluationRow[], filters);
 }
 
 // RF10/RF16 — histórico filtrável (período, refeição, pergunta, motivo,
@@ -255,14 +285,59 @@ export async function listEvaluations(filters: EvaluationFilters): Promise<Evalu
     }
   }
 
-  return rows.map(({ evaluation_attachments, ...row }) => ({
-    ...row,
-    attachments: (evaluation_attachments ?? []).map((a) => ({
+  return rows.map((row) => ({
+    id: row.id,
+    meal_date: row.meal_date,
+    meal: row.meal,
+    comment: row.comment,
+    comment_kind: row.comment_kind,
+    created_at: row.created_at,
+    evaluation_answers: row.evaluation_answers,
+    treatment: treatmentOf(row),
+    attachments: (row.evaluation_attachments ?? []).map((a) => ({
       id: a.id,
       url: urls.get(a.storage_path) ?? null,
       downloadUrl: downloadUrls.get(a.storage_path) ?? null,
     })),
   }));
+}
+
+// RF08 — registra a situação e a anotação do tratamento de uma denúncia.
+// Guarda quem tratou (admin logado) e quando; nunca toca na avaliação em si.
+export async function updateTreatment(
+  id: string,
+  input: { status: ReportTreatmentStatus; note: string | null },
+  admin: { id: string; name: string }
+): Promise<ReportTreatment> {
+  const updatedAt = new Date().toISOString();
+  const { data, error } = await supabase
+    .from('evaluations')
+    .update({
+      treatment_status: input.status,
+      treatment_note: input.note,
+      treatment_updated_by_id: admin.id,
+      treatment_updated_at: updatedAt,
+    })
+    .eq('id', id)
+    .eq('comment_kind', 'denuncia')
+    .select('id')
+    .maybeSingle();
+
+  if (error) {
+    console.error('Erro ao registrar tratamento da denúncia:', error);
+    throw new ServiceError(500, 'Não foi possível registrar o tratamento da denúncia');
+  }
+
+  if (!data) {
+    throw new ServiceError(404, 'Denúncia não encontrada');
+  }
+
+  return {
+    status: input.status,
+    note: input.note,
+    updatedAt,
+    updatedByName: admin.name,
+  };
 }
 
 // RF08/LGPD — remove do Storage e do banco as fotos com mais de
@@ -348,8 +423,9 @@ export async function exportCsv(filters: EvaluationFilters) {
   const questionsById = new Map<string, Question>(questions.map((q) => [q.id, q]));
   const reasonLabels = new Map(questions.flatMap((q) => q.reasons.map((r) => [r.id, r.label])));
 
-  const lines = rows.flatMap((row) =>
-    row.evaluation_answers.map((answer) => {
+  const lines = rows.flatMap((row) => {
+    const treatment = treatmentOf(row);
+    return row.evaluation_answers.map((answer) => {
       const question = questionsById.get(answer.question_id);
       return {
         avaliacao_id: row.id,
@@ -367,9 +443,13 @@ export async function exportCsv(filters: EvaluationFilters) {
         tipo_texto: row.comment_kind === 'denuncia' ? 'denúncia' : row.comment ? 'comentário' : '',
         comentario_geral: row.comment,
         imagens_anexadas: row.evaluation_attachments?.length ?? 0,
+        situacao_denuncia: treatment ? REPORT_TREATMENT_LABELS[treatment.status] : '',
+        tratamento_denuncia: treatment?.note ?? '',
+        tratada_por: treatment?.updatedByName ?? '',
+        tratada_em: treatment?.updatedAt ?? '',
       };
-    })
-  );
+    });
+  });
 
   const columns = [
     'avaliacao_id',
@@ -385,6 +465,10 @@ export async function exportCsv(filters: EvaluationFilters) {
     'tipo_texto',
     'comentario_geral',
     'imagens_anexadas',
+    'situacao_denuncia',
+    'tratamento_denuncia',
+    'tratada_por',
+    'tratada_em',
   ];
 
   return {

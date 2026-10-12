@@ -31,6 +31,7 @@ const report: EvaluationReport = {
   totalEvaluations: 40,
   withComment: 6,
   reports: 2,
+  reportsOpen: 1,
   questions: [
     {
       id: 'q-comida',
@@ -95,6 +96,7 @@ describe('AdminDashboard', () => {
       ...report,
       totalEvaluations: 30,
       reports: 5,
+      reportsOpen: 0,
       questions: [{ ...report.questions[1], average: 3.5 }],
     };
     get.mockImplementation(async (path: string) =>
