@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { UtensilsCrossed } from 'lucide-react';
 import { ChoiceGroup } from '../../components/ChoiceGroup';
 import { MealIcon } from '../../components/MealIcon';
+import { MenuEntryDetails } from '../../components/MenuEntryDetails';
 import { api } from '../../lib/api';
 import { formatWeekdayLong } from '../../lib/dates';
 import { addDays, suggestMeals, type MealOption } from '../../lib/evaluation';
@@ -143,11 +144,7 @@ function MenuPreview({ option }: { option: MealOption }) {
         Cardápio divulgado
       </div>
       {entry ? (
-        <div>
-          <p className="meal-card__dish">{entry.main_dish}</p>
-          {entry.sides && <p className="muted">{entry.sides}</p>}
-          {entry.dessert && <p className="muted">Sobremesa: {entry.dessert}</p>}
-        </div>
+        <MenuEntryDetails entry={entry} />
       ) : (
         <p className="muted row" style={{ gap: '0.4rem' }}>
           <UtensilsCrossed size={15} /> O cardápio desta refeição não foi cadastrado.

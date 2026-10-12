@@ -1,4 +1,4 @@
-import type { MenuEntry } from '../types';
+import type { MenuEntry, MenuSettings } from '../types';
 
 // RF03 — cardápio consultável sem rede. O app (PWA) abre offline porque o
 // service worker guarda a "casca", mas o cardápio vem da API: aqui guardamos
@@ -52,6 +52,39 @@ export function loadWeekCache(weekFrom: string): CachedWeek | null {
   const week = read()[weekFrom];
   if (!week || !Array.isArray(week.entries) || typeof week.savedAt !== 'string') return null;
   return week;
+}
+
+// Configurações do cardápio (itens fixos, nutricionista, aviso) — guardadas
+// junto, para a tela offline mostrar o quadro completo.
+const SETTINGS_KEY = 'ru_sistema_menu_settings';
+
+export function saveMenuSettingsCache(settings: MenuSettings): void {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // sem localStorage: só não guarda
+  }
+}
+
+export function loadMenuSettingsCache(): MenuSettings | null {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isMenuSettings(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isMenuSettings(value: unknown): value is MenuSettings {
+  if (!value || typeof value !== 'object') return false;
+  const s = value as Record<string, unknown>;
+  return (
+    Array.isArray(s.fixedItems) &&
+    typeof s.nutritionist === 'string' &&
+    typeof s.notice === 'string'
+  );
 }
 
 export function formatSavedAt(iso: string): string {

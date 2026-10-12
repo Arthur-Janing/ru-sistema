@@ -661,3 +661,28 @@ tem identidade para apontar.
 preenchidas pelo `update` da própria migration. O backend ainda trata
 `treatment_status = null` em denúncia como "recebida" (inclusive no filtro),
 para o caso de a migration rodar depois do deploy.
+
+## Cardápio no formato do quadro do RU (fixo, carne, guarnição, saladas, lácteos/glúten)
+
+O cardápio que o RU divulga hoje (imagem do restaurante terceirizado) tem,
+por dia: um bloco **fixo** (arroz branco, arroz integral, feijão, proteína
+vegetal), a **carne** (prato principal), a **guarnição** e **saladas** ("2
+opções"), com "contém lácteos: sim/não" e "contém glúten: sim/não" na carne e
+na guarnição, e "com/sem adição intencional de origem animal" na guarnição;
+no topo, "cardápio sujeito a alteração" e a nutricionista responsável (CRN).
+
+**Modelo (sql/015, aditiva):** `menu_entries.garnish`, `salads` e
+`item_flags` (jsonb `{ main_dish: { lactose, gluten }, garnish: { lactose,
+gluten, animal_origin } }`), validado chave a chave no backend
+(`isValidMenuItemFlags` — meio declarado não serve, o quadro mostra sim ou
+não). `sides` continua como "outros acompanhamentos". Itens fixos,
+nutricionista e aviso são três chaves em `app_settings`
+(`GET /menu/settings` público, `PUT` só admin), não colunas por refeição:
+mudam uma vez por semestre, não por dia.
+
+**Decisões:** proteína vegetal entrou como item fixo (é todo dia, como no
+quadro); saladas é texto livre ("2 opções" ou a lista); as marcações são
+sempre declaradas nas refeições salvas pelo painel (padrão "não"), igual ao
+quadro, e refeições anteriores à migration (sem `item_flags`) simplesmente
+não mostram os selos. Calorias e macros continuam opcionais — o RU não os
+divulga hoje, mas o campo já existia e não custa manter.

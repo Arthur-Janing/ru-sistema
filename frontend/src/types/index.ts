@@ -21,15 +21,41 @@ export interface NutritionInfo {
   alergenos?: string[];
 }
 
+// "Contém lácteos / glúten" por item e "adição intencional de origem animal"
+// na guarnição — como o quadro do RU declara (backend/src/types/menu.ts).
+export interface DishFlags {
+  lactose: boolean;
+  gluten: boolean;
+}
+
+export interface GarnishFlags extends DishFlags {
+  animal_origin: boolean;
+}
+
+export interface MenuItemFlags {
+  main_dish?: DishFlags;
+  garnish?: GarnishFlags;
+}
+
+// GET/PUT /menu/settings — itens servidos todo dia, nutricionista (CRN) e aviso
+export interface MenuSettings {
+  fixedItems: string[];
+  nutritionist: string;
+  notice: string;
+}
+
 // Espelha a tabela menu_entries (backend/sql) — o backend devolve as linhas
 // do Supabase como estão no banco, em snake_case.
 export interface MenuEntry {
   id: string;
   date: string; // YYYY-MM-DD
   meal: Meal;
-  main_dish: string;
-  sides: string | null;
+  main_dish: string; // "carne" do quadro
+  sides: string | null; // outros acompanhamentos (texto livre)
+  garnish: string | null; // guarnição
+  salads: string | null; // saladas ("2 opções" ou a lista)
   dessert: string | null;
+  item_flags: MenuItemFlags | null;
   nutrition_info: NutritionInfo | null;
   created_by_id: string | null;
   created_at?: string;

@@ -1,4 +1,4 @@
-import { MEALS, Meal, NutritionInfo } from '../types/menu';
+import { MEALS, Meal, MenuItemFlags, NutritionInfo } from '../types/menu';
 import { UserRole } from '../types/profile';
 
 // Validações de input compartilhadas entre menu e avaliações.
@@ -109,6 +109,35 @@ export function isValidNutritionInfo(value: unknown): value is NutritionInfo {
       return false;
     }
   }
+
+  return true;
+}
+
+// "Contém lácteos / glúten" por item e "origem animal" na guarnição (RF01,
+// coluna jsonb item_flags): só as chaves conhecidas, cada uma com todos os
+// seus booleanos — meio declarado não serve, o cardápio mostra sim/não.
+function hasExactBooleanKeys(value: unknown, keys: readonly string[]): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  const present = Object.keys(obj);
+  return (
+    present.length === keys.length &&
+    keys.every((key) => present.includes(key) && typeof obj[key] === 'boolean')
+  );
+}
+
+export function isValidMenuItemFlags(value: unknown): value is MenuItemFlags {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const flags = value as Record<string, unknown>;
+
+  if (Object.keys(flags).some((key) => key !== 'main_dish' && key !== 'garnish')) return false;
+  if (flags.main_dish !== undefined && !hasExactBooleanKeys(flags.main_dish, ['lactose', 'gluten']))
+    return false;
+  if (
+    flags.garnish !== undefined &&
+    !hasExactBooleanKeys(flags.garnish, ['lactose', 'gluten', 'animal_origin'])
+  )
+    return false;
 
   return true;
 }

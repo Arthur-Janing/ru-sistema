@@ -5,27 +5,45 @@ import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr, formatWeekdayLong, todayISO, weekRange } from '../../lib/dates';
 import { addDays } from '../../lib/evaluation';
 import { MEAL_LABELS, MEALS } from '../../lib/meals';
-import type { Meal, MenuEntry } from '../../types';
+import { buildItemFlags, EMPTY_DISH_FLAGS, EMPTY_GARNISH_FLAGS } from '../../lib/menuFlags';
+import type { DishFlags, GarnishFlags, Meal, MenuEntry } from '../../types';
+import { FlagFields } from './AdminMenuManager';
 
 interface Draft {
   mainDish: string;
-  sides: string;
+  mainFlags: DishFlags;
+  garnish: string;
+  garnishFlags: GarnishFlags;
+  salads: string;
   dessert: string;
 }
 
 // chave `${date}|${meal}` -> campos digitados
 type DraftMap = Record<string, Draft>;
 
-const EMPTY: Draft = { mainDish: '', sides: '', dessert: '' };
+const EMPTY: Draft = {
+  mainDish: '',
+  mainFlags: EMPTY_DISH_FLAGS,
+  garnish: '',
+  garnishFlags: EMPTY_GARNISH_FLAGS,
+  salads: '',
+  dessert: '',
+};
 
 function keyOf(date: string, meal: Meal) {
   return `${date}|${meal}`;
 }
 
 function draftOf(entry: MenuEntry | undefined): Draft {
-  return entry
-    ? { mainDish: entry.main_dish, sides: entry.sides ?? '', dessert: entry.dessert ?? '' }
-    : { ...EMPTY };
+  if (!entry) return { ...EMPTY };
+  return {
+    mainDish: entry.main_dish,
+    mainFlags: { ...EMPTY_DISH_FLAGS, ...entry.item_flags?.main_dish },
+    garnish: entry.garnish ?? '',
+    garnishFlags: { ...EMPTY_GARNISH_FLAGS, ...entry.item_flags?.garnish },
+    salads: entry.salads ?? '',
+    dessert: entry.dessert ?? '',
+  };
 }
 
 function draftsFromEntries(days: string[], entries: MenuEntry[]): DraftMap {
@@ -38,11 +56,20 @@ function draftsFromEntries(days: string[], entries: MenuEntry[]): DraftMap {
   return map;
 }
 
+function sameFlags(a: DishFlags | GarnishFlags, b: DishFlags | GarnishFlags) {
+  const left = a as unknown as Record<string, boolean>;
+  const right = b as unknown as Record<string, boolean>;
+  return Object.keys(left).every((k) => left[k] === right[k]);
+}
+
 function sameDraft(a: Draft, b: Draft) {
   return (
     a.mainDish.trim() === b.mainDish.trim() &&
-    a.sides.trim() === b.sides.trim() &&
-    a.dessert.trim() === b.dessert.trim()
+    a.garnish.trim() === b.garnish.trim() &&
+    a.salads.trim() === b.salads.trim() &&
+    a.dessert.trim() === b.dessert.trim() &&
+    sameFlags(a.mainFlags, b.mainFlags) &&
+    (a.garnish.trim() === '' || sameFlags(a.garnishFlags, b.garnishFlags))
   );
 }
 
@@ -52,10 +79,11 @@ interface Props {
 }
 
 // RF01/RF02 — cadastro da semana inteira de uma vez (7 dias × 3 refeições),
-// em vez de 21 formulários separados. Manda só o que mudou para
-// POST /menu/bulk (upsert por data+refeição), preservando a informação
-// nutricional já cadastrada de cada refeição — ela continua sendo editada
-// uma refeição por vez.
+// em vez de 21 formulários separados: prato principal, guarnição, saladas e
+// sobremesa, com sim/não de lácteos, glúten e origem animal. Manda só o que
+// mudou para POST /menu/bulk (upsert por data+refeição), preservando os
+// "outros acompanhamentos" e a informação nutricional já cadastrados de cada
+// refeição — esses continuam sendo editados uma refeição por vez.
 export function AdminMenuWeek({ onSaved }: Props) {
   const [anchor, setAnchor] = useState(todayISO());
   const { from, to, days } = weekRange(anchor);
@@ -120,8 +148,11 @@ export function AdminMenuWeek({ onSaved }: Props) {
           date,
           meal,
           mainDish: d.mainDish.trim(),
-          sides: d.sides.trim() || undefined,
+          garnish: d.garnish.trim() || undefined,
+          salads: d.salads.trim() || undefined,
           dessert: d.dessert.trim() || undefined,
+          sides: existing?.sides ?? undefined,
+          itemFlags: buildItemFlags(d.mainFlags, d.garnish, d.garnishFlags),
           nutritionInfo: existing?.nutrition_info ?? undefined,
         };
       });
@@ -222,9 +253,9 @@ export function AdminMenuWeek({ onSaved }: Props) {
       </div>
 
       <p className="muted">
-        Preencha o prato principal de cada refeição (acompanhamentos e sobremesa são opcionais). Só
-        o que você alterar é enviado. A informação nutricional continua sendo editada em “Uma
-        refeição”.
+        Preencha o prato principal de cada refeição e marque lácteos, glúten e origem animal como no
+        quadro do RU (guarnição, saladas e sobremesa são opcionais). Só o que você alterar é
+        enviado. Itens fixos ficam em “Configurações”; a informação nutricional, em “Uma refeição”.
       </p>
 
       {loading ? (
@@ -248,27 +279,55 @@ export function AdminMenuWeek({ onSaved }: Props) {
                   const k = keyOf(date, meal);
                   const d = draft[k] ?? EMPTY;
                   const label = `${MEAL_LABELS[meal]} de ${formatDatePtBr(date)}`;
+                  const idPrefix = `week-${date}-${meal}`;
                   return (
                     <div key={meal} className="week-meal">
                       <span className={`week-meal__name meal-tone--${meal}`}>
                         <MealIcon meal={meal} size={16} />
                         {MEAL_LABELS[meal]}
                       </span>
+                      <div className="week-meal__cell">
+                        <input
+                          className="input"
+                          aria-label={`Prato principal — ${label}`}
+                          placeholder="Prato principal"
+                          maxLength={200}
+                          value={d.mainDish}
+                          onChange={(e) => update(k, { mainDish: e.target.value })}
+                        />
+                        {d.mainDish.trim() !== '' && (
+                          <FlagFields
+                            idPrefix={`${idPrefix}-main`}
+                            flags={d.mainFlags}
+                            onChange={(flags) => update(k, { mainFlags: flags as DishFlags })}
+                          />
+                        )}
+                      </div>
+                      <div className="week-meal__cell">
+                        <input
+                          className="input"
+                          aria-label={`Guarnição — ${label}`}
+                          placeholder="Guarnição"
+                          maxLength={200}
+                          value={d.garnish}
+                          onChange={(e) => update(k, { garnish: e.target.value })}
+                        />
+                        {d.garnish.trim() !== '' && (
+                          <FlagFields
+                            idPrefix={`${idPrefix}-garnish`}
+                            flags={d.garnishFlags}
+                            withAnimalOrigin
+                            onChange={(flags) => update(k, { garnishFlags: flags as GarnishFlags })}
+                          />
+                        )}
+                      </div>
                       <input
                         className="input"
-                        aria-label={`Prato principal — ${label}`}
-                        placeholder="Prato principal"
+                        aria-label={`Saladas — ${label}`}
+                        placeholder="Saladas"
                         maxLength={200}
-                        value={d.mainDish}
-                        onChange={(e) => update(k, { mainDish: e.target.value })}
-                      />
-                      <input
-                        className="input"
-                        aria-label={`Acompanhamentos — ${label}`}
-                        placeholder="Acompanhamentos"
-                        maxLength={500}
-                        value={d.sides}
-                        onChange={(e) => update(k, { sides: e.target.value })}
+                        value={d.salads}
+                        onChange={(e) => update(k, { salads: e.target.value })}
                       />
                       <input
                         className="input"

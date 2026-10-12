@@ -25,13 +25,34 @@ export interface NutritionInfo {
   alergenos?: string[];
 }
 
+// "Contém lácteos / contém glúten" do prato principal e da guarnição, e
+// "adição intencional de origem animal" da guarnição — como o quadro do RU
+// declara hoje (coluna jsonb item_flags, sql/015). Validado em
+// utils/validation.ts (isValidMenuItemFlags).
+export interface DishFlags {
+  lactose: boolean;
+  gluten: boolean;
+}
+
+export interface GarnishFlags extends DishFlags {
+  animal_origin: boolean;
+}
+
+export interface MenuItemFlags {
+  main_dish?: DishFlags;
+  garnish?: GarnishFlags;
+}
+
 export interface MenuEntry {
   id: string;
   date: string;
   meal: Meal;
   main_dish: string;
   sides: string | null;
+  garnish: string | null;
+  salads: string | null;
   dessert: string | null;
+  item_flags: MenuItemFlags | null;
   nutrition_info: Record<string, unknown> | null;
   created_by_id: string | null;
   created_at: string;
@@ -44,6 +65,17 @@ export interface CreateMenuEntryInput {
   meal: Meal;
   mainDish: string;
   sides?: string | null;
+  garnish?: string | null;
+  salads?: string | null;
   dessert?: string | null;
+  itemFlags?: MenuItemFlags | null;
   nutritionInfo?: NutritionInfo | null;
+}
+
+// Configurações do cardápio (app_settings, sql/015): itens servidos todo
+// dia, nutricionista responsável (nome + CRN) e aviso no topo do cardápio.
+export interface MenuSettings {
+  fixedItems: string[];
+  nutritionist: string;
+  notice: string;
 }
