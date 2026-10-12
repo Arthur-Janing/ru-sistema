@@ -1,3 +1,10 @@
+// Texto que o Excel/LibreOffice interpretaria como fórmula ao abrir o CSV
+// ("=HYPERLINK(...)", "+cmd|..."): como comentários e denúncias são texto
+// livre vindo do público, um apóstrofo na frente faz a planilha tratar como
+// texto puro (injeção de fórmula em CSV). Números de verdade (contagens) não
+// passam por aqui porque não são strings.
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
 // Escapa um campo para CSV (RFC 4180): envolve em aspas se contiver vírgula,
 // aspas ou quebra de linha, dobrando aspas internas.
 function csvField(value: unknown): string {
@@ -5,7 +12,11 @@ function csvField(value: unknown): string {
     return '';
   }
 
-  const str = String(value);
+  let str = String(value);
+
+  if (typeof value === 'string' && FORMULA_PREFIX.test(str)) {
+    str = `'${str}`;
+  }
 
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;

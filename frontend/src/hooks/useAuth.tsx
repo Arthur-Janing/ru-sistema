@@ -7,14 +7,25 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { api, ApiError, getAccessToken, setAccessToken } from '../lib/api';
+import {
+  api,
+  ApiError,
+  clearSession,
+  getAccessToken,
+  SESSION_EXPIRED_EVENT,
+  setAccessToken,
+  setRefreshToken,
+} from '../lib/api';
 import type { Profile } from '../types';
 
 interface LoginResponse {
   access_token: string;
+  refresh_token?: string;
   expires_in: number;
   user: { id: string; email?: string };
 }
+
+export const SESSION_EXPIRED_MESSAGE = 'Sua sessão expirou. Entre novamente.';
 
 interface AuthContextValue {
   user: Profile | null;
@@ -51,11 +62,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // (Supabase fora do ar) não é motivo pra deslogar: o token continua
         // válido e volta a funcionar quando o serviço voltar.
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-          setAccessToken(null);
+          clearSession();
         }
         setUser(null);
       })
       .finally(() => setLoading(false));
+  }, []);
+
+  // O cliente HTTP (lib/api.ts) renova o access_token sozinho; quando nem o
+  // refresh_token vale mais, ele avisa por aqui e a sessão termina com uma
+  // mensagem clara, em vez de o painel ficar aberto dando erro em cada ação.
+  useEffect(() => {
+    function handleExpired() {
+      setUser(null);
+      setError(SESSION_EXPIRED_MESSAGE);
+    }
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleExpired);
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
@@ -68,11 +91,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         { auth: false }
       );
       setAccessToken(session.access_token);
+      setRefreshToken(session.refresh_token ?? null);
       const profile = await api.get<Profile>('/auth/me');
       setUser(profile);
       return profile;
     } catch (err) {
-      setAccessToken(null);
+      clearSession();
       setUser(null);
       const message =
         err instanceof ApiError ? err.message : 'Não foi possível entrar. Tente novamente.';
@@ -82,8 +106,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    setAccessToken(null);
+    clearSession();
     setUser(null);
+    setError(null);
   }, []);
 
   const value = useMemo(

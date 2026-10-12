@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { TriangleAlert, Trash2, UtensilsCrossed } from 'lucide-react';
 import { MealIcon } from '../../components/MealIcon';
 import { api, ApiError } from '../../lib/api';
+import { addDays } from '../../lib/evaluation';
 import { formatDatePtBr, formatWeekdayLong, todayISO, weekRange } from '../../lib/dates';
 import { compareMeals, MEAL_LABELS, MEAL_SHORT_LABELS, MEALS } from '../../lib/meals';
 import {
@@ -45,11 +46,12 @@ export function AdminMenuManager() {
     setLoading(true);
     setError(null);
     try {
-      // janela de 2 semanas (semana atual + próxima) para gerenciar o cardápio à frente
-      const { from } = weekRange(todayISO());
-      const to = weekRange(
-        new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
-      ).to;
+      // janela de 2 semanas (semana atual + próxima) para gerenciar o cardápio
+      // à frente — tudo em data local (toISOString daria o dia em UTC, que à
+      // noite já é o dia seguinte e deslocava a janela)
+      const today = todayISO();
+      const { from } = weekRange(today);
+      const { to } = weekRange(addDays(today, 7));
       const data = await api.get<MenuEntry[]>(`/menu?from=${from}&to=${to}`);
       setEntries(data);
     } catch (err) {
@@ -61,13 +63,17 @@ export function AdminMenuManager() {
 
   useEffect(() => {
     loadEntries();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setSuccess(null);
+
+    if (!form.date) {
+      setError('Informe a data da refeição.');
+      return;
+    }
 
     if (!form.mainDish.trim()) {
       setError('Informe o prato principal.');

@@ -8,14 +8,23 @@ import type { Question, QuestionKind, YesNoValue } from '../../types';
 // Perguntas não são apagadas, só desativadas: as respostas antigas
 // continuam nos relatórios.
 
-function slug(text: string) {
-  return text
+// Código estável da pergunta a partir do nome do indicador ("Sobremesa" ->
+// "sobremesa"). O backend exige 2 a 40 caracteres e código único: um nome
+// muito curto ou já usado ganha um sufixo, em vez de falhar com um erro de
+// validação que o admin não tem como corrigir pela tela.
+function slug(text: string, taken: string[] = []) {
+  let base = text
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
-    .slice(0, 40);
+    .slice(0, 36);
+  if (base.length < 2) base = `pergunta${base ? `_${base}` : ''}`;
+
+  let code = base;
+  for (let n = 2; taken.includes(code); n += 1) code = `${base}_${n}`;
+  return code;
 }
 
 function errorMessage(err: unknown, fallback: string) {
@@ -51,10 +60,14 @@ export function AdminQuestions({ questions, onQuestionsChange }: Props) {
     }
   }
 
-  function patch(id: string, changes: object) {
-    return run(async () => {
+  // devolve true se salvou (o card só sai do modo de edição nesse caso)
+  async function patch(id: string, changes: object): Promise<boolean> {
+    let ok = false;
+    await run(async () => {
       replace(await api.patch<Question>(`/questions/${id}`, changes));
+      ok = true;
     }, 'Não foi possível salvar a pergunta.');
+    return ok;
   }
 
   // troca a posição com a vizinha; se as posições forem iguais, renumera
@@ -118,6 +131,7 @@ export function AdminQuestions({ questions, onQuestionsChange }: Props) {
 
       <NewQuestionForm
         nextPosition={Math.max(0, ...questions.map((q) => q.position)) + 10}
+        takenCodes={questions.map((q) => q.code)}
         onCreated={(created) =>
           onQuestionsChange([...questions, created].sort((a, b) => a.position - b.position))
         }
@@ -146,9 +160,16 @@ function SettingsPanel() {
   async function save(e: FormEvent) {
     e.preventDefault();
     setMessage(null);
+
+    const value = Number(draft);
+    if (draft.trim() === '' || !Number.isInteger(value) || value < 0 || value > 30) {
+      setMessage({ ok: false, text: 'Informe um número inteiro de 0 a 30.' });
+      return;
+    }
+
     try {
       const saved = await api.put<{ retroDays: number }>('/questions/settings', {
-        retroDays: Number(draft),
+        retroDays: value,
       });
       setRetroDays(saved.retroDays);
       setMessage({ ok: true, text: 'Janela salva.' });
@@ -190,7 +211,7 @@ interface CardProps {
   isFirst: boolean;
   isLast: boolean;
   onMove: (direction: -1 | 1) => void;
-  onPatch: (changes: object) => Promise<void>;
+  onPatch: (changes: object) => Promise<boolean>;
   onReasonsChange: (question: Question) => void;
   onError: (message: string) => void;
 }
@@ -212,8 +233,11 @@ function QuestionCard({
 
   async function saveText(e: FormEvent) {
     e.preventDefault();
-    await onPatch({ dimension, prompt });
-    setEditing(false);
+    // se a API recusar (ex.: texto vazio), continua editando com o que foi
+    // digitado em vez de fechar o formulário e perder a alteração
+    if (await onPatch({ dimension: dimension.trim(), prompt: prompt.trim() })) {
+      setEditing(false);
+    }
   }
 
   async function addReason(e: FormEvent) {
@@ -392,9 +416,11 @@ function QuestionCard({
 
 function NewQuestionForm({
   nextPosition,
+  takenCodes,
   onCreated,
 }: {
   nextPosition: number;
+  takenCodes: string[];
   onCreated: (question: Question) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -412,7 +438,7 @@ function NewQuestionForm({
     setSaving(true);
     try {
       const created = await api.post<Question>('/questions', {
-        code: slug(dimension),
+        code: slug(dimension, takenCodes),
         dimension: dimension.trim(),
         prompt: prompt.trim(),
         kind,

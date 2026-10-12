@@ -5,6 +5,12 @@
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3333';
 
 const TOKEN_KEY = 'ru_sistema_access_token';
+const REFRESH_TOKEN_KEY = 'ru_sistema_refresh_token';
+
+// Disparado em window quando a sessão não pôde ser renovada (refresh_token
+// vencido/revogado): o AuthProvider escuta e desloga com aviso, em vez de
+// cada tela mostrar "Token inválido ou expirado" e o painel seguir aberto.
+export const SESSION_EXPIRED_EVENT = 'ru-sistema:session-expired';
 
 export function getAccessToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -16,6 +22,23 @@ export function setAccessToken(token: string | null) {
   } else {
     localStorage.removeItem(TOKEN_KEY);
   }
+}
+
+export function getRefreshToken(): string | null {
+  return localStorage.getItem(REFRESH_TOKEN_KEY);
+}
+
+export function setRefreshToken(token: string | null) {
+  if (token) {
+    localStorage.setItem(REFRESH_TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
+  }
+}
+
+export function clearSession() {
+  setAccessToken(null);
+  setRefreshToken(null);
 }
 
 export class ApiError extends Error {
@@ -33,6 +56,86 @@ interface RequestOptions {
   auth?: boolean; // envia o Bearer token quando disponível (padrão: true)
 }
 
+interface RefreshResponse {
+  access_token: string;
+  refresh_token: string;
+}
+
+// Uma renovação por vez: várias requisições que falham juntas com 401
+// (dashboard carregando 2–3 coisas) compartilham a mesma chamada, senão a
+// segunda usaria um refresh_token que a primeira acabou de invalidar.
+let refreshInFlight: Promise<boolean> | null = null;
+
+/**
+ * Tenta renovar a sessão com o refresh_token guardado. Devolve true se há um
+ * access_token novo para repetir a requisição. Se a renovação falhar de vez
+ * (401 — token vencido/revogado), limpa a sessão e avisa o AuthProvider;
+ * falha de rede/503 só devolve false (o token pode voltar a valer).
+ */
+async function refreshSession(): Promise<boolean> {
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) return false;
+
+  refreshInFlight ??= (async () => {
+    try {
+      const res = await fetch(`${API_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+      });
+
+      if (res.ok) {
+        const session = (await res.json()) as RefreshResponse;
+        setAccessToken(session.access_token);
+        setRefreshToken(session.refresh_token);
+        return true;
+      }
+
+      if (res.status === 401 || res.status === 400) {
+        clearSession();
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+      }
+      return false;
+    } catch {
+      return false; // sem rede: mantém os tokens, tenta de novo depois
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
+}
+
+function authHeaders(): Record<string, string> {
+  const token = getAccessToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/**
+ * fetch com Bearer token que, num 401, renova a sessão uma vez e repete a
+ * requisição. Só para requisições autenticadas: as públicas (auth: false)
+ * nunca mandam token, então um 401 delas não é sessão vencida.
+ */
+async function fetchWithAuth(input: string, init: RequestInit): Promise<Response> {
+  const hadToken = getAccessToken() !== null;
+  const res = await fetch(input, { ...init, headers: { ...init.headers, ...authHeaders() } });
+
+  if (res.status !== 401 || !hadToken) return res;
+
+  const refreshed = await refreshSession();
+  if (!refreshed) return res;
+
+  return fetch(input, { ...init, headers: { ...init.headers, ...authHeaders() } });
+}
+
+async function errorMessage(res: Response, fallback: string): Promise<string> {
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!contentType.includes('application/json')) return fallback;
+
+  const payload = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  return typeof payload?.error === 'string' && payload.error ? payload.error : fallback;
+}
+
 async function request<T>(
   path: string,
   { method = 'GET', body, auth = true }: RequestOptions = {}
@@ -43,18 +146,22 @@ async function request<T>(
     headers['Content-Type'] = 'application/json';
   }
 
-  if (auth) {
-    const token = getAccessToken();
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-  }
-
-  const res = await fetch(`${API_URL}${path}`, {
+  const init: RequestInit = {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  };
+
+  const res = auth
+    ? await fetchWithAuth(`${API_URL}${path}`, init)
+    : await fetch(`${API_URL}${path}`, init);
+
+  if (!res.ok) {
+    throw new ApiError(
+      await errorMessage(res, `Erro ${res.status} ao acessar ${path}`),
+      res.status
+    );
+  }
 
   if (res.status === 204) {
     return undefined as T;
@@ -64,12 +171,6 @@ async function request<T>(
   const payload = contentType.includes('application/json')
     ? await res.json().catch(() => null)
     : null;
-
-  if (!res.ok) {
-    const message =
-      (payload && (payload as { error?: string }).error) || `Erro ${res.status} ao acessar ${path}`;
-    throw new ApiError(message, res.status);
-  }
 
   return payload as T;
 }
@@ -91,27 +192,14 @@ export const api = {
 
 /**
  * Baixa um arquivo autenticado (ex.: RF13 exportação de CSV) e dispara o
- * download no navegador. fetch simples (não passa por request<T>) porque a
- * resposta não é JSON.
+ * download no navegador. Não passa por request<T>() porque a resposta não é
+ * JSON, mas renova a sessão num 401 do mesmo jeito.
  */
 export async function downloadAuthenticated(path: string, filename: string) {
-  const token = getAccessToken();
-  const headers: Record<string, string> = {};
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  const res = await fetch(`${API_URL}${path}`, { headers });
+  const res = await fetchWithAuth(`${API_URL}${path}`, {});
 
   if (!res.ok) {
-    let message = `Erro ${res.status} ao baixar ${path}`;
-    try {
-      const body = await res.json();
-      message = body.error ?? message;
-    } catch {
-      // resposta não era JSON, mantém mensagem padrão
-    }
-    throw new ApiError(message, res.status);
+    throw new ApiError(await errorMessage(res, `Erro ${res.status} ao baixar ${path}`), res.status);
   }
 
   const blob = await res.blob();
