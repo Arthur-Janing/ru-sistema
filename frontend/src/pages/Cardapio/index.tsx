@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, TriangleAlert, UtensilsCrossed } from 'lucide-react';
+import { ChevronLeft, ChevronRight, TriangleAlert, UtensilsCrossed, WifiOff } from 'lucide-react';
 import { MealIcon } from '../../components/MealIcon';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr, formatWeekdayLong, toISO, todayISO, weekRange } from '../../lib/dates';
 import { MEAL_LABELS, MEALS } from '../../lib/meals';
+import { formatSavedAt, loadWeekCache, saveWeekCache } from '../../lib/menuCache';
 import { formatAllergens, formatNutritionSummary } from '../../lib/nutrition';
 import type { Meal, MenuEntry } from '../../types';
 
@@ -27,11 +28,15 @@ function shiftWeek(iso: string, weeks: number) {
 
 // RF03 Consulta de Cardápio / RF04 Consulta por Data.
 // Pública — não exige login, espelha GET /menu (sem auth) da API.
+// Sem rede, mostra a última versão da semana guardada no aparelho
+// (lib/menuCache.ts), avisando de quando ela é.
 export function CardapioPage() {
   const [selectedDate, setSelectedDate] = useState(todayISO());
   const [entries, setEntries] = useState<MenuEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // quando o cardápio exibido veio do cache: hora em que foi guardado
+  const [offlineSince, setOfflineSince] = useState<string | null>(null);
 
   const { from, to, days } = weekRange(selectedDate);
 
@@ -43,11 +48,20 @@ export function CardapioPage() {
     api
       .get<MenuEntry[]>(`/menu?from=${from}&to=${to}`, { auth: false })
       .then((data) => {
-        if (!cancelled) setEntries(data);
+        if (cancelled) return;
+        setEntries(data);
+        setOfflineSince(null);
+        saveWeekCache(from, data);
       })
       .catch((err) => {
-        if (!cancelled)
-          setError(err instanceof ApiError ? err.message : 'Não foi possível carregar o cardápio');
+        if (cancelled) return;
+        const cached = loadWeekCache(from);
+        if (cached) {
+          setEntries(cached.entries);
+          setOfflineSince(cached.savedAt);
+          return;
+        }
+        setError(err instanceof ApiError ? err.message : 'Não foi possível carregar o cardápio');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -131,6 +145,14 @@ export function CardapioPage() {
         <p className="notice notice--error">
           <TriangleAlert size={18} />
           {error}
+        </p>
+      )}
+
+      {!loading && !error && offlineSince && (
+        <p className="notice notice--info" role="status">
+          <WifiOff size={18} />
+          Sem conexão com o servidor. Mostrando o cardápio visto por último em{' '}
+          {formatSavedAt(offlineSince)}.
         </p>
       )}
 

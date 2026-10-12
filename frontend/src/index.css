@@ -843,6 +843,180 @@ textarea.input {
   border: 1px solid var(--color-green);
 }
 
+/* informação (ex.: cardápio mostrado do cache, sem rede) */
+.notice--info {
+  background: var(--color-mustard-soft);
+  color: var(--color-mustard-ink);
+  border: 1px solid var(--color-mustard);
+}
+
+/* ---------- Diálogo modal (components/Dialog.tsx) ---------- */
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: rgba(35, 36, 30, 0.55);
+}
+
+.dialog {
+  width: min(28rem, 100%);
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  background: var(--color-panel);
+  border: 1px solid var(--color-steel);
+  border-top: 3px solid var(--color-ufsc-blue);
+  border-radius: var(--radius-md);
+}
+
+.dialog__title {
+  font-size: 1.1rem;
+}
+
+.dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+@media (max-width: 480px) {
+  .dialog__actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* ---------- Comparativo com o período anterior (dashboard) ---------- */
+
+.delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+}
+
+.delta--up {
+  color: var(--color-green);
+}
+
+.delta--down {
+  color: var(--color-red);
+}
+
+.delta--flat {
+  color: #5c5e52;
+}
+
+/* ---------- Cardápio da semana inteira (admin) ---------- */
+
+.week-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.week-day {
+  padding: var(--space-3) var(--space-4);
+}
+
+.week-day__title {
+  font-size: 0.95rem;
+  margin-bottom: var(--space-2);
+}
+
+.week-day__meals {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.week-meal {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.week-meal__name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.8rem;
+}
+
+@media (min-width: 720px) {
+  .week-meal {
+    grid-template-columns: 8rem repeat(3, 1fr);
+  }
+}
+
+/* ---------- Impressão / "Salvar em PDF" do relatório (RF10) ---------- */
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  :root {
+    --color-paper: #fff;
+    --color-panel: #fff;
+  }
+
+  body {
+    background: #fff;
+  }
+
+  .govbar,
+  .appheader,
+  .navrail,
+  .appfooter,
+  .admin-tabs,
+  .page-head,
+  .filters-bar,
+  .notif,
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block;
+  }
+
+  .appmain,
+  .page,
+  .page--wide {
+    max-width: none;
+    padding: 0;
+  }
+
+  .panel,
+  .stat-card {
+    break-inside: avoid;
+    border-color: #999;
+  }
+
+  .table tbody tr:hover {
+    background: transparent;
+  }
+}
+
 /* ---------- Estados vazios / carregando ---------- */
 
 .empty-state {

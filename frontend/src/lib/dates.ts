@@ -41,6 +41,14 @@ export function weekRange(iso: string): { from: string; to: string; days: string
   return { from: days[0], to: days[days.length - 1], days };
 }
 
+// Dias de diferença entre duas datas (to - from), sem efeito de fuso/horário
+// de verão: ambas viram meia-noite UTC antes da conta.
+export function daysBetween(fromIso: string, toIso: string): number {
+  const [fy, fm, fd] = fromIso.split('-').map(Number);
+  const [ty, tm, td] = toIso.split('-').map(Number);
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
+}
+
 const WEEKDAY_LABELS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 
 export function formatWeekdayLong(iso: string): string {

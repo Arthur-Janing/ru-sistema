@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Bell,
+  KeyRound,
   ListChecks,
   LayoutDashboard,
   LogOut,
@@ -20,6 +21,7 @@ import { AdminEvaluationsHistory } from './AdminEvaluationsHistory';
 import { AdminQuestions } from './AdminQuestions';
 import { AdminUsers } from './AdminUsers';
 import { AdminNotifications } from './AdminNotifications';
+import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { defaultFilters } from './filters';
 
 type AdminTab = 'dashboard' | 'historico' | 'perguntas' | 'cardapio' | 'avisos' | 'usuarios';
@@ -48,6 +50,7 @@ export function AdminPage() {
   const [filters, setFilters] = useState<EvaluationFilters>(defaultFilters);
   const [questions, setQuestions] = useState<Question[] | null>(null);
   const [questionsError, setQuestionsError] = useState<string | null>(null);
+  const [changingPassword, setChangingPassword] = useState(false);
   const isAdmin = user?.role === 'admin';
 
   useEffect(() => {
@@ -95,10 +98,17 @@ export function AdminPage() {
           <h1>Painel administrativo</h1>
           <p className="muted">Olá, {user.name}</p>
         </div>
-        <button className="btn" onClick={logout}>
-          <LogOut size={16} /> Sair
-        </button>
+        <div className="row row--wrap">
+          <button className="btn" type="button" onClick={() => setChangingPassword(true)}>
+            <KeyRound size={16} /> Trocar senha
+          </button>
+          <button className="btn" type="button" onClick={logout}>
+            <LogOut size={16} /> Sair
+          </button>
+        </div>
       </header>
+
+      <ChangePasswordDialog open={changingPassword} onClose={() => setChangingPassword(false)} />
 
       {/* .admin-tabs quebra em linhas no celular (ver index.css) — antes era uma
           faixa com rolagem horizontal escondida, e as últimas abas sumiam */}

@@ -552,3 +552,85 @@ só deixar de estar em aberto.
 `VAPID_SUBJECT` (e-mail que os serviços de push usam se precisarem falar
 com quem envia) — hoje está configurado como a URL do frontend, que
 funciona, mas um e-mail de contato real seria mais correto.
+
+## Relatório em PDF pela impressão do navegador, não por biblioteca de PDF
+
+O dashboard tem um botão "Salvar em PDF" (RF10) que chama `window.print()`
+com uma folha de estilo `@media print` (`index.css`): some o cabeçalho, a
+navegação, as abas, os filtros e o rodapé; entra um título com o período,
+o período de comparação e a data de geração; painéis não quebram no meio da
+página. No Chrome/Edge/Safari (desktop e celular) "Imprimir" oferece
+"Salvar como PDF" sem instalar nada.
+
+**Por quê:** gerar PDF no servidor (Puppeteer) não cabe no tamanho/tempo
+de uma função da Vercel do plano gratuito, e gerar no cliente (jsPDF +
+html2canvas) vira uma imagem rasterizada do dashboard, pesada e sem texto
+selecionável. A impressão do navegador usa o mesmo DOM/SVG do Recharts:
+texto de verdade, vetorial, zero dependência. Limitação assumida: a
+aparência final depende do navegador (margens, cabeçalho com URL — o
+usuário desmarca "Cabeçalhos e rodapés" na caixa de impressão).
+
+## Comparativo com o período anterior (dashboard)
+
+O dashboard busca duas vezes `GET /evaluations/report`: o período filtrado
+e o período imediatamente anterior com o mesmo número de dias (01/09 a
+30/09 compara com 02/08 a 31/08 — `previousPeriod()` em
+`AdminDashboard.tsx`). A variação aparece nos cards (avaliações, média
+geral, % de negativas, denúncias) e na tabela de indicadores, com sinal
+e cor (verde quando melhora, vermelho quando piora — "menos denúncias" é
+melhora). Se a segunda consulta falhar, o dashboard segue sem o
+comparativo; não bloqueia nada. Sem endpoint novo: o backend já tinha
+tudo, era só uma segunda pergunta.
+
+## Cadastro da semana inteira (`POST /menu/bulk`)
+
+A aba Cardápio tem dois modos: "Uma refeição" (formulário original, com
+informação nutricional) e "Semana inteira" (`AdminMenuWeek.tsx`): 7 dias ×
+3 refeições com prato, acompanhamentos e sobremesa, navegação por semana e
+"Copiar semana anterior" (preenche só as refeições vazias — o cardápio do
+RU se repete muito). Só o que mudou vai para `POST /menu/bulk`, um upsert
+único por (data, refeição): ou grava tudo ou nada. Cada item passa pela
+mesma validação de `POST /menu` (`parseMenuEntry`), com o índice do item
+inválido na mensagem; refeição repetida no lote é 400 (o Postgres recusaria
+o upsert com "cannot affect row a second time"). A informação nutricional
+já cadastrada de uma refeição é preservada quando ela é editada pela
+semana (o painel reenvia o `nutrition_info` que leu), porque o upsert
+sobrescreve a linha inteira.
+
+## Cardápio consultável sem rede (cache da última semana)
+
+O PWA abre sem rede (service worker guarda a casca), mas o cardápio vem
+da API. `lib/menuCache.ts` guarda no `localStorage` a última resposta de
+cada semana consultada (até 6 semanas, com data/hora). Quando a API não
+responde, a tela de Cardápio mostra essa versão com o aviso "Sem conexão
+com o servidor. Mostrando o cardápio visto por último em dd/mm às hh:mm".
+É só leitura pública — nada sensível fica no aparelho. Não usamos o cache
+de runtime do Workbox para `/menu` porque a tela precisa saber (e dizer)
+que o dado é antigo; com o cache HTTP transparente ela mostraria um
+cardápio velho como se fosse atual.
+
+## Sempre resta um admin, e troca de senha dentro do painel (RF12)
+
+`PATCH /auth/users/:id/role` recusa alterar o próprio papel (400) e recusa
+rebaixar o último admin (409): dois admins poderiam rebaixar um ao outro e
+ninguém mais entraria no painel — e o papel só muda por essa rota.
+
+`POST /auth/change-password` (logado) exige a senha atual: a sessão do
+painel se renova sozinha por tempo indeterminado (refresh_token), então um
+aparelho destravado não pode virar troca de senha sem a pessoa provar que
+sabe a senha de hoje. A conferência usa o cliente descartável do login
+(`createUserAuthClient()`, nunca o cliente de service role — ver a seção
+sobre o vazamento de sessão); a troca usa `auth.admin.updateUserById`, como
+na redefinição por e-mail. Passa pelo `authLimiter` (10 tentativas / 15
+min) porque confere senha, igual ao login.
+
+## Diálogos de confirmação próprios em vez de `confirm()`
+
+Remover cardápio/aviso e enviar aviso para todos confirmavam com o
+`confirm()` nativo: funciona, mas é um pop-up genérico do sistema, sem a
+identidade visual, sem detalhe do que vai acontecer e, no celular, fácil
+de confirmar sem ler. `components/Dialog.tsx` é um modal próprio
+(role="dialog", aria-modal, foco preso dentro, Esc fecha, página atrás não
+rola, foco volta a quem abriu). Overlay simples em vez de
+`<dialog>.showModal()`: mesmo comportamento em todo navegador e no jsdom
+dos testes. O mesmo componente serve para a troca de senha.

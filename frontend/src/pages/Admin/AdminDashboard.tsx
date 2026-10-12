@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { TriangleAlert } from 'lucide-react';
+import { Minus, Printer, TrendingDown, TrendingUp, TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr } from '../../lib/dates';
 import { SCALE_OPTIONS, YES_NO_OPTIONS } from '../../lib/evaluation';
@@ -24,7 +24,7 @@ import type {
   QuestionReport,
 } from '../../types';
 import { EvaluationFiltersBar } from './EvaluationFiltersBar';
-import { filtersQuery } from './filters';
+import { filtersQuery, previousPeriod } from './filters';
 
 // Escala divergente Ótimo → Péssimo: dois braços (verde / vermelho, cores de
 // sucesso/erro do projeto) com o aço neutro no meio. Contraste baixo nos
@@ -58,20 +58,34 @@ function negativeLabel(q: Pick<QuestionReport, 'kind'>) {
   return q.kind === 'escala' ? 'Ruim/Péssimo' : 'resposta negativa';
 }
 
+function periodLabel(filters: Pick<EvaluationFilters, 'from' | 'to'>) {
+  return `${formatDatePtBr(filters.from)} a ${formatDatePtBr(filters.to)}`;
+}
+
 interface Props {
   filters: EvaluationFilters;
   onFiltersChange: (filters: EvaluationFilters) => void;
   questions: Question[];
 }
 
+interface Loaded {
+  query: string;
+  report: EvaluationReport | null;
+  at: number;
+}
+
 // RF09 Dashboard Gerencial / RF11 Gráficos Estatísticos — indicadores por
 // dimensão, recorrência dos motivos das respostas negativas e tendência,
-// com filtros de período, refeição e indicador.
+// com filtros de período, refeição e indicador. RF10 — comparativo com o
+// período anterior e versão para impressão / PDF.
 export function AdminDashboard({ filters, onFiltersChange, questions }: Props) {
   // guarda a query que gerou o relatório, para saber se ele está desatualizado
-  const [loaded, setLoaded] = useState<{ query: string; report: EvaluationReport } | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [loadedPrevious, setLoadedPrevious] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const query = filtersQuery({ ...filters, reasonId: undefined });
+  const previousFilters = previousPeriod(filters);
+  const previousQuery = filtersQuery({ ...previousFilters, reasonId: undefined });
 
   useEffect(() => {
     let cancelled = false;
@@ -79,7 +93,7 @@ export function AdminDashboard({ filters, onFiltersChange, questions }: Props) {
       .get<EvaluationReport>(`/evaluations/report?${query}`)
       .then((data) => {
         if (!cancelled) {
-          setLoaded({ query, report: data });
+          setLoaded({ query, report: data, at: Date.now() });
           setError(null);
         }
       })
@@ -93,7 +107,24 @@ export function AdminDashboard({ filters, onFiltersChange, questions }: Props) {
     };
   }, [query]);
 
+  // período anterior: se falhar, o dashboard segue sem o comparativo
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<EvaluationReport>(`/evaluations/report?${previousQuery}`)
+      .then((data) => {
+        if (!cancelled) setLoadedPrevious({ query: previousQuery, report: data, at: Date.now() });
+      })
+      .catch(() => {
+        if (!cancelled) setLoadedPrevious({ query: previousQuery, report: null, at: Date.now() });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previousQuery]);
+
   const report = loaded?.query === query ? loaded.report : null;
+  const previous = loadedPrevious?.query === previousQuery ? loadedPrevious.report : null;
 
   return (
     <div className="stack">
@@ -122,26 +153,66 @@ export function AdminDashboard({ filters, onFiltersChange, questions }: Props) {
         </div>
       )}
 
-      {!error && report && <DashboardBody report={report} filters={filters} />}
+      {!error && report && (
+        <DashboardBody
+          report={report}
+          previous={previous}
+          previousFilters={previousFilters}
+          filters={filters}
+          generatedAt={loaded?.at ?? 0}
+        />
+      )}
     </div>
   );
 }
 
 function DashboardBody({
   report,
+  previous,
+  previousFilters,
   filters,
+  generatedAt,
 }: {
   report: EvaluationReport;
+  previous: EvaluationReport | null;
+  previousFilters: EvaluationFilters;
   filters: EvaluationFilters;
+  generatedAt: number;
 }) {
-  const period = `${formatDatePtBr(filters.from)} a ${formatDatePtBr(filters.to)}`;
+  const period = periodLabel(filters);
   const scope = `${filters.meal ? MEAL_LABELS[filters.meal] : 'Todas as refeições'} · ${period}`;
+  const previousLabel = periodLabel(previousFilters);
+
+  const printHeader = (
+    <div className="print-only">
+      <h1 style={{ fontSize: '1.3rem' }}>
+        Relatório de satisfação — Restaurante Universitário · UFSC Campus Araranguá
+      </h1>
+      <p className="muted">
+        {scope}. Comparado com {previousLabel}. Gerado em{' '}
+        {new Date(generatedAt).toLocaleString('pt-BR')}.
+      </p>
+    </div>
+  );
+
+  const toolbar = (
+    <div className="row row--between row--wrap no-print">
+      <span className="muted">Comparado com o período anterior ({previousLabel}).</span>
+      <button type="button" className="btn btn-sm" onClick={() => window.print()}>
+        <Printer size={16} /> Salvar em PDF
+      </button>
+    </div>
+  );
 
   if (report.totalEvaluations === 0) {
     return (
-      <div className="empty-state panel">
-        <p>Nenhuma avaliação neste período ({scope}).</p>
-      </div>
+      <>
+        {printHeader}
+        {toolbar}
+        <div className="empty-state panel">
+          <p>Nenhuma avaliação neste período ({scope}).</p>
+        </div>
+      </>
     );
   }
 
@@ -150,6 +221,12 @@ function DashboardBody({
   const overall =
     report.questions.find((q) => q.code === 'experiencia_geral' && q.average !== null) ??
     report.questions.find((q) => q.kind === 'escala' && q.average !== null);
+
+  const previousAnswered = previous?.questions.reduce((acc, q) => acc + q.answered, 0) ?? 0;
+  const previousNegatives = previous?.questions.reduce((acc, q) => acc + q.negatives, 0) ?? 0;
+  const previousOverall = overall
+    ? previous?.questions.find((q) => q.code === overall.code)?.average
+    : undefined;
 
   const trendQuestion =
     report.questions.find((q) => q.id === filters.questionId) ?? overall ?? report.questions[0];
@@ -160,6 +237,9 @@ function DashboardBody({
 
   return (
     <>
+      {printHeader}
+      {toolbar}
+
       <div className="stat-grid">
         <div className="stat-card">
           <span className="badge badge-mustard" style={{ alignSelf: 'flex-start' }}>
@@ -167,6 +247,11 @@ function DashboardBody({
           </span>
           <span className="stat-card__value">{report.totalEvaluations}</span>
           <span className="stat-card__hint">{scope}</span>
+          <Delta
+            current={report.totalEvaluations}
+            previous={previous ? previous.totalEvaluations : undefined}
+            format={(n) => String(Math.round(n))}
+          />
         </div>
         {overall && (
           <div className="stat-card">
@@ -175,6 +260,11 @@ function DashboardBody({
             </span>
             <span className="stat-card__value">{overall.average?.toFixed(2)}</span>
             <span className="stat-card__hint">média de 1 (Péssimo) a 5 (Ótimo)</span>
+            <Delta
+              current={overall.average}
+              previous={previous ? (previousOverall ?? null) : undefined}
+              format={(n) => n.toFixed(2)}
+            />
           </div>
         )}
         <div className="stat-card">
@@ -185,6 +275,18 @@ function DashboardBody({
           <span className="stat-card__hint">
             {negatives} de {answered} respostas · {report.withComment} com comentário
           </span>
+          <Delta
+            current={percent(negatives, answered)}
+            previous={
+              previous
+                ? previousAnswered > 0
+                  ? percent(previousNegatives, previousAnswered)
+                  : null
+                : undefined
+            }
+            format={(n) => `${Math.round(n)} p.p.`}
+            higherIsBetter={false}
+          />
         </div>
         <div className="stat-card">
           <span className="badge badge-red" style={{ alignSelf: 'flex-start' }}>
@@ -194,10 +296,16 @@ function DashboardBody({
           <span className="stat-card__hint">
             veja no Histórico, filtrando por “Só com denúncia”
           </span>
+          <Delta
+            current={report.reports}
+            previous={previous ? previous.reports : undefined}
+            format={(n) => String(Math.round(n))}
+            higherIsBetter={false}
+          />
         </div>
       </div>
 
-      <IndicatorsPanel questions={report.questions} />
+      <IndicatorsPanel questions={report.questions} previous={previous} />
 
       <section className="panel stack" aria-labelledby="recorrencias-titulo">
         <div className="panel-head">
@@ -243,9 +351,50 @@ function DashboardBody({
   );
 }
 
+// Variação em relação ao período anterior. `previous` undefined = ainda não
+// carregou / falhou (não mostra nada); null = sem dados no período anterior.
+function Delta({
+  current,
+  previous,
+  format,
+  higherIsBetter = true,
+}: {
+  current: number | null;
+  previous: number | null | undefined;
+  format: (n: number) => string;
+  higherIsBetter?: boolean;
+}) {
+  if (previous === undefined) return null;
+  if (previous === null || current === null) {
+    return <span className="delta delta--flat">sem dados no período anterior</span>;
+  }
+
+  const diff = current - previous;
+  const flat = Math.abs(diff) < 0.005;
+  const better = higherIsBetter ? diff > 0 : diff < 0;
+  const Icon = flat ? Minus : diff > 0 ? TrendingUp : TrendingDown;
+  const tone = flat ? 'delta--flat' : better ? 'delta--up' : 'delta--down';
+  const text = flat ? 'igual' : `${diff > 0 ? '+' : '−'}${format(Math.abs(diff))}`;
+
+  return (
+    <span className={`delta ${tone}`}>
+      <Icon size={14} aria-hidden="true" />
+      {text} <span className="muted">vs. anterior</span>
+    </span>
+  );
+}
+
 // Tabela de indicadores com a distribuição das respostas em barra empilhada.
 // A tabela é a "visão em texto" do gráfico: todo número está escrito.
-function IndicatorsPanel({ questions }: { questions: QuestionReport[] }) {
+function IndicatorsPanel({
+  questions,
+  previous,
+}: {
+  questions: QuestionReport[];
+  previous: EvaluationReport | null;
+}) {
+  const previousByCode = new Map((previous?.questions ?? []).map((q) => [q.code, q]));
+
   return (
     <section className="panel stack" aria-labelledby="indicadores-titulo">
       <div className="panel-head row--wrap">
@@ -266,27 +415,50 @@ function IndicatorsPanel({ questions }: { questions: QuestionReport[] }) {
               <th>Indicador</th>
               <th>Respostas</th>
               <th>Resultado</th>
+              {previous && <th>Período anterior</th>}
               <th>Negativas</th>
               <th style={{ minWidth: 180 }}>Distribuição</th>
             </tr>
           </thead>
           <tbody>
-            {questions.map((q) => (
-              <tr key={q.id}>
-                <td data-label="Indicador" style={{ textAlign: 'left' }}>
-                  <strong>{q.dimension}</strong>
-                  {!q.active && <span className="muted"> (desativado)</span>}
-                </td>
-                <td data-label="Respostas">{q.answered}</td>
-                <td data-label="Resultado">{resultLabel(q)}</td>
-                <td data-label="Negativas">
-                  {q.negatives} ({percent(q.negatives, q.answered)}%)
-                </td>
-                <td data-label="Distribuição">
-                  <Distribution question={q} />
-                </td>
-              </tr>
-            ))}
+            {questions.map((q) => {
+              const prev = previousByCode.get(q.code);
+              const isScale = q.kind === 'escala';
+              return (
+                <tr key={q.id}>
+                  <td data-label="Indicador" style={{ textAlign: 'left' }}>
+                    <strong>{q.dimension}</strong>
+                    {!q.active && <span className="muted"> (desativado)</span>}
+                  </td>
+                  <td data-label="Respostas">{q.answered}</td>
+                  <td data-label="Resultado">{resultLabel(q)}</td>
+                  {previous && (
+                    <td data-label="Período anterior">
+                      {prev && prev.average !== null ? (
+                        <span className="row row--wrap" style={{ gap: '0.4rem' }}>
+                          {resultLabel(prev)}
+                          <Delta
+                            current={
+                              q.average === null ? null : isScale ? q.average : q.average * 100
+                            }
+                            previous={isScale ? prev.average : prev.average * 100}
+                            format={(n) => (isScale ? n.toFixed(2) : `${Math.round(n)} p.p.`)}
+                          />
+                        </span>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
+                  )}
+                  <td data-label="Negativas">
+                    {q.negatives} ({percent(q.negatives, q.answered)}%)
+                  </td>
+                  <td data-label="Distribuição">
+                    <Distribution question={q} />
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

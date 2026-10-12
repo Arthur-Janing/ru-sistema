@@ -38,7 +38,6 @@ describe('AdminNotifications', () => {
     post.mockReset();
     del.mockReset();
     get.mockResolvedValue({ notifications: [], push: { enabled: true, subscribers: 4 } });
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
   afterEach(cleanup);
 
@@ -55,9 +54,10 @@ describe('AdminNotifications', () => {
 
     expect(await screen.findByText('Preencha o título e a mensagem.')).toBeTruthy();
     expect(post).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('envia o aviso com prioridade e destino escolhidos e mostra o resultado do push', async () => {
+  it('pede confirmação num diálogo próprio (com o alcance) e envia com prioridade e destino escolhidos', async () => {
     post.mockResolvedValue(enviado);
     const user = userEvent.setup();
     render(<AdminNotifications />);
@@ -69,7 +69,12 @@ describe('AdminNotifications', () => {
     await user.click(screen.getByRole('button', { name: 'Cardápio' }));
     await user.click(screen.getByRole('button', { name: /enviar aviso/i }));
 
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/em 4 aparelhos/));
+    const dialog = await screen.findByRole('dialog', { name: 'Enviar aviso para todos?' });
+    expect(dialog.textContent).toMatch(/em 4 aparelhos/);
+    expect(post).not.toHaveBeenCalled(); // nada sai antes de confirmar
+
+    await user.click(screen.getByRole('button', { name: 'Enviar para todos' }));
+
     expect(post).toHaveBeenCalledWith('/notifications', {
       title: 'RU fechado',
       body: 'Feriado de 12/10.',
@@ -78,30 +83,36 @@ describe('AdminNotifications', () => {
       expiresOn: null,
     });
     expect(await screen.findByText(/Push entregue em 3 aparelhos, 1 com falha/)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('Avisos enviados').closest('.panel')?.textContent).toContain(
       'RU fechado'
     );
   });
 
-  it('cancelar a confirmação não envia nada', async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
+  it('cancelar a confirmação não envia nada e mantém o texto digitado', async () => {
     const user = userEvent.setup();
     render(<AdminNotifications />);
 
     await user.type(screen.getByLabelText('Título'), 'Teste');
     await user.type(screen.getByLabelText('Mensagem'), 'Teste');
     await user.click(screen.getByRole('button', { name: /enviar aviso/i }));
+    await screen.findByRole('dialog');
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
 
     expect(post).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect((screen.getByLabelText('Título') as HTMLInputElement).value).toBe('Teste');
   });
 
-  it('remove um aviso do histórico', async () => {
+  it('remove um aviso do histórico depois de confirmar', async () => {
     get.mockResolvedValue({ notifications: [enviado], push: { enabled: false, subscribers: 0 } });
     del.mockResolvedValue(undefined);
     const user = userEvent.setup();
     render(<AdminNotifications />);
 
     await user.click(await screen.findByRole('button', { name: 'Remover aviso "RU fechado"' }));
+    await screen.findByRole('dialog', { name: 'Remover aviso?' });
+    await user.click(screen.getByRole('button', { name: 'Remover' }));
 
     expect(del).toHaveBeenCalledWith('/notifications/n1');
     expect(screen.queryByRole('button', { name: 'Remover aviso "RU fechado"' })).toBeNull();
