@@ -1,10 +1,11 @@
 import { Request, Response } from 'express';
 import * as menuService from '../services/menu.service';
-import { CreateMenuEntryInput } from '../types/menu';
+import { CreateMenuEntryInput, MenuSettings } from '../types/menu';
 import { handleServiceError } from '../utils/service-error';
 import {
   isValidDate,
   isValidMeal,
+  isValidMenuItemFlags,
   isValidNutritionInfo,
   optionalShortText,
 } from '../utils/validation';
@@ -12,6 +13,11 @@ import {
 // Limites de sanidade dos textos do cardápio (colunas text sem check no SQL).
 const MAX_DISH_LENGTH = 200;
 const MAX_SIDES_LENGTH = 500;
+// Configurações do cardápio (sql/015)
+const MAX_FIXED_ITEMS = 20;
+const MAX_FIXED_ITEM_LENGTH = 60;
+const MAX_NUTRITIONIST_LENGTH = 120;
+const MAX_NOTICE_LENGTH = 300;
 // Lote: duas semanas inteiras (7 dias × 3 refeições × 2) é o máximo que o
 // painel manda de uma vez.
 const MAX_BULK_ENTRIES = 42;
@@ -19,10 +25,8 @@ const MAX_BULK_ENTRIES = 42;
 // Valida e normaliza o payload de uma refeição (POST /menu e cada item de
 // POST /menu/bulk) — a mesma regra nos dois caminhos.
 function parseMenuEntry(body: unknown): { value: CreateMenuEntryInput } | { error: string } {
-  const { date, meal, mainDish, sides, dessert, nutritionInfo } = (body ?? {}) as Record<
-    string,
-    unknown
-  >;
+  const { date, meal, mainDish, sides, garnish, salads, dessert, itemFlags, nutritionInfo } =
+    (body ?? {}) as Record<string, unknown>;
 
   if (!isValidDate(date)) {
     return { error: 'date é obrigatório no formato YYYY-MM-DD' };
@@ -43,9 +47,24 @@ function parseMenuEntry(body: unknown): { value: CreateMenuEntryInput } | { erro
   if (normalizedSides === undefined) {
     return { error: `sides deve ser um texto de até ${MAX_SIDES_LENGTH} caracteres` };
   }
+  const normalizedGarnish = optionalShortText(garnish, MAX_DISH_LENGTH);
+  if (normalizedGarnish === undefined) {
+    return { error: `garnish deve ser um texto de até ${MAX_DISH_LENGTH} caracteres` };
+  }
+  const normalizedSalads = optionalShortText(salads, MAX_DISH_LENGTH);
+  if (normalizedSalads === undefined) {
+    return { error: `salads deve ser um texto de até ${MAX_DISH_LENGTH} caracteres` };
+  }
   const normalizedDessert = optionalShortText(dessert, MAX_DISH_LENGTH);
   if (normalizedDessert === undefined) {
     return { error: `dessert deve ser um texto de até ${MAX_DISH_LENGTH} caracteres` };
+  }
+
+  if (itemFlags != null && !isValidMenuItemFlags(itemFlags)) {
+    return {
+      error:
+        'itemFlags inválido: use main_dish { lactose, gluten } e/ou garnish { lactose, gluten, animal_origin }, todos booleanos',
+    };
   }
 
   if (nutritionInfo != null && !isValidNutritionInfo(nutritionInfo)) {
@@ -61,10 +80,68 @@ function parseMenuEntry(body: unknown): { value: CreateMenuEntryInput } | { erro
       meal,
       mainDish: normalizedMainDish,
       sides: normalizedSides,
+      garnish: normalizedGarnish,
+      salads: normalizedSalads,
       dessert: normalizedDessert,
+      itemFlags: itemFlags ?? null,
       nutritionInfo: nutritionInfo ?? null,
     },
   };
+}
+
+// RF03 — configurações públicas do cardápio (itens fixos, nutricionista, aviso).
+export async function getSettings(_req: Request, res: Response) {
+  try {
+    return res.json(await menuService.getMenuSettings());
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF01/RF02 — altera as configurações do cardápio. Só admin.
+export async function updateSettings(req: Request, res: Response) {
+  const { fixedItems, nutritionist, notice } = (req.body ?? {}) as Record<string, unknown>;
+
+  if (
+    !Array.isArray(fixedItems) ||
+    fixedItems.length > MAX_FIXED_ITEMS ||
+    fixedItems.some(
+      (item) =>
+        typeof item !== 'string' || item.trim() === '' || item.length > MAX_FIXED_ITEM_LENGTH
+    )
+  ) {
+    return res.status(400).json({
+      error: `fixedItems deve ser uma lista de até ${MAX_FIXED_ITEMS} textos de até ${MAX_FIXED_ITEM_LENGTH} caracteres`,
+    });
+  }
+
+  const normalizedNutritionist = optionalShortText(nutritionist, MAX_NUTRITIONIST_LENGTH);
+  if (normalizedNutritionist === undefined) {
+    return res
+      .status(400)
+      .json({
+        error: `nutritionist deve ser um texto de até ${MAX_NUTRITIONIST_LENGTH} caracteres`,
+      });
+  }
+
+  const normalizedNotice = optionalShortText(notice, MAX_NOTICE_LENGTH);
+  if (normalizedNotice === undefined) {
+    return res
+      .status(400)
+      .json({ error: `notice deve ser um texto de até ${MAX_NOTICE_LENGTH} caracteres` });
+  }
+
+  const settings: MenuSettings = {
+    fixedItems: fixedItems.map((item: string) => item.trim()),
+    nutritionist: normalizedNutritionist ?? '',
+    notice: normalizedNotice ?? '',
+  };
+
+  try {
+    return res.json(await menuService.updateMenuSettings(settings));
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
 }
 
 // RF01/RF02 — só admin pode cadastrar/atualizar cardápio (requireAdmin na rota,

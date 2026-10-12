@@ -961,9 +961,16 @@ textarea.input {
   font-size: 0.8rem;
 }
 
+.week-meal__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
 @media (min-width: 720px) {
   .week-meal {
-    grid-template-columns: 8rem repeat(3, 1fr);
+    grid-template-columns: 7rem repeat(4, 1fr);
+    align-items: start;
   }
 }
 
@@ -1266,6 +1273,64 @@ textarea.input {
 .meal-card__dish {
   font-weight: 600;
   margin-bottom: 0.2rem;
+}
+
+/* Blocos do cardápio no formato do quadro do RU: Fixo, Prato principal,
+   Guarnição, Saladas, Sobremesa — rótulo pequeno em cima, conteúdo embaixo. */
+.meal-card__blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.meal-card__block-label {
+  display: block;
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: 0.68rem;
+  color: #5c5e52;
+}
+
+/* "Lácteos: sim" / "Glúten: não" / "Origem animal: sim" */
+.flag-chips {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.flag-chip {
+  display: inline-block;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  padding: 0.05rem 0.4rem;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-green);
+}
+
+.flag-chip--contains {
+  color: var(--color-mustard-ink);
+}
+
+/* Cabeçalho do cardápio público: aviso + nutricionista responsável */
+.menu-notice {
+  font-size: 0.8rem;
+  color: #5c5e52;
+  border-left: 3px solid var(--color-mustard);
+  padding-left: var(--space-3);
+}
+
+/* Caixas de sim/não no formulário do admin (lácteos, glúten, origem animal) */
+.flag-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  font-size: 0.82rem;
 }
 
 /* ---------- Avaliação ---------- */

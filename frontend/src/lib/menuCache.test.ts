@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { MenuEntry } from '../types';
-import { formatSavedAt, loadWeekCache, saveWeekCache } from './menuCache';
+import {
+  formatSavedAt,
+  loadMenuSettingsCache,
+  loadWeekCache,
+  saveMenuSettingsCache,
+  saveWeekCache,
+} from './menuCache';
 
 // RF03 — cardápio visto por último fica no aparelho para consulta sem rede.
 
@@ -12,7 +18,10 @@ function entry(date: string): MenuEntry {
     meal: 'almoco',
     main_dish: 'Arroz e feijão',
     sides: null,
+    garnish: null,
+    salads: null,
     dessert: null,
+    item_flags: null,
     nutrition_info: null,
     created_by_id: null,
     updated_at: '2026-10-05T12:00:00Z',
@@ -52,5 +61,20 @@ describe('menuCache', () => {
   it('formata a hora de gravação em pt-BR', () => {
     expect(formatSavedAt(new Date(2026, 9, 12, 11, 5).toISOString())).toBe('12/10 às 11:05');
     expect(formatSavedAt('lixo')).toBe('');
+  });
+});
+
+describe('menuCache — configurações do cardápio', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('guarda e devolve itens fixos, nutricionista e aviso', () => {
+    const settings = { fixedItems: ['Arroz'], nutritionist: 'Fulana CRN 1', notice: 'Aviso' };
+    saveMenuSettingsCache(settings);
+    expect(loadMenuSettingsCache()).toEqual(settings);
+  });
+
+  it('ignora conteúdo que não tem a forma esperada', () => {
+    localStorage.setItem('ru_sistema_menu_settings', JSON.stringify({ fixedItems: 'x' }));
+    expect(loadMenuSettingsCache()).toBeNull();
   });
 });
