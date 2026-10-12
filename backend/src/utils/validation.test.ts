@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isValidDate,
   isValidMeal,
+  isValidMenuItemFlags,
   isValidNutritionInfo,
   isValidPassword,
   isValidRating,
@@ -147,5 +148,33 @@ describe('isValidNutritionInfo', () => {
     ['lista longa demais', { alergenos: Array.from({ length: 21 }, (_, i) => `a${i}`) }],
   ])('rejeita alergenos inválidos (%s)', (_label, info) => {
     expect(isValidNutritionInfo(info)).toBe(false);
+  });
+});
+
+describe('isValidMenuItemFlags', () => {
+  it('aceita objeto vazio, só prato principal, só guarnição ou os dois', () => {
+    expect(isValidMenuItemFlags({})).toBe(true);
+    expect(isValidMenuItemFlags({ main_dish: { lactose: true, gluten: false } })).toBe(true);
+    expect(
+      isValidMenuItemFlags({ garnish: { lactose: false, gluten: true, animal_origin: true } })
+    ).toBe(true);
+    expect(
+      isValidMenuItemFlags({
+        main_dish: { lactose: true, gluten: false },
+        garnish: { lactose: false, gluten: true, animal_origin: false },
+      })
+    ).toBe(true);
+  });
+
+  it('rejeita chaves desconhecidas, campos faltando ou valores que não são booleanos', () => {
+    expect(isValidMenuItemFlags(null)).toBe(false);
+    expect(isValidMenuItemFlags([])).toBe(false);
+    expect(isValidMenuItemFlags({ dessert: { lactose: true } })).toBe(false);
+    expect(isValidMenuItemFlags({ main_dish: { lactose: true } })).toBe(false);
+    expect(isValidMenuItemFlags({ main_dish: { lactose: 'sim', gluten: false } })).toBe(false);
+    expect(isValidMenuItemFlags({ garnish: { lactose: false, gluten: true } })).toBe(false);
+    expect(
+      isValidMenuItemFlags({ main_dish: { lactose: true, gluten: false, animal_origin: true } })
+    ).toBe(false);
   });
 });

@@ -7,7 +7,9 @@ import { addDays } from '../../lib/evaluation';
 import type { MenuEntry } from '../../types';
 import { AdminMenuWeek } from './AdminMenuWeek';
 
-// RF01/RF02 — cadastro da semana inteira de uma vez (POST /menu/bulk).
+// RF01/RF02 — cadastro da semana inteira de uma vez (POST /menu/bulk), no
+// formato do quadro do RU (prato, guarnição, saladas, sobremesa + sim/não de
+// lácteos, glúten e origem animal).
 
 const get = vi.fn();
 const post = vi.fn();
@@ -30,8 +32,14 @@ function entry(overrides: Partial<MenuEntry>): MenuEntry {
     date: monday,
     meal: 'almoco',
     main_dish: 'Arroz e feijão',
-    sides: 'Salada',
+    sides: 'Farofa',
+    garnish: 'Macarrão',
+    salads: '2 opções',
     dessert: null,
+    item_flags: {
+      main_dish: { lactose: true, gluten: false },
+      garnish: { lactose: false, gluten: true, animal_origin: true },
+    },
     nutrition_info: { calorias: 650 },
     created_by_id: null,
     updated_at: '2026-10-05T12:00:00Z',
@@ -58,14 +66,25 @@ describe('AdminMenuWeek', () => {
     ).toBe(true);
   });
 
-  it('envia só as refeições alteradas, em lote', async () => {
-    post.mockResolvedValue([entry({ meal: 'jantar', main_dish: 'Sopa', sides: null })]);
+  it('envia só as refeições alteradas, em lote, com as marcações do prato', async () => {
+    post.mockResolvedValue([
+      entry({
+        meal: 'jantar',
+        main_dish: 'Sopa',
+        garnish: null,
+        salads: null,
+        sides: null,
+        item_flags: { main_dish: { lactose: true, gluten: false } },
+      }),
+    ]);
     const user = userEvent.setup();
     const onSaved = vi.fn();
     render(<AdminMenuWeek onSaved={onSaved} />);
     await screen.findAllByPlaceholderText('Prato principal');
 
     await user.type(screen.getByLabelText(`Prato principal — Jantar de ${mondayLabel}`), 'Sopa');
+    // as caixas de sim/não aparecem assim que há prato
+    await user.click(screen.getByLabelText('Contém lácteos'));
     expect(screen.getByText('1 refeição alterada.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Salvar semana' }));
 
@@ -75,8 +94,11 @@ describe('AdminMenuWeek', () => {
           date: monday,
           meal: 'jantar',
           mainDish: 'Sopa',
-          sides: undefined,
+          garnish: undefined,
+          salads: undefined,
           dessert: undefined,
+          sides: undefined,
+          itemFlags: { main_dish: { lactose: true, gluten: false } },
           nutritionInfo: undefined,
         },
       ],
@@ -86,7 +108,7 @@ describe('AdminMenuWeek', () => {
     expect(screen.getByText('Nenhuma alteração para salvar.')).toBeTruthy();
   });
 
-  it('preenche com o cadastrado e preserva a informação nutricional ao editar', async () => {
+  it('preenche com o cadastrado e preserva acompanhamentos, marcações e nutrição ao editar', async () => {
     get.mockResolvedValue([entry({})]);
     post.mockResolvedValue([entry({ main_dish: 'Feijoada' })]);
     const user = userEvent.setup();
@@ -96,6 +118,9 @@ describe('AdminMenuWeek', () => {
       `Prato principal — Almoço de ${mondayLabel}`
     )) as HTMLInputElement;
     expect(main.value).toBe('Arroz e feijão');
+    expect(
+      (screen.getByLabelText(`Guarnição — Almoço de ${mondayLabel}`) as HTMLInputElement).value
+    ).toBe('Macarrão');
 
     await user.clear(main);
     await user.type(main, 'Feijoada');
@@ -107,8 +132,14 @@ describe('AdminMenuWeek', () => {
           date: monday,
           meal: 'almoco',
           mainDish: 'Feijoada',
-          sides: 'Salada',
+          garnish: 'Macarrão',
+          salads: '2 opções',
           dessert: undefined,
+          sides: 'Farofa',
+          itemFlags: {
+            main_dish: { lactose: true, gluten: false },
+            garnish: { lactose: false, gluten: true, animal_origin: true },
+          },
           nutritionInfo: { calorias: 650 },
         },
       ],
@@ -121,7 +152,7 @@ describe('AdminMenuWeek', () => {
       path.includes(`from=${previous.from}`)
         ? [
             entry({ date: previous.days[0], meal: 'almoco', main_dish: 'Frango' }),
-            entry({ date: previous.days[2], meal: 'cafe', main_dish: 'Pão', sides: null }),
+            entry({ date: previous.days[2], meal: 'cafe', main_dish: 'Pão', garnish: null }),
           ]
         : [entry({ meal: 'almoco', main_dish: 'Já cadastrado' })]
     );
