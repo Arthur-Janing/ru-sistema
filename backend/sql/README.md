@@ -22,6 +22,7 @@ arquivo: crie uma nova migration numerada para alterar o schema.
 | `011_create_notifications.sql`        | `notifications` (avisos enviados pelo admin) e `push_subscriptions` (aparelhos inscritos para push, sem identidade) + RLS — aditiva                       | RF15, RF14                  |
 | `012_create_evaluation_ip_limits.sql` | `evaluation_ip_limits` + função `check_and_increment_ip_limit` (3 avaliações por IP por dia, sem gravar o IP em texto puro) — aditiva                     | RF14                        |
 | `013_release_ip_limit.sql`            | função `release_ip_limit` — devolve a vaga do limite por IP quando a avaliação não foi gravada (409 duplicada, falha de upload/banco) — aditiva           | RF14                        |
+| `014_add_report_treatment.sql`        | `evaluations.treatment_*` (situação, anotação, quem/quando tratou a denúncia) + gatilho "denúncia nasce recebida" — aditiva                               | RF08, RF10, RF16            |
 
 ## Convenção para novas migrations
 

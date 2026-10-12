@@ -1,4 +1,24 @@
-import type { AnswerValue, Meal, Question, ScaleValue, YesNoValue } from '../types';
+import type {
+  AnswerValue,
+  Meal,
+  Question,
+  ReportTreatmentStatus,
+  ScaleValue,
+  YesNoValue,
+} from '../types';
+
+// RF08 — situação do tratamento de uma denúncia, na ordem do fluxo.
+export const REPORT_TREATMENT_OPTIONS: { value: ReportTreatmentStatus; label: string }[] = [
+  { value: 'recebida', label: 'Recebida' },
+  { value: 'em_apuracao', label: 'Em apuração' },
+  { value: 'resolvida', label: 'Resolvida' },
+];
+
+export const REPORT_TREATMENT_LABELS: Record<ReportTreatmentStatus, string> = {
+  recebida: 'Recebida',
+  em_apuracao: 'Em apuração',
+  resolvida: 'Resolvida',
+};
 import { MEALS } from './meals';
 
 // Regras da avaliação por dimensões usadas na tela Avaliar e no painel —

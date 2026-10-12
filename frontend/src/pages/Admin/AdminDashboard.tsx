@@ -294,7 +294,11 @@ function DashboardBody({
           </span>
           <span className="stat-card__value">{report.reports}</span>
           <span className="stat-card__hint">
-            veja no Histórico, filtrando por “Só com denúncia”
+            {report.reports === 0
+              ? 'nenhuma no período'
+              : report.reportsOpen === 0
+                ? 'todas resolvidas'
+                : `${report.reportsOpen} em aberto · veja no Histórico, filtrando por “Só com denúncia”`}
           </span>
           <Delta
             current={report.reports}

@@ -1,9 +1,22 @@
 import { Request, Response } from 'express';
 import * as evaluationsService from '../services/evaluations.service';
-import { EvaluationFilters } from '../types/evaluation';
+import {
+  EvaluationFilters,
+  REPORT_TREATMENT_STATUSES,
+  ReportTreatmentStatus,
+} from '../types/evaluation';
 import { addDays, todayInRuTimeZone } from '../utils/dates';
 import { handleServiceError } from '../utils/service-error';
-import { isValidDate, isValidMeal } from '../utils/validation';
+import { isValidDate, isValidMeal, optionalShortText } from '../utils/validation';
+
+// Anotação do tratamento da denúncia (coluna treatment_note, check no SQL).
+const MAX_TREATMENT_NOTE = 1000;
+
+function isTreatmentStatus(value: unknown): value is ReportTreatmentStatus {
+  return (
+    typeof value === 'string' && (REPORT_TREATMENT_STATUSES as readonly string[]).includes(value)
+  );
+}
 
 // Período padrão dos relatórios quando o painel não informa from/to.
 const DEFAULT_PERIOD_DAYS = 30;
@@ -51,8 +64,45 @@ export function parseFilters(query: Request['query']): EvaluationFilters | strin
     }
     filters.commentKind = query.commentKind;
   }
+  if (query.treatmentStatus !== undefined && query.treatmentStatus !== '') {
+    if (!isTreatmentStatus(query.treatmentStatus)) {
+      return "treatmentStatus deve ser 'recebida', 'em_apuracao' ou 'resolvida'";
+    }
+    filters.treatmentStatus = query.treatmentStatus;
+  }
 
   return filters;
+}
+
+// RF08 — resposta à denúncia: situação + anotação. Só admin. Só avaliações
+// com comment_kind = 'denuncia' (404 para as demais).
+export async function updateTreatment(req: Request, res: Response) {
+  const id = req.params.id as string;
+  const { status, note } = req.body ?? {};
+
+  if (!isTreatmentStatus(status)) {
+    return res
+      .status(400)
+      .json({ error: "status é obrigatório e deve ser 'recebida', 'em_apuracao' ou 'resolvida'" });
+  }
+
+  const normalizedNote = optionalShortText(note, MAX_TREATMENT_NOTE);
+  if (normalizedNote === undefined) {
+    return res
+      .status(400)
+      .json({ error: `note deve ser um texto de até ${MAX_TREATMENT_NOTE} caracteres` });
+  }
+
+  try {
+    const treatment = await evaluationsService.updateTreatment(
+      id,
+      { status, note: normalizedNote },
+      req.user!
+    );
+    return res.json(treatment);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
 }
 
 // Formulário público: perguntas ativas, motivos e janela retroativa.

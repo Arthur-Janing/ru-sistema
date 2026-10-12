@@ -266,10 +266,15 @@ export function buildReport(
   >();
   let withComment = 0;
   let reports = 0;
+  // RF08 — denúncias ainda não resolvidas (sem situação gravada = recebida)
+  let reportsOpen = 0;
 
   for (const row of rows) {
     if (row.comment) withComment += 1;
-    if (row.comment_kind === 'denuncia') reports += 1;
+    if (row.comment_kind === 'denuncia') {
+      reports += 1;
+      if ((row.treatment_status ?? 'recebida') !== 'resolvida') reportsOpen += 1;
+    }
 
     const day = days.get(row.meal_date) ?? { evaluations: 0, sums: new Map() };
     day.evaluations += 1;
@@ -323,6 +328,7 @@ export function buildReport(
     totalEvaluations: rows.length,
     withComment,
     reports,
+    reportsOpen,
     questions: questionList,
     daily,
   };
