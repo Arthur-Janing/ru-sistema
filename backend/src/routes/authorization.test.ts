@@ -91,7 +91,21 @@ vi.mock('../lib/supabase', () => {
         },
       },
     },
-    createUserAuthClient: () => ({ auth: {} }),
+    createUserAuthClient: () => ({
+      auth: {
+        refreshSession: async () => ({
+          data: {
+            session: {
+              access_token: 'token-novo',
+              refresh_token: 'refresh-novo',
+              expires_in: 3600,
+            },
+            user: { id: 'user-1', email: 'fulano@example.com' },
+          },
+          error: null,
+        }),
+      },
+    }),
   };
 });
 
@@ -328,6 +342,41 @@ describe('rotas públicas (não exigem login)', () => {
     expect(res.status).toBe(409);
   });
 
+  it('POST /evaluations repetida (409) devolve a vaga do limite por IP', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+    mocks.rpc.mockImplementation((fn: string) => {
+      if (fn === 'check_and_increment_ip_limit')
+        return Promise.resolve({ data: true, error: null });
+      if (fn === 'release_ip_limit') return Promise.resolve({ data: null, error: null });
+      return Promise.resolve({ data: null, error: { code: '23505', message: 'duplicate' } });
+    });
+
+    const res = await call('post', '/evaluations').send(evaluation());
+
+    expect(res.status).toBe(409);
+    const release = mocks.rpc.mock.calls.find(([fn]) => fn === 'release_ip_limit');
+    expect(release?.[1]).toEqual({
+      p_ip_hash: expect.stringMatching(/^ip:/),
+      p_day: todayInRuTimeZone(),
+    });
+  });
+
+  it('POST /evaluations bem-sucedida NÃO devolve a vaga do limite por IP', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+
+    const res = await call('post', '/evaluations').send(evaluation());
+
+    expect(res.status).toBe(201);
+    expect(mocks.rpc).not.toHaveBeenCalledWith('release_ip_limit', expect.anything());
+  });
+
+  it('POST /evaluations com data inexistente no calendário devolve 400, não 500', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+    const res = await call('post', '/evaluations').send(evaluation({ mealDate: '2026-02-31' }));
+    expect(res.status).toBe(400);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
   it('POST /evaluations devolve 429 quando o IP já atingiu o limite diário', async () => {
     mocks.list.mockReturnValue({ data: [comida], error: null });
     mocks.rpc.mockImplementation((fn: string) =>
@@ -410,6 +459,69 @@ describe('rotas públicas (não exigem login)', () => {
 
     const tooBig = await call('post', '/auth/login').send({ email: 'x'.repeat(200 * 1024) });
     expect(tooBig.status).toBe(413);
+  });
+});
+
+describe('respostas sempre em JSON (o frontend lê `error` do corpo)', () => {
+  it('rota inexistente devolve 404 em JSON', async () => {
+    const res = await call('get', '/nao-existe');
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Rota não encontrada' });
+  });
+
+  it('JSON malformado no body devolve 400 em JSON, não a página HTML do Express', async () => {
+    const res = await call('post', '/auth/login')
+      .set('Content-Type', 'application/json')
+      .send('{"email": "x"');
+    expect(res.status).toBe(400);
+    expect(res.headers['content-type']).toMatch(/application\/json/);
+    expect(res.body.error).toMatch(/JSON/);
+  });
+
+  it('corpo acima do limite devolve 413 em JSON', async () => {
+    const res = await call('post', '/auth/login').send({ email: 'x'.repeat(200 * 1024) });
+    expect(res.status).toBe(413);
+    expect(res.body).toEqual({ error: 'Corpo da requisição grande demais' });
+  });
+
+  it('GET /evaluations/report com `to` inválido devolve 400 (não lança ao derivar `from`)', async () => {
+    mocks.getUser.mockResolvedValue({
+      data: { user: { id: 'user-1', email: 'fulano@example.com' } },
+      error: null,
+    });
+    mocks.single.mockResolvedValue({ data: { name: 'Fulano', role: 'admin' }, error: null });
+
+    const res = await call('get', '/evaluations/report?to=abc').set(
+      'Authorization',
+      'Bearer token-valido'
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/YYYY-MM-DD/);
+  });
+});
+
+describe('POST /auth/refresh (RF12 — renovação da sessão)', () => {
+  it('sem refreshToken devolve 400', async () => {
+    const res = await call('post', '/auth/refresh').send({});
+    expect(res.status).toBe(400);
+  });
+
+  it('com refreshToken devolve a sessão nova', async () => {
+    const res = await call('post', '/auth/refresh').send({ refreshToken: 'refresh-abc' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ access_token: 'token-novo', refresh_token: 'refresh-novo' });
+  });
+});
+
+describe('POST /auth/signup valida o input', () => {
+  it.each([
+    ['e-mail inválido', { email: 'nao-e-email', password: 'senha-123', name: 'Fulano' }],
+    ['senha curta (< 8)', { email: 'a@b.co', password: '123456', name: 'Fulano' }],
+    ['nome vazio', { email: 'a@b.co', password: 'senha-123', name: '   ' }],
+    ['campos de tipo errado', { email: { x: 1 }, password: ['a'], name: 42 }],
+  ])('%s devolve 400', async (_label, body) => {
+    const res = await call('post', '/auth/signup').send(body);
+    expect(res.status).toBe(400);
   });
 });
 
@@ -591,6 +703,35 @@ describe('usuário logado com papel "admin"', () => {
       .send({ title: 'Só título' });
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/body/);
+  });
+
+  it('PATCH /auth/users/:id/role recusa alterar o próprio papel (400)', async () => {
+    const res = await call('patch', '/auth/users/user-1/role')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ role: 'usuario' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/próprio papel/);
+  });
+
+  it('POST /menu recusa sides/dessert que não sejam texto e data inexistente (400, não 500)', async () => {
+    const base = { date: '2026-09-10', meal: 'almoco', mainDish: 'Arroz e feijão' };
+
+    for (const body of [
+      { ...base, sides: 42 },
+      { ...base, dessert: { x: 1 } },
+      { ...base, mainDish: 'x'.repeat(201) },
+      { ...base, date: '2026-02-30' },
+    ]) {
+      const res = await call('post', '/menu')
+        .set('Authorization', 'Bearer token-valido')
+        .send(body);
+      expect(res.status, JSON.stringify(body).slice(0, 60)).toBe(400);
+    }
+
+    const ok = await call('post', '/menu')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ ...base, sides: '  Salada  ', dessert: '' });
+    expect(ok.status).toBe(201);
   });
 
   it('PATCH /auth/users/:id/role chega até a validação de input (400 com role inválido)', async () => {

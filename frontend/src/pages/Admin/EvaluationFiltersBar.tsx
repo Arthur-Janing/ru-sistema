@@ -14,6 +14,16 @@ interface Props {
 export function EvaluationFiltersBar({ filters, onChange, questions, showReason = true }: Props) {
   const selectedQuestion = questions.find((q) => q.id === filters.questionId);
 
+  // min/max no <input type="date"> não impedem digitar; se "De" passar de
+  // "Até" (ou vice-versa), arrasta a outra ponta junto em vez de mandar um
+  // período invertido que a API recusa com 400.
+  function changeFrom(from: string) {
+    onChange({ ...filters, from, to: filters.to < from ? from : filters.to });
+  }
+  function changeTo(to: string) {
+    onChange({ ...filters, to, from: filters.from > to ? to : filters.from });
+  }
+
   return (
     <div className="filters-bar" role="group" aria-label="Filtros">
       <div className="field">
@@ -24,7 +34,7 @@ export function EvaluationFiltersBar({ filters, onChange, questions, showReason 
           className="input"
           value={filters.from}
           max={filters.to}
-          onChange={(e) => e.target.value && onChange({ ...filters, from: e.target.value })}
+          onChange={(e) => e.target.value && changeFrom(e.target.value)}
         />
       </div>
       <div className="field">
@@ -35,7 +45,7 @@ export function EvaluationFiltersBar({ filters, onChange, questions, showReason 
           className="input"
           value={filters.to}
           min={filters.from}
-          onChange={(e) => e.target.value && onChange({ ...filters, to: e.target.value })}
+          onChange={(e) => e.target.value && changeTo(e.target.value)}
         />
       </div>
       <div className="field">

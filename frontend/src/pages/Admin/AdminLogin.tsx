@@ -7,11 +7,12 @@ import { loginErrorMessage } from '../../lib/authErrors';
 // RF12 — login real (Supabase Auth via API), sem senha fixa. Também cobre a
 // recuperação de senha (esqueci minha senha), via /auth/forgot-password.
 export function AdminLogin() {
-  const { login } = useAuth();
+  const { login, error: authError } = useAuth();
   const [mode, setMode] = useState<'login' | 'forgot'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  // começa com o aviso do AuthProvider, se houver (ex.: "Sua sessão expirou")
+  const [error, setError] = useState<string | null>(authError ?? null);
   const [submitting, setSubmitting] = useState(false);
   const [forgotSent, setForgotSent] = useState(false);
 

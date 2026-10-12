@@ -9,6 +9,10 @@ export const authRouter = Router();
 // bruta de senha e spam de contas (ver middleware/rateLimit.ts).
 authRouter.post('/signup', authLimiter, authController.signup);
 authRouter.post('/login', authLimiter, authController.login);
+// Renovação da sessão (refresh_token do login). Sem authLimiter: um painel
+// aberto renova uma vez por hora e o refresh_token não é adivinhável por
+// força bruta; o limiter do login não pode travar quem já está logado.
+authRouter.post('/refresh', authController.refresh);
 authRouter.get('/me', requireAuth, authController.me);
 
 // RF12 — recuperação de senha (Supabase Auth). Ambas públicas: a primeira só
