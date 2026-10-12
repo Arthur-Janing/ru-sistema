@@ -179,6 +179,52 @@ export async function resetPassword(accessToken: string, newPassword: string): P
   }
 }
 
+// RF12 — troca a senha do próprio usuário logado, dentro do painel. Exige a
+// senha atual: a sessão do painel se renova sozinha por tempo indeterminado
+// (refresh_token), então um aparelho destravado não pode virar troca de senha
+// sem que a pessoa prove que sabe a senha de hoje. A conferência usa o mesmo
+// cliente descartável do login (ver lib/supabase.ts); a troca em si usa a
+// service role, como na redefinição por e-mail.
+export async function changePassword(
+  user: { id: string; email: string | undefined },
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  if (!user.email) {
+    throw new ServiceError(400, 'Esta conta não tem e-mail cadastrado');
+  }
+
+  const authClient = createUserAuthClient();
+  const { error: signInError } = await authClient.auth.signInWithPassword({
+    email: user.email,
+    password: currentPassword,
+  });
+
+  if (signInError) {
+    const status = signInError.status ?? 0;
+
+    if (status === 429) {
+      throw new ServiceError(429, 'Muitas tentativas. Tente novamente em alguns minutos.');
+    }
+    if (status >= 400 && status < 500) {
+      throw new ServiceError(400, 'Senha atual incorreta');
+    }
+
+    console.error('Serviço de autenticação indisponível (troca de senha):', signInError);
+    throw new ServiceError(
+      503,
+      'Serviço de autenticação indisponível no momento. Tente novamente em instantes.'
+    );
+  }
+
+  const { error } = await supabase.auth.admin.updateUserById(user.id, { password: newPassword });
+
+  if (error) {
+    console.error('Erro ao alterar senha:', error);
+    throw new ServiceError(500, 'Não foi possível alterar a senha');
+  }
+}
+
 export interface UserWithProfile {
   id: string;
   email: string | undefined;
@@ -232,6 +278,32 @@ export async function listUsersWithProfiles(): Promise<UserWithProfile[]> {
 // usa o cliente de service role, que ignora a policy de RLS que impede um
 // usuário comum de alterar o próprio papel (ver sql/001_create_profiles.sql).
 export async function updateUserRole(id: string, role: UserRole): Promise<UserWithProfile> {
+  // Sempre resta pelo menos um admin: o controller já impede alterar o
+  // próprio papel, mas dois admins poderiam rebaixar um ao outro e ninguém
+  // mais conseguiria entrar no painel (o papel só muda por aqui).
+  if (role === 'usuario') {
+    const { data: admins, error: adminsError } = await supabase
+      .from('profiles')
+      .select('id')
+      .eq('role', 'admin');
+
+    if (adminsError) {
+      console.error('Erro ao contar admins:', adminsError);
+      throw new ServiceError(500, 'Não foi possível atualizar o papel do usuário');
+    }
+
+    const list = admins ?? [];
+    const isTargetAdmin = list.some((a) => a.id === id);
+    const othersCount = list.filter((a) => a.id !== id).length;
+
+    if (isTargetAdmin && othersCount === 0) {
+      throw new ServiceError(
+        409,
+        'Este é o único admin do sistema. Promova outra pessoa antes de rebaixá-lo.'
+      );
+    }
+  }
+
   const { data: profile, error } = await supabase
     .from('profiles')
     .update({ role })

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Bell, Send, Smartphone, Trash2, TriangleAlert } from 'lucide-react';
+import { ConfirmDialog } from '../../components/Dialog';
 import { api, ApiError } from '../../lib/api';
 import { todayISO } from '../../lib/dates';
 import type {
@@ -45,6 +46,10 @@ function isActive(n: AdminNotification, now: number): boolean {
   return n.expiresAt === null || new Date(n.expiresAt).getTime() > now;
 }
 
+// confirmação pendente: enviar o aviso escrito ou remover um já enviado
+type Pending =
+  { kind: 'send'; title: string; body: string } | { kind: 'delete'; target: AdminNotification };
+
 // RF15 Notificações — o admin escreve um aviso e envia para todo mundo: ele
 // aparece na central de avisos do app (sino no cabeçalho) e chega como
 // notificação push nos aparelhos que ativaram. Autorização de verdade no
@@ -57,6 +62,7 @@ export function AdminNotifications() {
   // relógio durante o render deixaria o componente impuro)
   const [loadedAt, setLoadedAt] = useState(0);
   const [form, setForm] = useState(emptyForm);
+  const [pending, setPending] = useState<Pending | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -80,7 +86,7 @@ export function AdminNotifications() {
     load();
   }, []);
 
-  async function handleSubmit(e: FormEvent) {
+  function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setSuccess(null);
@@ -92,12 +98,10 @@ export function AdminNotifications() {
       return;
     }
 
-    const reach =
-      push?.enabled && push.subscribers > 0
-        ? ` e como notificação em ${push.subscribers} ${push.subscribers === 1 ? 'aparelho' : 'aparelhos'}`
-        : '';
-    if (!confirm(`Enviar "${title}" para todos? O aviso aparece no app${reach}.`)) return;
+    setPending({ kind: 'send', title, body });
+  }
 
+  async function send(title: string, body: string) {
     setSending(true);
     try {
       const created = await api.post<AdminNotification>('/notifications', {
@@ -118,24 +122,28 @@ export function AdminNotifications() {
       setError(err instanceof ApiError ? err.message : 'Não foi possível enviar o aviso.');
     } finally {
       setSending(false);
+      setPending(null);
     }
   }
 
-  async function handleDelete(n: AdminNotification) {
-    if (
-      !confirm(
-        `Remover "${n.title}" da central de avisos? Notificações já entregues nos aparelhos não são apagadas.`
-      )
-    )
-      return;
+  async function remove(n: AdminNotification) {
     setError(null);
+    setSending(true);
     try {
       await api.delete(`/notifications/${n.id}`);
       setNotifications((list) => list.filter((item) => item.id !== n.id));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Não foi possível remover o aviso.');
+    } finally {
+      setSending(false);
+      setPending(null);
     }
   }
+
+  const reach =
+    push?.enabled && push.subscribers > 0
+      ? ` e como notificação em ${push.subscribers} ${push.subscribers === 1 ? 'aparelho' : 'aparelhos'}`
+      : '';
 
   return (
     <div className="split">
@@ -292,7 +300,7 @@ export function AdminNotifications() {
                   </div>
                   <button
                     className="btn btn-danger btn-sm"
-                    onClick={() => handleDelete(n)}
+                    onClick={() => setPending({ kind: 'delete', target: n })}
                     aria-label={`Remover aviso "${n.title}"`}
                     type="button"
                   >
@@ -304,6 +312,42 @@ export function AdminNotifications() {
           </ul>
         )}
       </div>
+
+      <ConfirmDialog
+        open={pending?.kind === 'send'}
+        title="Enviar aviso para todos?"
+        confirmLabel="Enviar para todos"
+        busy={sending}
+        onConfirm={() => pending?.kind === 'send' && send(pending.title, pending.body)}
+        onCancel={() => setPending(null)}
+      >
+        {pending?.kind === 'send' && (
+          <>
+            <p>
+              <strong>{pending.title}</strong>
+            </p>
+            <p className="muted">{pending.body}</p>
+            <p>O aviso aparece no app{reach}.</p>
+          </>
+        )}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={pending?.kind === 'delete'}
+        title="Remover aviso?"
+        confirmLabel="Remover"
+        danger
+        busy={sending}
+        onConfirm={() => pending?.kind === 'delete' && remove(pending.target)}
+        onCancel={() => setPending(null)}
+      >
+        {pending?.kind === 'delete' && (
+          <p>
+            “{pending.target.title}” sai da central de avisos do app. Notificações já entregues nos
+            aparelhos não são apagadas.
+          </p>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

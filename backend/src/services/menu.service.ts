@@ -33,6 +33,37 @@ export async function upsertMenuEntry(
   return data;
 }
 
+// RF01/RF02 — cadastra/atualiza várias refeições numa só ida ao banco (a
+// semana inteira do painel). Um único upsert: ou grava tudo ou nada.
+export async function upsertMenuEntries(
+  inputs: CreateMenuEntryInput[],
+  createdById: string
+): Promise<MenuEntry[]> {
+  const updatedAt = new Date().toISOString();
+  const rows = inputs.map((input) => ({
+    date: input.date,
+    meal: input.meal,
+    main_dish: input.mainDish,
+    sides: input.sides ?? null,
+    dessert: input.dessert ?? null,
+    nutrition_info: input.nutritionInfo ?? null,
+    created_by_id: createdById,
+    updated_at: updatedAt,
+  }));
+
+  const { data, error } = await supabase
+    .from('menu_entries')
+    .upsert(rows, { onConflict: 'date,meal' })
+    .select();
+
+  if (error) {
+    console.error('Erro ao salvar cardápio em lote:', error);
+    throw new ServiceError(500, 'Não foi possível salvar o cardápio da semana');
+  }
+
+  return data ?? [];
+}
+
 // RF04 — consulta de cardápio para um único dia.
 export async function findMenuByDate(date: string): Promise<MenuEntry[]> {
   const { data, error } = await supabase
