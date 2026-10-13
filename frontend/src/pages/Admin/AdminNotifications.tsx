@@ -147,12 +147,15 @@ export function AdminNotifications() {
 
   return (
     <div className="split">
-      <form onSubmit={handleSubmit} className="panel stack" noValidate>
-        <h2 style={{ fontSize: '1rem' }}>Enviar aviso</h2>
+      <form onSubmit={handleSubmit} className="panel panel--accent stack" noValidate>
+        <div className="section-head__text">
+          <h2>Enviar aviso</h2>
+          <p className="muted">Aparece no sino do app para todo mundo, na hora.</p>
+        </div>
 
         {push && (
-          <p className="muted row" style={{ gap: 'var(--space-2)', alignItems: 'flex-start' }}>
-            <Smartphone size={16} style={{ flex: 'none', marginTop: 2 }} />
+          <p className="infoline">
+            <Smartphone size={16} />
             {push.enabled
               ? `${push.subscribers} ${push.subscribers === 1 ? 'aparelho recebe' : 'aparelhos recebem'} avisos como notificação. Os demais veem no sino do app.`
               : 'Notificações no aparelho não estão configuradas no servidor — o aviso aparece só no sino do app.'}
@@ -169,7 +172,7 @@ export function AdminNotifications() {
             value={form.title}
             onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
           />
-          <span className="muted" style={{ fontSize: '0.75rem' }}>
+          <span className="field__hint">
             {form.title.length}/{MAX_TITLE}
           </span>
         </div>
@@ -184,7 +187,7 @@ export function AdminNotifications() {
             value={form.body}
             onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
           />
-          <span className="muted" style={{ fontSize: '0.75rem' }}>
+          <span className="field__hint">
             {form.body.length}/{MAX_BODY}
           </span>
         </div>
@@ -232,7 +235,7 @@ export function AdminNotifications() {
             value={form.expiresOn}
             onChange={(e) => setForm((f) => ({ ...f, expiresOn: e.target.value }))}
           />
-          <span className="muted" style={{ fontSize: '0.75rem' }}>
+          <span className="field__hint">
             Sem data, o aviso fica no sino por 30 dias ou até ser removido.
           </span>
         </div>
@@ -265,32 +268,23 @@ export function AdminNotifications() {
             <p>Nenhum aviso enviado ainda.</p>
           </div>
         ) : (
-          <ul className="stack--tight" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          <ul className="list-plain">
             {notifications.map((n) => {
               const active = isActive(n, loadedAt);
               return (
-                <li
-                  key={n.id}
-                  className="row row--between"
-                  style={{
-                    alignItems: 'flex-start',
-                    gap: 'var(--space-3)',
-                    borderBottom: '1px solid var(--color-steel)',
-                    paddingBottom: 'var(--space-2)',
-                  }}
-                >
+                <li key={n.id} className="row row--between row--start">
                   <div className="stack--tight" style={{ minWidth: 0 }}>
                     <div className="row row--wrap" style={{ gap: '0.4rem' }}>
                       <strong>{n.title}</strong>
                       {n.priority === 'importante' && (
-                        <span className="badge badge-red">Importante</span>
+                        <span className="badge badge--solid badge-red">Importante</span>
                       )}
                       <span className={active ? 'badge badge-green' : 'badge'}>
                         {active ? 'Em vigor' : 'Vencido'}
                       </span>
                     </div>
                     <p className="notif__body muted">{n.body}</p>
-                    <p className="muted" style={{ fontSize: '0.75rem' }}>
+                    <p className="muted text-xs">
                       {formatDateTime(n.createdAt)}
                       {n.createdByName && ` · por ${n.createdByName}`}
                       {n.expiresAt && ` · até ${formatDateTime(n.expiresAt)}`}
@@ -299,7 +293,7 @@ export function AdminNotifications() {
                     </p>
                   </div>
                   <button
-                    className="btn btn-danger btn-sm"
+                    className="btn btn-danger btn-sm btn-icon"
                     onClick={() => setPending({ kind: 'delete', target: n })}
                     aria-label={`Remover aviso "${n.title}"`}
                     type="button"

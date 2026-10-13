@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ClipboardCheck, Download, History, TriangleAlert } from 'lucide-react';
+import { MealIcon } from '../../components/MealIcon';
 import { api, ApiError, downloadAuthenticated } from '../../lib/api';
 import { formatDatePtBr } from '../../lib/dates';
 import {
@@ -105,13 +106,17 @@ export function AdminEvaluationsHistory({ filters, onFiltersChange, questions }:
     <div className="stack">
       <EvaluationFiltersBar filters={filters} onChange={onFiltersChange} questions={questions} />
 
-      <div className="row row--between row--wrap">
-        <h2 style={{ fontSize: '1rem' }}>
-          Histórico de avaliações
-          {rows && <span className="muted"> · {rows.length}</span>}
-        </h2>
+      <div className="section-head">
+        <div className="section-head__text">
+          <h2>Histórico de avaliações</h2>
+          <p className="muted">
+            {rows
+              ? `${rows.length} ${rows.length === 1 ? 'avaliação' : 'avaliações'} com esses filtros`
+              : 'Cada resposta com a refeição avaliada, os motivos e os comentários.'}
+          </p>
+        </div>
         <button
-          className="btn btn-sm"
+          className="btn btn-sm btn-secondary"
           onClick={handleExport}
           disabled={exporting || !rows || rows.length === 0}
         >
@@ -136,7 +141,8 @@ export function AdminEvaluationsHistory({ filters, onFiltersChange, questions }:
       {rows && rows.length === 0 && (
         <div className="empty-state panel">
           <History size={28} />
-          <p>Nenhuma avaliação com esses filtros.</p>
+          <strong>Nada por aqui</strong>
+          <p>Nenhuma avaliação com esses filtros. Tente ampliar o período.</p>
         </div>
       )}
 
@@ -145,104 +151,106 @@ export function AdminEvaluationsHistory({ filters, onFiltersChange, questions }:
           {rows.slice(0, visible).map((row) => (
             <li
               key={row.id}
-              className={`panel evaluation-item${row.comment_kind === 'denuncia' ? ' panel--report' : ''}`}
+              className={`panel panel--flush evaluation-item${row.comment_kind === 'denuncia' ? ' panel--report' : ''}`}
             >
-              <div className="row row--between row--wrap">
-                <strong>
-                  {row.comment_kind === 'denuncia' && (
-                    <span className="badge badge-red" style={{ marginRight: '0.5rem' }}>
-                      Denúncia
+              <div className="evaluation-item__head">
+                <div className="evaluation-item__title">
+                  <strong>
+                    <span className={`meal-tone--${row.meal}`}>
+                      <MealIcon meal={row.meal} size={15} />
                     </span>
+                    {MEAL_LABELS[row.meal]} de {formatDatePtBr(row.meal_date)}
+                  </strong>
+                  {row.comment_kind === 'denuncia' && (
+                    <span className="badge badge--solid badge-red">Denúncia</span>
                   )}
                   {row.treatment && (
-                    <span
-                      className={`badge badge-treatment--${row.treatment.status}`}
-                      style={{ marginRight: '0.5rem' }}
-                    >
+                    <span className={`badge badge-treatment--${row.treatment.status}`}>
                       {REPORT_TREATMENT_LABELS[row.treatment.status]}
                     </span>
                   )}
-                  {MEAL_LABELS[row.meal]} de {formatDatePtBr(row.meal_date)}
-                </strong>
-                <span className="muted" style={{ fontSize: '0.8rem' }}>
+                </div>
+                <span className="evaluation-item__when">
                   respondida em {formatDateTime(row.created_at)}
                 </span>
               </div>
-              <dl className="evaluation-item__answers">
-                {row.evaluation_answers.map((answer) => {
-                  const question = questionsById.get(answer.question_id);
-                  const negative = question ? isNegativeAnswer(question, answer.value) : false;
-                  return (
-                    <div key={answer.question_id}>
-                      <dt>{question?.dimension ?? 'Pergunta removida'}</dt>
-                      <dd>
-                        <span className={`badge ${negative ? 'badge-red' : 'badge-green'}`}>
-                          {ANSWER_LABELS[answer.value]}
-                        </span>
-                        {answer.evaluation_answer_reasons.length > 0 && (
-                          <span>
-                            {' '}
-                            {answer.evaluation_answer_reasons
-                              .map((r) => reasonLabels.get(r.reason_id) ?? '?')
-                              .join(' · ')}
+              <div className="evaluation-item__body">
+                <dl className="evaluation-item__answers">
+                  {row.evaluation_answers.map((answer) => {
+                    const question = questionsById.get(answer.question_id);
+                    const negative = question ? isNegativeAnswer(question, answer.value) : false;
+                    return (
+                      <div key={answer.question_id}>
+                        <dt>{question?.dimension ?? 'Pergunta removida'}</dt>
+                        <dd>
+                          <span className={`badge ${negative ? 'badge-red' : 'badge-green'}`}>
+                            {ANSWER_LABELS[answer.value]}
                           </span>
-                        )}
-                        {answer.detail && <em className="muted"> — “{answer.detail}”</em>}
-                      </dd>
-                    </div>
-                  );
-                })}
-              </dl>
-              {row.comment && (
-                <p
-                  className={`evaluation-item__comment${row.comment_kind === 'denuncia' ? ' evaluation-item__comment--report' : ''}`}
-                >
-                  “{row.comment}”
-                </p>
-              )}
-              {row.attachments.length > 0 && (
-                <ul className="evaluation-item__photos" aria-label="Imagens anexadas">
-                  {row.attachments.map((attachment, index) =>
-                    attachment.url ? (
-                      <li key={attachment.id}>
-                        <a
-                          href={attachment.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="evaluation-item__photo-view"
-                        >
-                          <img
-                            src={attachment.url}
-                            alt={`Imagem ${index + 1} anexada — abrir em tamanho real`}
-                            loading="lazy"
-                          />
-                        </a>
-                        {attachment.downloadUrl && (
+                          {answer.evaluation_answer_reasons.length > 0 && (
+                            <span>
+                              {' '}
+                              {answer.evaluation_answer_reasons
+                                .map((r) => reasonLabels.get(r.reason_id) ?? '?')
+                                .join(' · ')}
+                            </span>
+                          )}
+                          {answer.detail && <em className="muted"> — “{answer.detail}”</em>}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+                {row.comment && (
+                  <p
+                    className={`evaluation-item__comment${row.comment_kind === 'denuncia' ? ' evaluation-item__comment--report' : ''}`}
+                  >
+                    “{row.comment}”
+                  </p>
+                )}
+                {row.attachments.length > 0 && (
+                  <ul className="evaluation-item__photos" aria-label="Imagens anexadas">
+                    {row.attachments.map((attachment, index) =>
+                      attachment.url ? (
+                        <li key={attachment.id}>
                           <a
-                            href={attachment.downloadUrl}
-                            download
-                            className="evaluation-item__photo-download"
-                            aria-label={`Baixar imagem ${index + 1}`}
+                            href={attachment.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="evaluation-item__photo-view"
                           >
-                            <Download size={14} /> Baixar
+                            <img
+                              src={attachment.url}
+                              alt={`Imagem ${index + 1} anexada — abrir em tamanho real`}
+                              loading="lazy"
+                            />
                           </a>
-                        )}
-                      </li>
-                    ) : (
-                      <li key={attachment.id} className="muted">
-                        Imagem {index + 1} indisponível
-                      </li>
-                    )
-                  )}
-                </ul>
-              )}
-              {row.treatment && (
-                <TreatmentPanel
-                  evaluationId={row.id}
-                  treatment={row.treatment}
-                  onSaved={(t) => updateTreatment(row.id, t)}
-                />
-              )}
+                          {attachment.downloadUrl && (
+                            <a
+                              href={attachment.downloadUrl}
+                              download
+                              className="evaluation-item__photo-download"
+                              aria-label={`Baixar imagem ${index + 1}`}
+                            >
+                              <Download size={14} /> Baixar
+                            </a>
+                          )}
+                        </li>
+                      ) : (
+                        <li key={attachment.id} className="muted">
+                          Imagem {index + 1} indisponível
+                        </li>
+                      )
+                    )}
+                  </ul>
+                )}
+                {row.treatment && (
+                  <TreatmentPanel
+                    evaluationId={row.id}
+                    treatment={row.treatment}
+                    onSaved={(t) => updateTreatment(row.id, t)}
+                  />
+                )}
+              </div>
             </li>
           ))}
         </ul>
@@ -323,7 +331,7 @@ function TreatmentPanel({
           </p>
         )}
         {updatedInfo && (
-          <p className="muted" style={{ fontSize: '0.78rem' }}>
+          <p className="muted small">
             {REPORT_TREATMENT_LABELS[treatment.status]} · registrado por {updatedInfo}
           </p>
         )}
@@ -365,7 +373,7 @@ function TreatmentPanel({
           value={note}
           onChange={(e) => setNote(e.target.value)}
         />
-        <span className="muted" style={{ fontSize: '0.75rem' }}>
+        <span className="field__hint">
           {note.length}/{MAX_TREATMENT_NOTE}
         </span>
       </div>
