@@ -35,7 +35,31 @@ export async function signup({ email, password, name }: SignupInput): Promise<Si
   });
 
   if (createError || !created?.user) {
-    throw new ServiceError(400, createError?.message ?? 'Não foi possível criar o usuário');
+    // e-mail já cadastrado é o caso comum na tela de criar conta: resposta
+    // própria (409, em português) em vez da mensagem em inglês do Supabase
+    if (createError?.code === 'email_exists') {
+      throw new ServiceError(
+        409,
+        'Já existe uma conta com esse e-mail. Tente entrar ou redefinir a senha.'
+      );
+    }
+    if (createError?.code === 'weak_password') {
+      throw new ServiceError(
+        400,
+        'Senha fraca demais. Use pelo menos 8 caracteres, misturando letras e números.'
+      );
+    }
+    if (
+      createError?.code === 'email_address_invalid' ||
+      createError?.code === 'validation_failed'
+    ) {
+      throw new ServiceError(400, 'E-mail inválido.');
+    }
+    console.error('Erro ao criar usuário (auth):', createError);
+    throw new ServiceError(
+      400,
+      'Não foi possível criar a conta. Confira o e-mail e tente novamente.'
+    );
   }
 
   const { error: profileError } = await supabase.from('profiles').insert({

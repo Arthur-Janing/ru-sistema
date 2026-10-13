@@ -11,6 +11,7 @@ const REFRESH_TOKEN_KEY = 'ru_sistema_refresh_token';
 // vencido/revogado): o AuthProvider escuta e desloga com aviso, em vez de
 // cada tela mostrar "Token inválido ou expirado" e o painel seguir aberto.
 export const SESSION_EXPIRED_EVENT = 'ru-sistema:session-expired';
+export const SESSION_EXPIRED_MESSAGE = 'Sua sessão expirou. Entre novamente.';
 
 export function getAccessToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);

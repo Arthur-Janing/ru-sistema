@@ -7,10 +7,11 @@ import {
   getAccessToken,
   getRefreshToken,
   SESSION_EXPIRED_EVENT,
+  SESSION_EXPIRED_MESSAGE,
   setAccessToken,
   setRefreshToken,
 } from '../lib/api';
-import { AuthProvider, SESSION_EXPIRED_MESSAGE, useAuth } from './useAuth';
+import { AuthProvider, useAuth } from './useAuth';
 
 // RF12 — sessão ao carregar o app. O token só pode ser descartado quando o
 // backend diz que ele não vale (401/403); instabilidade do Supabase (503) ou
