@@ -95,6 +95,66 @@ describe('AdminLogin', () => {
     expect(screen.getByRole('heading', { name: 'Painel administrativo' })).toBeTruthy();
   });
 
+  it('"Criar conta" cadastra pela API e entra em seguida (conta nasce sem acesso)', async () => {
+    post.mockResolvedValue({ id: 'user-2', role: 'usuario' });
+    login.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<AdminLogin />);
+
+    await user.click(screen.getByRole('button', { name: 'Criar conta' }));
+    expect(screen.getByRole('heading', { name: 'Criar conta' })).toBeTruthy();
+
+    await user.type(screen.getByLabelText('Nome'), 'Beltrano');
+    await user.type(screen.getByLabelText('E-mail'), 'beltrano@example.com');
+    await user.type(screen.getByLabelText('Senha'), 'senha-forte-1');
+    await user.type(screen.getByLabelText('Confirmar senha'), 'senha-forte-1');
+    await user.click(screen.getByRole('button', { name: /criar conta/i }));
+
+    expect(post).toHaveBeenCalledWith(
+      '/auth/signup',
+      { name: 'Beltrano', email: 'beltrano@example.com', password: 'senha-forte-1' },
+      { auth: false }
+    );
+    expect(login).toHaveBeenCalledWith('beltrano@example.com', 'senha-forte-1');
+  });
+
+  it('"Criar conta" barra senha curta e senhas diferentes antes de chamar a API', async () => {
+    const user = userEvent.setup();
+    render(<AdminLogin />);
+
+    await user.click(screen.getByRole('button', { name: 'Criar conta' }));
+    await user.type(screen.getByLabelText('Nome'), 'Beltrano');
+    await user.type(screen.getByLabelText('E-mail'), 'beltrano@example.com');
+    await user.type(screen.getByLabelText('Senha'), 'curta');
+    await user.type(screen.getByLabelText('Confirmar senha'), 'curta');
+    await user.click(screen.getByRole('button', { name: /criar conta/i }));
+    expect(await screen.findByText(/pelo menos 8 caracteres/)).toBeTruthy();
+
+    await user.clear(screen.getByLabelText('Senha'));
+    await user.type(screen.getByLabelText('Senha'), 'senha-forte-1');
+    await user.click(screen.getByRole('button', { name: /criar conta/i }));
+    expect(await screen.findByText('As senhas não coincidem.')).toBeTruthy();
+
+    expect(post).not.toHaveBeenCalled();
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it('"Criar conta" mostra o erro da API (ex.: e-mail já cadastrado)', async () => {
+    post.mockRejectedValue(new ApiError('Já existe uma conta com esse e-mail.', 409));
+    const user = userEvent.setup();
+    render(<AdminLogin />);
+
+    await user.click(screen.getByRole('button', { name: 'Criar conta' }));
+    await user.type(screen.getByLabelText('Nome'), 'Beltrano');
+    await user.type(screen.getByLabelText('E-mail'), 'beltrano@example.com');
+    await user.type(screen.getByLabelText('Senha'), 'senha-forte-1');
+    await user.type(screen.getByLabelText('Confirmar senha'), 'senha-forte-1');
+    await user.click(screen.getByRole('button', { name: /criar conta/i }));
+
+    expect(await screen.findByText(/Já existe uma conta/)).toBeTruthy();
+    expect(login).not.toHaveBeenCalled();
+  });
+
   it('"Esqueci minha senha" mostra o erro da API (ex.: 429 rate limit)', async () => {
     post.mockRejectedValue(
       new ApiError('Muitas tentativas. Tente novamente em alguns minutos.', 429)

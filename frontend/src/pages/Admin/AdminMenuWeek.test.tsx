@@ -40,6 +40,7 @@ function entry(overrides: Partial<MenuEntry>): MenuEntry {
       main_dish: { lactose: true, gluten: false },
       garnish: { lactose: false, gluten: true, animal_origin: true },
     },
+    fixed_items: null,
     nutrition_info: { calorias: 650 },
     created_by_id: null,
     updated_at: '2026-10-05T12:00:00Z',
@@ -163,6 +164,62 @@ describe('AdminMenuWeek', () => {
         { ...feijoada, meal: 'jantar', sides: undefined, nutritionInfo: undefined },
       ],
     });
+  });
+
+  // RF01/RF02 — itens fixos ajustados só numa refeição (sql/016)
+  it('ajusta os itens fixos de uma refeição a partir da lista padrão e envia em fixedItems', async () => {
+    get.mockImplementation(async (path: string) =>
+      path.startsWith('/menu/settings')
+        ? { fixedItems: ['Arroz branco', 'Feijão'], nutritionist: '', notice: '' }
+        : []
+    );
+    post.mockResolvedValue([entry({ main_dish: 'Sopa', fixed_items: ['Feijão preto'] })]);
+    const user = userEvent.setup();
+    render(<AdminMenuWeek />);
+    await screen.findAllByPlaceholderText('Prato principal');
+    await user.click(screen.getByLabelText('Jantar com o mesmo cardápio do almoço'));
+
+    const label = `Almoço de ${mondayLabel}`;
+    // o botão só aparece com prato preenchido
+    expect(screen.queryByRole('button', { name: `Ajustar itens fixos — ${label}` })).toBeNull();
+    await user.type(screen.getByLabelText(`Prato principal — ${label}`), 'Sopa');
+    await user.click(await screen.findByRole('button', { name: `Ajustar itens fixos — ${label}` }));
+
+    const field = screen.getByLabelText(`Itens fixos — ${label}`) as HTMLTextAreaElement;
+    expect(field.value).toBe('Arroz branco\nFeijão');
+    await user.clear(field);
+    await user.type(field, 'Feijão preto');
+    await user.click(screen.getByRole('button', { name: 'Salvar semana' }));
+
+    expect(post).toHaveBeenCalledTimes(1);
+    const { entries } = post.mock.calls[0][1] as { entries: Record<string, unknown>[] };
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      meal: 'almoco',
+      mainDish: 'Sopa',
+      fixedItems: ['Feijão preto'],
+    });
+    expect(await screen.findByText('1 refeição salva.')).toBeTruthy();
+  });
+
+  it('refeição já com itens fixos próprios aparece com o campo preenchido e "Voltar ao padrão" limpa', async () => {
+    get.mockResolvedValue([entry({ fixed_items: ['Feijão preto'] })]);
+    const user = userEvent.setup();
+    render(<AdminMenuWeek />);
+
+    const label = `Almoço de ${mondayLabel}`;
+    const field = (await screen.findByLabelText(`Itens fixos — ${label}`)) as HTMLTextAreaElement;
+    expect(field.value).toBe('Feijão preto');
+    // com "jantar igual ao almoço" o jantar (não cadastrado) já contaria como alterado
+    await user.click(screen.getByLabelText('Jantar com o mesmo cardápio do almoço'));
+    expect(screen.getByText('Nenhuma alteração para salvar.')).toBeTruthy();
+
+    await user.click(
+      screen.getByRole('button', { name: `Voltar aos itens fixos padrão — ${label}` })
+    );
+
+    expect(screen.queryByLabelText(`Itens fixos — ${label}`)).toBeNull();
+    expect(screen.getByText('1 refeição alterada.')).toBeTruthy();
   });
 
   it('copia a semana anterior só para as refeições vazias', async () => {

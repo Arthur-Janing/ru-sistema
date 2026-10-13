@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { login, refreshSession } from './auth.service';
+import { login, refreshSession, signup } from './auth.service';
 
 // login() precisa distinguir "credencial inválida" (4xx do Supabase Auth) de
 // "serviço indisponível" (projeto pausado, 5xx, sem rede) — antes tudo virava
@@ -7,9 +7,20 @@ import { login, refreshSession } from './auth.service';
 
 const signInWithPassword = vi.fn();
 const refreshSessionMock = vi.fn();
+const createUser = vi.fn();
+const deleteUser = vi.fn();
+const profileInsert = vi.fn();
 
 vi.mock('../lib/supabase', () => ({
-  supabase: {},
+  supabase: {
+    auth: {
+      admin: {
+        createUser: (...a: unknown[]) => createUser(...a),
+        deleteUser: (...a: unknown[]) => deleteUser(...a),
+      },
+    },
+    from: () => ({ insert: (...a: unknown[]) => profileInsert(...a) }),
+  },
   createUserAuthClient: () => ({
     auth: { signInWithPassword, refreshSession: refreshSessionMock },
   }),
@@ -126,5 +137,60 @@ describe('refreshSession', () => {
     });
 
     await expect(refreshSession('refresh-abc')).rejects.toMatchObject({ statusCode: 503 });
+  });
+});
+
+// RF12 — criação de conta pela aba Admin: toda conta nasce como `usuario`;
+// só um admin promove depois (updateUserRole, rota admin-only).
+describe('signup', () => {
+  beforeEach(() => {
+    createUser.mockReset();
+    deleteUser.mockReset();
+    profileInsert.mockReset().mockResolvedValue({ error: null });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('cria o usuário no Auth e o perfil com papel usuario', async () => {
+    createUser.mockResolvedValue({ data: { user }, error: null });
+
+    await expect(
+      signup({ email: 'fulano@example.com', password: 'senha-forte-1', name: 'Fulano' })
+    ).resolves.toEqual({
+      id: 'user-1',
+      email: 'fulano@example.com',
+      name: 'Fulano',
+      role: 'usuario',
+    });
+
+    expect(profileInsert).toHaveBeenCalledWith({ id: 'user-1', name: 'Fulano', role: 'usuario' });
+  });
+
+  it('e-mail já cadastrado vira 409 com mensagem em português', async () => {
+    createUser.mockResolvedValue({
+      data: { user: null },
+      error: {
+        code: 'email_exists',
+        status: 422,
+        message: 'A user with this email address has already been registered',
+      },
+    });
+
+    await expect(
+      signup({ email: 'fulano@example.com', password: 'senha-forte-1', name: 'Fulano' })
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      message: expect.stringMatching(/Já existe uma conta/),
+    });
+    expect(profileInsert).not.toHaveBeenCalled();
+  });
+
+  it('se o perfil não puder ser criado, apaga o usuário do Auth (sem conta órfã)', async () => {
+    createUser.mockResolvedValue({ data: { user }, error: null });
+    profileInsert.mockResolvedValue({ error: { message: 'boom' } });
+
+    await expect(
+      signup({ email: 'fulano@example.com', password: 'senha-forte-1', name: 'Fulano' })
+    ).rejects.toMatchObject({ statusCode: 500 });
+    expect(deleteUser).toHaveBeenCalledWith('user-1');
   });
 });

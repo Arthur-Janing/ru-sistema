@@ -427,18 +427,22 @@ não há como a CIAE responder a quem denunciou. Se a CIAE quiser retorno,
 seria preciso um campo opcional de contato — que traz dado pessoal e deve
 ser decidido com ela.
 
-**Câmera ou galeria, em qualquer aparelho.** Usamos `<input type="file">`
-nativo, que funciona em todo navegador moderno sem pedir permissão de
-câmera ao site:
+**Câmera ou galeria, em qualquer aparelho.** Em todo aparelho dá pra
+escolher várias fotos de uma vez (`<input type="file" multiple>`) ou tirar
+a foto na hora:
 
 - Com tela de toque (`(any-pointer: coarse)` — celular, tablet, notebook
   touch): dois botões. "Tirar foto" usa `capture="environment"` e abre
-  direto a câmera traseira; "Escolher da galeria" abre as fotos salvas
-  (várias de uma vez).
-- Só com mouse (computador): "Escolher imagem" + arrastar e soltar. Mostrar
-  "Tirar foto" ali seria enganoso — o navegador abriria o mesmo seletor de
-  arquivos. Capturar da webcam exigiria `getUserMedia` e uma tela de câmera
-  própria; fica como evolução, se a CIAE sentir falta.
+  direto a câmera traseira do aparelho, sem pedir permissão de câmera ao
+  site; "Escolher da galeria" abre as fotos salvas (várias de uma vez).
+- Só com mouse (computador): "Tirar foto" abre a webcam num diálogo nosso
+  (`components/CameraCapture.tsx`, via `getUserMedia`), porque o navegador
+  de computador ignora o `capture` e abriria o mesmo seletor de arquivos.
+  A permissão de câmera só é pedida ao abrir o diálogo e a câmera é desligada
+  ao fechar; o quadro capturado passa pelo mesmo preparo das outras fotos
+  (redução + sem metadados). Sem webcam ou sem `getUserMedia` o botão nem
+  aparece; permissão negada mostra orientação em vez de erro genérico. Além
+  disso, "Escolher imagens" + arrastar e soltar.
 
 **Foto reduzida e sem metadados antes de sair do aparelho**
 (`frontend/src/lib/images.ts`). Foto de celular tem 5–12 MB; redesenhada num
@@ -686,3 +690,57 @@ sempre declaradas nas refeições salvas pelo painel (padrão "não"), igual ao
 quadro, e refeições anteriores à migration (sem `item_flags`) simplesmente
 não mostram os selos. Calorias e macros continuam opcionais — o RU não os
 divulga hoje, mas o campo já existia e não custa manter.
+
+**Itens fixos ajustáveis por refeição (sql/016).** A lista em `app_settings`
+continua sendo o padrão, mas o quadro real tem exceções: feijão preto numa
+quarta, sem arroz integral num feriado, e o café da manhã não tem arroz e
+feijão. Em vez de obrigar o admin a mexer na configuração global (e lembrar
+de voltar), `menu_entries.fixed_items` (jsonb, lista de textos) guarda a lista
+só daquela refeição: `null` = usa o padrão; lista (mesmo vazia) = substitui o
+padrão nessa refeição. O Cardápio público resolve
+`entry.fixed_items ?? settings.fixedItems`, e o painel ("Uma refeição" e
+"Semana inteira") tem um botão "Ajustar itens fixos" que abre o campo já
+preenchido com a lista padrão, com "Voltar ao padrão" para gravar `null` de
+novo. Mesmos limites da lista padrão (20 itens de até 60 caracteres),
+validados em `normalizeFixedItems`. Alternativa descartada: uma lista padrão
+por refeição do dia (`cafe`/`almoco`/`jantar`) em `app_settings` — resolveria
+o café da manhã, mas não as exceções pontuais, que foram o pedido.
+
+## Redesign v2: dia ou semana no cardápio, passos na avaliação, tokens no CSS
+
+Depois das telas ficarem funcionalmente completas, a apresentação foi
+refeita de ponta a ponta (`frontend/src/index.css` reescrito; mesmas classes
+mantidas onde os testes e a auditoria mobile já dependiam delas). O que
+mudou de desenho, e por quê:
+
+- **Cardápio em duas visões.** "Dia" mostra as três refeições no formato do
+  quadro do RU (cabeçalho tingido pela cor da refeição, prato principal em
+  destaque, blocos com rótulo). "Semana" mostra os 7 dias × 3 refeições
+  numa grade só com prato principal, guarnição e sobremesa — é a forma mais
+  rápida de ver a semana inteira de uma vez; tocar numa célula volta para
+  o dia. O seletor de dia ganhou três pontinhos (uma por refeição já
+  divulgada), um botão "Hoje" e o intervalo por extenso ("12 a 18 de out").
+  A página passou a usar o contêiner largo para os três cartões caberem lado
+  a lado no desktop.
+- **Avaliação em três passos numerados** (refeição, "Como foi?",
+  comentário/denúncia), com um indicador "N de M respondidas" no passo 2 e
+  um lembrete de anonimato junto do botão de envio. A pergunta "Qual
+  refeição você quer avaliar?" virou o título do passo 1; a legenda do
+  `fieldset` continua no DOM, só visualmente escondida, para o leitor de
+  tela e para o teste que busca o grupo pelo nome.
+- **Painel admin**: cabeçalho com quem está logado, abas com ícone sobre o
+  rótulo e rolagem horizontal no celular (em vez de quebrar em duas linhas),
+  KPIs com rótulo em caixa alta e cor de tom (bom/atenção/ruim) na borda
+  superior, histórico com cabeçalho por avaliação e lista de cardápios
+  agrupada por dia.
+- **Tokens no `:root`** para tipografia (`--text-xs`…`--text-3xl`), alturas
+  de controle (`--control-h`), cores derivadas (`--color-ink-soft`,
+  `--color-coffee-soft`) e utilitários (`.eyebrow`, `.section-head`,
+  `.field__hint`, `.badge--solid`, `.btn-icon`, `.btn-secondary`), para
+  tirar os `style={{ fontSize }}` espalhados pelas telas.
+- Continua sem sombras suaves e sem cantos muito arredondados (CLAUDE.md):
+  a hierarquia vem de faixas tingidas, bordas finas e tipografia.
+
+Verificação: testes do frontend (155) passando, `tsc` limpo, e screenshots
+em 390/768/1366 px (puppeteer-core, fora do repositório) sem overflow
+horizontal nem erro de console.

@@ -183,3 +183,72 @@ describe('AdminMenuManager — guarnição, saladas e marcações', () => {
     expect(lastPostBody().garnish).toBeUndefined();
   });
 });
+
+// RF01/RF02 — itens fixos ajustados só numa refeição (sql/016): o campo
+// começa com a lista padrão de "Configurações" e vai em fixedItems; sem
+// ajustar, fixedItems não é enviado (a refeição usa a lista padrão).
+describe('AdminMenuManager — itens fixos desta refeição', () => {
+  const settings = {
+    fixedItems: ['Arroz branco', 'Arroz integral', 'Feijão'],
+    nutritionist: '',
+    notice: '',
+  };
+
+  beforeEach(() => {
+    get.mockReset();
+    post.mockReset();
+    get.mockImplementation(async (path: string) =>
+      path.startsWith('/menu/settings') ? settings : []
+    );
+    post.mockResolvedValue({});
+  });
+  afterEach(cleanup);
+
+  it('sem ajustar, não envia fixedItems', async () => {
+    const user = userEvent.setup();
+    render(<AdminMenuManager />);
+
+    await user.type(screen.getByLabelText('Prato principal'), 'Frango grelhado');
+    await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
+
+    await screen.findByText(/Cardápio salvo/);
+    expect(lastPostBody().fixedItems).toBeUndefined();
+  });
+
+  it('"Ajustar itens fixos" começa com a lista padrão e envia a lista editada', async () => {
+    const user = userEvent.setup();
+    render(<AdminMenuManager />);
+
+    await user.type(screen.getByLabelText('Prato principal'), 'Feijoada');
+    await user.click(await screen.findByRole('button', { name: /Ajustar itens fixos/ }));
+
+    const field = (await screen.findByLabelText(/^Itens fixos — /)) as HTMLTextAreaElement;
+    expect(field.value).toBe('Arroz branco\nArroz integral\nFeijão');
+
+    await user.clear(field);
+    await user.type(field, 'Arroz branco{enter}Feijão preto{enter}{enter}');
+    await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
+
+    await screen.findByText(/Cardápio salvo/);
+    // almoço + jantar igual: os dois levam a lista ajustada
+    const { entries } = post.mock.calls[0][1] as { entries: Record<string, unknown>[] };
+    expect(entries[0].fixedItems).toEqual(['Arroz branco', 'Feijão preto']);
+    expect(entries[1].fixedItems).toEqual(['Arroz branco', 'Feijão preto']);
+  });
+
+  it('"Voltar ao padrão" volta a não enviar fixedItems', async () => {
+    const user = userEvent.setup();
+    render(<AdminMenuManager />);
+
+    await user.type(screen.getByLabelText('Prato principal'), 'Feijoada');
+    await user.click(await screen.findByRole('button', { name: /Ajustar itens fixos/ }));
+    await user.type(await screen.findByLabelText(/^Itens fixos — /), '{enter}Farofa');
+    await user.click(screen.getByRole('button', { name: /Voltar aos itens fixos padrão/ }));
+
+    expect(screen.queryByLabelText(/^Itens fixos — /)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
+
+    await screen.findByText(/Cardápio salvo/);
+    expect(lastPostBody().fixedItems).toBeUndefined();
+  });
+});
