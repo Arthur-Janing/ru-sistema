@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { api, ApiError } from '../../lib/api';
+import { initials } from '../../lib/text';
 import type { EvaluationFilters, Question } from '../../types';
 import { AdminLogin } from './AdminLogin';
 import { AdminMenuManager } from './AdminMenuManager';
@@ -77,50 +78,83 @@ export function AdminPage() {
     return <AdminLogin />;
   }
 
+  // Conta criada pela tela "Criar conta" (ou qualquer conta sem papel admin):
+  // explica o próximo passo em vez de só negar — só um admin libera o acesso.
   if (user.role !== 'admin') {
     return (
-      <div className="page">
+      <div className="auth">
+        <div className="auth__head">
+          <span className="brand-mark brand-mark--lg" aria-hidden="true">
+            RU
+          </span>
+          <h1>Acesso pendente</h1>
+        </div>
         <p className="notice notice--error">
           <ShieldAlert size={18} />
-          Sua conta ({user.name}) não tem acesso ao painel administrativo.
+          Sua conta ({user.name}) ainda não tem acesso ao painel administrativo.
         </p>
-        <button className="btn" onClick={logout}>
-          <LogOut size={16} /> Sair
-        </button>
+        <div className="panel panel--accent stack">
+          <p>
+            Para liberar o acesso, peça a alguém que já administra o painel para promover a sua
+            conta na aba <strong>Usuários</strong>. Depois disso, é só entrar de novo.
+          </p>
+          {user.email && (
+            <p className="muted">
+              Informe o e-mail cadastrado: <strong>{user.email}</strong>
+            </p>
+          )}
+          <button className="btn btn-secondary" onClick={logout}>
+            <LogOut size={16} /> Sair
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="page page--wide">
-      <header className="page-head row row--between row--wrap">
-        <div>
+      <header className="admin-head">
+        <div className="page-head__text">
+          <span className="eyebrow eyebrow--blue">Gestão do RU · CIAE</span>
           <h1>Painel administrativo</h1>
-          <p className="muted">Olá, {user.name}</p>
         </div>
-        <div className="row row--wrap">
-          <button className="btn" type="button" onClick={() => setChangingPassword(true)}>
-            <KeyRound size={16} /> Trocar senha
-          </button>
-          <button className="btn" type="button" onClick={logout}>
-            <LogOut size={16} /> Sair
-          </button>
+        <div className="admin-head__user">
+          <span className="avatar-chip" aria-hidden="true">
+            {initials(user.name) || '?'}
+          </span>
+          <div className="admin-head__who">
+            <strong>{user.name}</strong>
+            <span>Administrador</span>
+          </div>
+          <div className="admin-head__actions">
+            <button
+              className="btn btn-sm btn-secondary"
+              type="button"
+              onClick={() => setChangingPassword(true)}
+            >
+              <KeyRound size={16} /> Trocar senha
+            </button>
+            <button className="btn btn-sm btn-secondary" type="button" onClick={logout}>
+              <LogOut size={16} /> Sair
+            </button>
+          </div>
         </div>
       </header>
 
       <ChangePasswordDialog open={changingPassword} onClose={() => setChangingPassword(false)} />
 
-      {/* .admin-tabs quebra em linhas no celular (ver index.css) — antes era uma
-          faixa com rolagem horizontal escondida, e as últimas abas sumiam */}
+      {/* .admin-tabs rola na horizontal no celular (todas as abas alcançáveis
+          com um deslize, ícone sobre o rótulo) e vira linha de abas no desktop */}
       <div className="admin-tabs" role="group" aria-label="Seções do painel">
         {TABS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
+            type="button"
             onClick={() => setTab(id)}
             aria-pressed={tab === id}
-            className="btn admin-tabs__tab"
+            className="admin-tabs__tab"
           >
-            <Icon size={16} /> {label}
+            <Icon size={18} aria-hidden="true" /> {label}
           </button>
         ))}
       </div>
