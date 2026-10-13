@@ -135,7 +135,7 @@ export function NotificationCenter({
                   </div>
                   <p className="notif__body">{n.body}</p>
                   <div className="row row--between row--wrap" style={{ gap: 'var(--space-2)' }}>
-                    <time className="muted" dateTime={n.createdAt} style={{ fontSize: '0.75rem' }}>
+                    <time className="muted text-xs" dateTime={n.createdAt}>
                       {formatWhen(n.createdAt)}
                       {highlighted.includes(n.id) && ' · novo'}
                     </time>

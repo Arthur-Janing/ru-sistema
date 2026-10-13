@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { dishFlagChips, garnishFlagChips, type FlagChip } from '../lib/menuFlags';
 import { formatAllergens, formatNutritionSummary } from '../lib/nutrition';
 import type { MenuEntry } from '../types';
@@ -20,10 +21,18 @@ function FlagChips({ chips }: { chips: FlagChip[] }) {
   );
 }
 
-function Block({ label, children }: { label: string; children: React.ReactNode }) {
+function Block({
+  label,
+  main = false,
+  children,
+}: {
+  label: string;
+  main?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div>
-      <span className="meal-card__block-label">{label}</span>
+    <div className={`menu-block${main ? ' menu-block--main' : ''}`}>
+      <span className="menu-block__label">{label}</span>
       {children}
     </div>
   );
@@ -47,7 +56,7 @@ export function MenuEntryDetails({
           <p className="muted">{fixedItems.join(' · ')}</p>
         </Block>
       )}
-      <Block label="Prato principal">
+      <Block label="Prato principal" main>
         <p className="meal-card__dish">{entry.main_dish}</p>
         <FlagChips chips={dishFlagChips(entry.item_flags?.main_dish)} />
       </Block>
@@ -72,8 +81,12 @@ export function MenuEntryDetails({
           <p>{entry.dessert}</p>
         </Block>
       )}
-      {nutritionSummary && <p className="muted">{nutritionSummary}</p>}
-      {allergens && <p className="muted">Alérgenos: {allergens}</p>}
+      {(nutritionSummary || allergens) && (
+        <div className="meal-card__nutrition">
+          {nutritionSummary && <p>{nutritionSummary}</p>}
+          {allergens && <p>Alérgenos: {allergens}</p>}
+        </div>
+      )}
     </div>
   );
 }

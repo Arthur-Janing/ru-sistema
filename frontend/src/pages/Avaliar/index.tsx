@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CircleCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheckBig, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { getDeviceId, isNegativeAnswer, type MealOption } from '../../lib/evaluation';
 import type { PreparedImage } from '../../lib/images';
@@ -61,9 +61,35 @@ function validate(
   return errors.meal || errors.note || Object.keys(errors.questions).length > 0 ? errors : null;
 }
 
+// Cabeçalho numerado de cada passo do formulário.
+function StepHead({
+  number,
+  title,
+  titleId,
+  description,
+}: {
+  number: number;
+  title: string;
+  titleId?: string;
+  description?: string;
+}) {
+  return (
+    <div className="step__head">
+      <span className="step__num" aria-hidden="true">
+        {number}
+      </span>
+      <div className="step__text">
+        <h2 id={titleId}>{title}</h2>
+        {description && <p className="muted">{description}</p>}
+      </div>
+    </div>
+  );
+}
+
 // RF05 Pesquisa de Satisfação / RF06–RF07 Avaliação do café, almoço e jantar /
 // RF08 Comentários / RF14 Pesquisa Anônima — avaliação por dimensões em
-// poucos toques, pensada para abrir pelo QR Code no RU.
+// poucos toques, pensada para abrir pelo QR Code no RU. Três passos
+// numerados: refeição, perguntas (com progresso) e comentário/denúncia.
 export function AvaliarPage() {
   const [form, setForm] = useState<EvaluationForm | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -189,16 +215,21 @@ export function AvaliarPage() {
   if (done) {
     return (
       <div className="page">
-        <div className="panel stack" role="status">
-          <p className="notice notice--success">
-            <CircleCheck size={18} />
-            {sentReport
-              ? 'Avaliação e denúncia enviadas. A equipe que acompanha o RU vai analisar — obrigado por avisar!'
-              : 'Avaliação enviada. Obrigado por ajudar a melhorar o RU!'}
-          </p>
-          <button type="button" className="btn" onClick={reset}>
-            Avaliar outra refeição
-          </button>
+        <div className="panel panel--accent" role="status">
+          <div className="done-hero">
+            <span className="done-hero__icon" aria-hidden="true">
+              <CircleCheckBig size={36} />
+            </span>
+            <h2>{sentReport ? 'Avaliação e denúncia enviadas' : 'Avaliação enviada'}</h2>
+            <p>
+              {sentReport
+                ? 'A equipe que acompanha o RU vai analisar — obrigado por avisar!'
+                : 'Obrigado por ajudar a melhorar o RU!'}
+            </p>
+            <button type="button" className="btn btn-secondary" onClick={reset}>
+              Avaliar outra refeição
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -209,18 +240,31 @@ export function AvaliarPage() {
     (errors?.note ? 1 : 0) +
     Object.values(errors?.questions ?? {}).filter((e) => e.value || e.reasons).length;
 
+  const answeredCount = form.questions.filter((q) => answers[q.id]?.value).length;
+  const totalQuestions = form.questions.length;
+  const progressPercent = totalQuestions > 0 ? (answeredCount / totalQuestions) * 100 : 0;
+
   return (
     <div className="page">
       <header className="page-head">
-        <h1>Avaliar ou denunciar</h1>
-        <p className="muted">
-          Avalie a refeição em menos de um minuto e, se precisar, registre uma denúncia com fotos no
-          final. É anônimo: não guardamos quem respondeu.
-        </p>
+        <div className="page-head__text">
+          <span className="eyebrow eyebrow--blue">Pesquisa de satisfação · anônima</span>
+          <h1>Avaliar ou denunciar</h1>
+          <p className="lead">
+            Avalie a refeição em menos de um minuto e, se precisar, registre uma denúncia com fotos
+            no final. Não guardamos quem respondeu.
+          </p>
+        </div>
       </header>
 
       <form key={attempt} onSubmit={handleSubmit} className="stack" noValidate>
-        <section className="panel">
+        <section className="panel step" aria-labelledby="passo-refeicao">
+          <StepHead
+            number={1}
+            title="Qual refeição você quer avaliar?"
+            titleId="passo-refeicao"
+            description="Sugerimos as mais recentes; dá para escolher outra dentro do prazo."
+          />
           <MealPicker
             today={form.today}
             retroDays={form.retroDays}
@@ -233,13 +277,23 @@ export function AvaliarPage() {
           />
         </section>
 
-        <section className="panel stack" aria-labelledby="perguntas-titulo">
-          <h2 id="perguntas-titulo" style={{ fontSize: '1rem' }}>
-            Como foi?
-          </h2>
-          <p className="muted" style={{ fontSize: '0.85rem' }}>
-            Responda o que quiser — só as marcadas com * são obrigatórias.
-          </p>
+        <section className="panel step" aria-labelledby="perguntas-titulo">
+          <StepHead
+            number={2}
+            title="Como foi?"
+            titleId="perguntas-titulo"
+            description="Responda o que quiser — só as marcadas com * são obrigatórias."
+          />
+          {totalQuestions > 0 && (
+            <div className="progress" aria-live="polite">
+              <span>
+                {answeredCount} de {totalQuestions} respondidas
+              </span>
+              <span className="progress__bar" aria-hidden="true">
+                <span style={{ width: `${progressPercent}%` }} />
+              </span>
+            </div>
+          )}
           {form.questions.map((question) => (
             <QuestionField
               key={question.id}
@@ -278,13 +332,19 @@ export function AvaliarPage() {
           )}
         </div>
 
-        <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
-          {submitting
-            ? 'Enviando…'
-            : note.kind === 'denuncia'
-              ? 'Enviar avaliação e denúncia'
-              : 'Enviar avaliação'}
-        </button>
+        <div className="submit-bar">
+          <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={submitting}>
+            {submitting
+              ? 'Enviando…'
+              : note.kind === 'denuncia'
+                ? 'Enviar avaliação e denúncia'
+                : 'Enviar avaliação'}
+          </button>
+          <p className="submit-bar__note">
+            <ShieldCheck size={16} aria-hidden="true" />
+            Resposta anônima: não pedimos nome, matrícula nem e-mail.
+          </p>
+        </div>
       </form>
     </div>
   );

@@ -196,9 +196,12 @@ function DashboardBody({
   );
 
   const toolbar = (
-    <div className="row row--between row--wrap no-print">
-      <span className="muted">Comparado com o período anterior ({previousLabel}).</span>
-      <button type="button" className="btn btn-sm" onClick={() => window.print()}>
+    <div className="section-head no-print">
+      <div className="section-head__text">
+        <h2>Visão geral</h2>
+        <p className="muted">Comparado com o período anterior ({previousLabel}).</p>
+      </div>
+      <button type="button" className="btn btn-sm btn-secondary" onClick={() => window.print()}>
         <Printer size={16} /> Salvar em PDF
       </button>
     </div>
@@ -210,6 +213,7 @@ function DashboardBody({
         {printHeader}
         {toolbar}
         <div className="empty-state panel">
+          <strong>Sem avaliações</strong>
           <p>Nenhuma avaliação neste período ({scope}).</p>
         </div>
       </>
@@ -242,9 +246,7 @@ function DashboardBody({
 
       <div className="stat-grid">
         <div className="stat-card">
-          <span className="badge badge-mustard" style={{ alignSelf: 'flex-start' }}>
-            Avaliações
-          </span>
+          <span className="stat-card__label">Avaliações</span>
           <span className="stat-card__value">{report.totalEvaluations}</span>
           <span className="stat-card__hint">{scope}</span>
           <Delta
@@ -254,10 +256,8 @@ function DashboardBody({
           />
         </div>
         {overall && (
-          <div className="stat-card">
-            <span className="badge badge-green" style={{ alignSelf: 'flex-start' }}>
-              {overall.dimension}
-            </span>
+          <div className="stat-card stat-card--good">
+            <span className="stat-card__label">{overall.dimension}</span>
             <span className="stat-card__value">{overall.average?.toFixed(2)}</span>
             <span className="stat-card__hint">média de 1 (Péssimo) a 5 (Ótimo)</span>
             <Delta
@@ -267,10 +267,8 @@ function DashboardBody({
             />
           </div>
         )}
-        <div className="stat-card">
-          <span className="badge badge-red" style={{ alignSelf: 'flex-start' }}>
-            Respostas negativas
-          </span>
+        <div className="stat-card stat-card--warn">
+          <span className="stat-card__label">Respostas negativas</span>
           <span className="stat-card__value">{percent(negatives, answered)}%</span>
           <span className="stat-card__hint">
             {negatives} de {answered} respostas · {report.withComment} com comentário
@@ -288,10 +286,8 @@ function DashboardBody({
             higherIsBetter={false}
           />
         </div>
-        <div className="stat-card">
-          <span className="badge badge-red" style={{ alignSelf: 'flex-start' }}>
-            Denúncias
-          </span>
+        <div className="stat-card stat-card--bad">
+          <span className="stat-card__label">Denúncias</span>
           <span className="stat-card__value">{report.reports}</span>
           <span className="stat-card__hint">
             {report.reports === 0
@@ -314,9 +310,7 @@ function DashboardBody({
       <section className="panel stack" aria-labelledby="recorrencias-titulo">
         <div className="panel-head">
           <h2 id="recorrencias-titulo">O que aconteceu nas respostas negativas</h2>
-          <span className="muted" style={{ fontSize: '0.8rem' }}>
-            {scope}
-          </span>
+          <span className="muted small">{scope}</span>
         </div>
         {withProblems.length === 0 ? (
           <p className="muted">Nenhuma resposta negativa no período.</p>
@@ -330,8 +324,9 @@ function DashboardBody({
       <section className="panel">
         <div className="panel-head">
           <h2>Avaliações por dia da refeição</h2>
+          <span className="muted small">quantas respostas cada dia recebeu</span>
         </div>
-        <div style={{ width: '100%', height: 220 }}>
+        <div className="chart-box" style={{ height: 220 }}>
           <ResponsiveContainer>
             <BarChart
               data={report.daily.map((d) => ({ ...d, label: shortDate(d.date) }))}
@@ -504,9 +499,7 @@ function Recurrence({ question }: { question: QuestionReport }) {
         </span>
       </h3>
       {question.reasons.length === 0 ? (
-        <p className="muted" style={{ fontSize: '0.85rem' }}>
-          Sem motivo informado.
-        </p>
+        <p className="muted small">Sem motivo informado.</p>
       ) : (
         <ul className="recurrence__list">
           {question.reasons.map((reason) => (
@@ -542,11 +535,9 @@ function TrendPanel({ report, question }: { report: EvaluationReport; question: 
             {isScale ? '(média diária, 1 a 5)' : '(% diário sem problema)'}
           </span>
         </h2>
-        <span className="muted" style={{ fontSize: '0.8rem' }}>
-          Troque o indicador no filtro acima
-        </span>
+        <span className="muted small">Troque o indicador no filtro acima</span>
       </div>
-      <div style={{ width: '100%', height: 240 }}>
+      <div className="chart-box" style={{ height: 240 }}>
         <ResponsiveContainer>
           <LineChart data={data} margin={{ left: -20, right: 8 }}>
             <CartesianGrid stroke={colors.steel} strokeDasharray="3 3" vertical={false} />

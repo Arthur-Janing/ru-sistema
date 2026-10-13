@@ -14,8 +14,8 @@ interface Props {
   onImagesChange: (images: PreparedImage[]) => void;
 }
 
-// Fim da avaliação: elogio/sugestão/comentário OU denúncia, com fotos
-// opcionais nos dois casos. A denúncia exige descrição.
+// Fim da avaliação (passo 3): elogio/sugestão/comentário OU denúncia, com
+// fotos opcionais nos dois casos. A denúncia exige descrição.
 export function FinalNote({
   kind,
   text,
@@ -29,12 +29,20 @@ export function FinalNote({
 
   return (
     <section
-      className={`panel stack${isReport ? ' panel--report' : ''}`}
+      className={`panel step${isReport ? ' panel--report' : ''}`}
       aria-labelledby="final-titulo"
     >
-      <h2 id="final-titulo" style={{ fontSize: '1rem' }}>
-        Comentário ou denúncia
-      </h2>
+      <div className="step__head">
+        <span className="step__num" aria-hidden="true">
+          3
+        </span>
+        <div className="step__text">
+          <h2 id="final-titulo">Comentário ou denúncia</h2>
+          <p className="muted">
+            Opcional. Elogio, sugestão ou comentário — ou uma denúncia, com fotos se quiser.
+          </p>
+        </div>
+      </div>
 
       <ChoiceGroup<CommentKind>
         name="tipo-texto"
@@ -78,7 +86,7 @@ export function FinalNote({
             {error}
           </p>
         )}
-        <span className="muted" style={{ alignSelf: 'flex-end', fontSize: '0.75rem' }}>
+        <span className="field__count">
           {text.length}/{COMMENT_MAX}
           {isReport && text.trim().length < REPORT_MIN ? ` · mínimo ${REPORT_MIN}` : ''}
         </span>
@@ -89,7 +97,7 @@ export function FinalNote({
         <AttachmentPicker id="anexos" value={images} onChange={onImagesChange} />
       </div>
 
-      <p id="comentario-aviso" className="muted" style={{ fontSize: '0.8rem' }}>
+      <p id="comentario-aviso" className="field__hint">
         {isReport
           ? 'A denúncia vai para a equipe que acompanha o RU (CIAE) e continua anônima. '
           : 'Não escreva dados pessoais. '}

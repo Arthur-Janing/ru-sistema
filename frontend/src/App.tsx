@@ -10,17 +10,9 @@ import { ResetPassword } from './pages/Admin/ResetPassword';
 import { useMenuNotifications } from './hooks/useMenuNotifications';
 import { useNotifications } from './hooks/useNotifications';
 import { useAuth } from './hooks/useAuth';
+import { initials } from './lib/text';
 
 export type Tab = 'cardapio' | 'avaliar' | 'admin';
-
-function initials(name: string) {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join('');
-}
 
 // RF12 — o link de redefinição de senha do Supabase Auth abre o app com
 // #access_token=...&type=recovery na URL (fluxo implícito, sem o frontend
@@ -86,15 +78,20 @@ export default function App() {
       </div>
 
       <header className="appheader">
-        <div className="brand">
+        <button
+          type="button"
+          className="brand"
+          onClick={() => setTab('cardapio')}
+          aria-label="RU Sistema — ir para o cardápio"
+        >
           <span className="brand-mark" aria-hidden="true">
             RU
           </span>
-          <div className="brand-text">
+          <span className="brand-text" aria-hidden="true">
             <strong>RU Sistema</strong>
             <span>UFSC · Campus Araranguá</span>
-          </div>
-        </div>
+          </span>
+        </button>
 
         <div className="header-actions">
           {user && (

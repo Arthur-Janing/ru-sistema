@@ -9,41 +9,21 @@ interface NotificationBannerProps {
 // cardápio novo é publicado (ver useMenuNotifications).
 export function NotificationBanner({ onView, onDismiss }: NotificationBannerProps) {
   return (
-    <div
-      role="status"
-      className="row row--between row--wrap"
-      style={{
-        gap: 'var(--space-3)',
-        padding: '0.6rem var(--space-4)',
-        background: 'var(--color-mustard)',
-        color: 'var(--color-charcoal)',
-        borderBottom: '1px solid var(--color-charcoal)',
-      }}
-    >
-      <div className="row" style={{ gap: 'var(--space-2)' }}>
-        <Bell size={18} />
-        <span style={{ fontWeight: 600 }}>Novo cardápio publicado</span>
+    <div role="status" className="banner">
+      <div className="banner__text">
+        <Bell size={18} aria-hidden="true" />
+        <span>Novo cardápio publicado</span>
       </div>
 
-      <div className="row" style={{ gap: 'var(--space-2)' }}>
-        <button
-          type="button"
-          onClick={onView}
-          className="btn btn-sm"
-          style={{
-            borderColor: 'var(--color-charcoal)',
-            background: 'var(--color-charcoal)',
-            color: 'var(--color-mustard)',
-          }}
-        >
+      <div className="banner__actions">
+        <button type="button" onClick={onView} className="btn btn-sm">
           Ver cardápio
         </button>
         <button
           type="button"
           onClick={onDismiss}
           aria-label="Dispensar aviso"
-          className="btn btn-sm btn-ghost"
-          style={{ borderColor: 'transparent', color: 'var(--color-charcoal)' }}
+          className="btn btn-sm btn-icon btn-ghost"
         >
           <X size={18} />
         </button>
