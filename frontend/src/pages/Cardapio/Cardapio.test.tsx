@@ -34,6 +34,7 @@ function entry(overrides: Partial<MenuEntry>): MenuEntry {
     salads: null,
     dessert: null,
     item_flags: null,
+    fixed_items: null,
     nutrition_info: null,
     created_by_id: null,
     updated_at: '2026-09-10T12:00:00Z',
@@ -102,6 +103,25 @@ describe('CardapioPage', () => {
         'Cardápio sujeito a alteração. · Nutricionista responsável: Cristine Arcaro CRN 12532P'
       )
     ).toBeTruthy();
+  });
+
+  // RF03 — a refeição pode trazer a própria lista de itens fixos (sql/016)
+  it('refeição com itens fixos próprios mostra a lista dela, não a padrão', async () => {
+    mockMenu([entry({ fixed_items: ['Arroz branco', 'Feijão preto'] })]);
+    render(<CardapioPage />);
+
+    const card = (await screen.findByText('Arroz e feijão')).closest('.meal-card') as HTMLElement;
+    expect(within(card).getByText('Arroz branco · Feijão preto')).toBeTruthy();
+    expect(within(card).queryByText(/Proteína vegetal/)).toBeNull();
+  });
+
+  it('refeição com lista de itens fixos vazia não mostra o bloco "Fixo"', async () => {
+    mockMenu([entry({ meal: 'cafe', main_dish: 'Pão com ovos', fixed_items: [] })]);
+    render(<CardapioPage />);
+
+    const card = (await screen.findByText('Pão com ovos')).closest('.meal-card') as HTMLElement;
+    expect(within(card).queryByText('Fixo')).toBeNull();
+    expect(within(card).queryByText(/Arroz branco/)).toBeNull();
   });
 
   it('entrada antiga sem as marcações não mostra chips nem bloco de guarnição', async () => {

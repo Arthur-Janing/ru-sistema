@@ -53,6 +53,8 @@ export interface MenuEntry {
   salads: string | null;
   dessert: string | null;
   item_flags: MenuItemFlags | null;
+  // itens fixos só desta refeição (sql/016); null = lista padrão de MenuSettings
+  fixed_items: string[] | null;
   nutrition_info: Record<string, unknown> | null;
   created_by_id: string | null;
   created_at: string;
@@ -69,11 +71,14 @@ export interface CreateMenuEntryInput {
   salads?: string | null;
   dessert?: string | null;
   itemFlags?: MenuItemFlags | null;
+  // ausente/null = usa os itens fixos padrão; lista (mesmo vazia) = só nesta refeição
+  fixedItems?: string[] | null;
   nutritionInfo?: NutritionInfo | null;
 }
 
 // Configurações do cardápio (app_settings, sql/015): itens servidos todo
-// dia, nutricionista responsável (nome + CRN) e aviso no topo do cardápio.
+// dia (padrão — cada refeição pode trocar a lista, sql/016), nutricionista
+// responsável (nome + CRN) e aviso no topo do cardápio.
 export interface MenuSettings {
   fixedItems: string[];
   nutritionist: string;

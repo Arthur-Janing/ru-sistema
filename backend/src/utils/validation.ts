@@ -55,6 +55,30 @@ export function optionalShortText(value: unknown, max: number): string | null | 
   return trimmed === '' ? null : trimmed;
 }
 
+// Itens fixos do cardápio (lista padrão em PUT /menu/settings e a lista
+// ajustada de uma refeição em POST /menu): ausente/null vira null; lista de
+// textos curtos e não vazios vira a lista com cada item aparado; qualquer
+// outra coisa (não é lista, item vazio, item longo demais, lista grande
+// demais) é inválida (undefined). Lista vazia é válida: "sem itens fixos
+// nesta refeição" (café da manhã, por exemplo).
+export function normalizeFixedItems(
+  value: unknown,
+  maxItems: number,
+  maxLength: number
+): string[] | null | undefined {
+  if (value === undefined || value === null) return null;
+  if (!Array.isArray(value) || value.length > maxItems) return undefined;
+
+  const items: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || item.length > maxLength) return undefined;
+    const trimmed = item.trim();
+    if (trimmed === '') return undefined;
+    items.push(trimmed);
+  }
+  return items;
+}
+
 export function isValidRating(rating: unknown): rating is number {
   return typeof rating === 'number' && Number.isInteger(rating) && rating >= 1 && rating <= 5;
 }
