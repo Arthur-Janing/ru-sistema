@@ -98,9 +98,9 @@ export function AdminQuestions({ questions, onQuestionsChange }: Props) {
       <SettingsPanel />
 
       <div className="row row--between row--wrap">
-        <h2 style={{ fontSize: '1rem' }}>Perguntas da avaliação</h2>
+        <h2>Perguntas da avaliação</h2>
       </div>
-      <p className="muted" style={{ fontSize: '0.85rem' }}>
+      <p className="muted small">
         A ordem aqui é a ordem no formulário. Perguntas desativadas somem do formulário, mas as
         respostas antigas continuam no histórico e nos relatórios. Para mudar o sentido de uma
         pergunta, crie outra e desative a antiga — assim o histórico não mistura coisas diferentes.
@@ -473,7 +473,7 @@ function NewQuestionForm({
 
   return (
     <form className="panel stack" onSubmit={submit}>
-      <h3 style={{ fontSize: '0.95rem' }}>Nova pergunta</h3>
+      <h3>Nova pergunta</h3>
       <div className="grid-2">
         <div className="field">
           <label htmlFor="nova-dimensao">Indicador (nome curto)</label>

@@ -22,6 +22,7 @@ function entry(date: string): MenuEntry {
     salads: null,
     dessert: null,
     item_flags: null,
+    fixed_items: null,
     nutrition_info: null,
     created_by_id: null,
     updated_at: '2026-10-05T12:00:00Z',

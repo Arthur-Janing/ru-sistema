@@ -31,7 +31,8 @@ interface MealPickerProps {
 
 // "Qual refeição você quer avaliar?" — a refeição avaliada é separada do
 // momento da resposta: sugere as mais prováveis pela hora, mas deixa
-// escolher qualquer refeição dentro da janela retroativa.
+// escolher qualquer refeição dentro da janela retroativa. A pergunta é o
+// título do passo (AvaliarPage); aqui a legenda fica só para o leitor de tela.
 export function MealPicker({ today, retroDays, value, onChange, error }: MealPickerProps) {
   const suggestions = useMemo(
     () => suggestMeals(today, new Date().getHours(), retroDays),
@@ -64,6 +65,7 @@ export function MealPicker({ today, retroDays, value, onChange, error }: MealPic
       <ChoiceGroup
         name="refeicao"
         legend="Qual refeição você quer avaliar?"
+        hideLegend
         layout="list"
         required
         error={choice === OTHER ? undefined : error}
@@ -91,7 +93,7 @@ export function MealPicker({ today, retroDays, value, onChange, error }: MealPic
               value={otherDate}
               onChange={(e) => updateOther(e.target.value || today, otherMeal)}
             />
-            <span className="muted" style={{ fontSize: '0.8rem' }}>
+            <span className="field__hint">
               Dá para avaliar refeições dos últimos {retroDays} dia(s).
             </span>
           </div>
@@ -140,16 +142,21 @@ function MenuPreview({ option }: { option: MealOption }) {
   return (
     <div className={`meal-card meal-card--${option.meal}`} aria-live="polite">
       <div className="meal-card__head">
-        <MealIcon meal={option.meal} />
-        Cardápio divulgado
+        <span className="meal-card__icon" aria-hidden="true">
+          <MealIcon meal={option.meal} size={15} />
+        </span>
+        <span className="meal-card__label">Cardápio divulgado · {MEAL_LABELS[option.meal]}</span>
       </div>
-      {entry ? (
-        <MenuEntryDetails entry={entry} />
-      ) : (
-        <p className="muted row" style={{ gap: '0.4rem' }}>
-          <UtensilsCrossed size={15} /> O cardápio desta refeição não foi cadastrado.
-        </p>
-      )}
+      <div className="meal-card__body">
+        {entry ? (
+          <MenuEntryDetails entry={entry} />
+        ) : (
+          <p className="meal-card__empty">
+            <UtensilsCrossed size={15} aria-hidden="true" /> O cardápio desta refeição não foi
+            cadastrado.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

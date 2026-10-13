@@ -45,9 +45,24 @@ export function AdminUsers() {
     }
   }
 
+  const admins = users.filter((u) => u.role === 'admin').length;
+
   return (
     <div className="stack">
-      <h2 style={{ fontSize: '1rem' }}>Usuários</h2>
+      <div className="section-head">
+        <div className="section-head__text">
+          <h2>Usuários</h2>
+          <p className="muted">
+            Quem entra no painel. Contas novas nascem como “Usuário”; só um admin promove.
+          </p>
+        </div>
+        {!loading && users.length > 0 && (
+          <span className="muted small">
+            {users.length} {users.length === 1 ? 'conta' : 'contas'} · {admins}{' '}
+            {admins === 1 ? 'admin' : 'admins'}
+          </span>
+        )}
+      </div>
 
       {error && (
         <p className="notice notice--error">
@@ -56,7 +71,7 @@ export function AdminUsers() {
         </p>
       )}
 
-      <div className="panel" style={{ padding: 0 }}>
+      <div className="panel panel--flush">
         {loading ? (
           <div className="stack--tight" style={{ padding: 'var(--space-4)' }} aria-busy="true">
             <div className="skeleton" style={{ height: 32 }} />
@@ -69,7 +84,7 @@ export function AdminUsers() {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="table table--stack">
+            <table className="table table--stack table--in-panel">
               <thead>
                 <tr>
                   <th>Nome</th>
@@ -86,20 +101,28 @@ export function AdminUsers() {
 
                   return (
                     <tr key={user.id}>
-                      <td data-label="Nome">{user.name}</td>
+                      <td data-label="Nome">
+                        <strong>{user.name}</strong>
+                      </td>
                       <td data-label="E-mail">{user.email ?? <span className="muted">—</span>}</td>
                       <td data-label="Papel">
-                        <span className={user.role === 'admin' ? 'badge badge-mustard' : 'badge'}>
+                        <span
+                          className={
+                            user.role === 'admin'
+                              ? 'badge badge--solid badge-mustard'
+                              : 'badge badge--solid'
+                          }
+                        >
                           {user.role === 'admin' ? 'Admin' : 'Usuário'}
                         </span>
                       </td>
                       <td data-label="Ação">
                         {isSelf ? (
-                          <span className="muted">Sua conta</span>
+                          <span className="muted small">Sua conta</span>
                         ) : (
                           <button
                             type="button"
-                            className="btn btn-sm"
+                            className="btn btn-sm btn-secondary"
                             disabled={isUpdating}
                             onClick={() => handleRoleChange(user.id, nextRole)}
                           >

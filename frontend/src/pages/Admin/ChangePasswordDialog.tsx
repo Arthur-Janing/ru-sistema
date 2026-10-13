@@ -114,9 +114,7 @@ export function ChangePasswordDialog({ open, onClose }: Props) {
               value={next}
               onChange={(e) => setNext(e.target.value)}
             />
-            <span className="muted" style={{ fontSize: '0.75rem' }}>
-              Pelo menos {MIN_LENGTH} caracteres.
-            </span>
+            <span className="field__hint">Pelo menos {MIN_LENGTH} caracteres.</span>
           </div>
           <div className="field">
             <label htmlFor="cp-confirm">Confirmar nova senha</label>

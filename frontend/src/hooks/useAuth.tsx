@@ -13,6 +13,7 @@ import {
   clearSession,
   getAccessToken,
   SESSION_EXPIRED_EVENT,
+  SESSION_EXPIRED_MESSAGE,
   setAccessToken,
   setRefreshToken,
 } from '../lib/api';
@@ -24,8 +25,6 @@ interface LoginResponse {
   expires_in: number;
   user: { id: string; email?: string };
 }
-
-export const SESSION_EXPIRED_MESSAGE = 'Sua sessão expirou. Entre novamente.';
 
 interface AuthContextValue {
   user: Profile | null;

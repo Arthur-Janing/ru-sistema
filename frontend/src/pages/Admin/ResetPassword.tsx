@@ -52,20 +52,12 @@ export function ResetPassword({ accessToken, onDone }: ResetPasswordProps) {
   }
 
   return (
-    <div className="page" style={{ maxWidth: 380, minHeight: '60vh', justifyContent: 'center' }}>
-      <header className="page-head" style={{ textAlign: 'center' }}>
-        <span
-          className="brand-mark"
-          style={{
-            margin: '0 auto var(--space-3)',
-            width: '3rem',
-            height: '3rem',
-            fontSize: '1.1rem',
-          }}
-          aria-hidden="true"
-        >
+    <div className="auth">
+      <header className="auth__head">
+        <span className="brand-mark brand-mark--lg" aria-hidden="true">
           RU
         </span>
+        <span className="eyebrow eyebrow--blue">RU Sistema · Painel</span>
         <h1>Nova senha</h1>
         <p className="muted">Escolha uma nova senha para sua conta.</p>
       </header>

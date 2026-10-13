@@ -5,9 +5,12 @@ import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr, formatWeekdayLong, todayISO, weekRange } from '../../lib/dates';
 import { addDays } from '../../lib/evaluation';
 import { MEAL_LABELS, MEALS } from '../../lib/meals';
+import { parseFixedItemsText } from '../../lib/fixedItems';
+import { isMenuSettings } from '../../lib/menuCache';
 import { buildItemFlags, EMPTY_DISH_FLAGS, EMPTY_GARNISH_FLAGS } from '../../lib/menuFlags';
-import type { DishFlags, GarnishFlags, Meal, MenuEntry } from '../../types';
+import type { DishFlags, GarnishFlags, Meal, MenuEntry, MenuSettings } from '../../types';
 import { FlagFields } from './AdminMenuManager';
+import { FixedItemsField } from './FixedItemsField';
 
 interface Draft {
   mainDish: string;
@@ -16,6 +19,8 @@ interface Draft {
   garnishFlags: GarnishFlags;
   salads: string;
   dessert: string;
+  // itens fixos só desta refeição, um por linha; null = lista padrão
+  fixedItems: string | null;
 }
 
 // chave `${date}|${meal}` -> campos digitados
@@ -28,6 +33,7 @@ const EMPTY: Draft = {
   garnishFlags: EMPTY_GARNISH_FLAGS,
   salads: '',
   dessert: '',
+  fixedItems: null,
 };
 
 function keyOf(date: string, meal: Meal) {
@@ -43,6 +49,7 @@ function draftOf(entry: MenuEntry | undefined): Draft {
     garnishFlags: { ...EMPTY_GARNISH_FLAGS, ...entry.item_flags?.garnish },
     salads: entry.salads ?? '',
     dessert: entry.dessert ?? '',
+    fixedItems: entry.fixed_items ? entry.fixed_items.join('\n') : null,
   };
 }
 
@@ -62,6 +69,11 @@ function sameFlags(a: DishFlags | GarnishFlags, b: DishFlags | GarnishFlags) {
   return Object.keys(left).every((k) => left[k] === right[k]);
 }
 
+function sameFixedItems(a: string | null, b: string | null) {
+  if (a === null || b === null) return a === b;
+  return parseFixedItemsText(a).join('\n') === parseFixedItemsText(b).join('\n');
+}
+
 function sameDraft(a: Draft, b: Draft) {
   return (
     a.mainDish.trim() === b.mainDish.trim() &&
@@ -69,7 +81,8 @@ function sameDraft(a: Draft, b: Draft) {
     a.salads.trim() === b.salads.trim() &&
     a.dessert.trim() === b.dessert.trim() &&
     sameFlags(a.mainFlags, b.mainFlags) &&
-    (a.garnish.trim() === '' || sameFlags(a.garnishFlags, b.garnishFlags))
+    (a.garnish.trim() === '' || sameFlags(a.garnishFlags, b.garnishFlags)) &&
+    sameFixedItems(a.fixedItems, b.fixedItems)
   );
 }
 
@@ -99,7 +112,8 @@ interface Props {
 
 // RF01/RF02 — cadastro da semana inteira de uma vez (7 dias × 3 refeições),
 // em vez de 21 formulários separados: prato principal, guarnição, saladas e
-// sobremesa, com sim/não de lácteos, glúten e origem animal. Manda só o que
+// sobremesa, com sim/não de lácteos, glúten e origem animal, e os itens fixos
+// ajustados só naquela refeição quando precisar. Manda só o que
 // mudou para POST /menu/bulk (upsert por data+refeição), preservando os
 // "outros acompanhamentos" e a informação nutricional já cadastrados de cada
 // refeição — esses continuam sendo editados uma refeição por vez.
@@ -115,6 +129,23 @@ export function AdminMenuWeek({ onSaved }: Props) {
   const [success, setSuccess] = useState<string | null>(null);
   // jantar igual ao almoço: esconde a linha do jantar e grava a cópia do almoço
   const [dinnerSameAsLunch, setDinnerSameAsLunch] = useState(loadMirrorPreference);
+  // lista padrão de itens fixos ("Configurações"), base do "Ajustar itens fixos"
+  const [defaultFixedItems, setDefaultFixedItems] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<MenuSettings>('/menu/settings')
+      .then((data) => {
+        if (!cancelled && isMenuSettings(data)) setDefaultFixedItems(data.fixedItems);
+      })
+      .catch(() => {
+        // sem a lista padrão o campo começa vazio — o admin digita a lista
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -188,6 +219,7 @@ export function AdminMenuWeek({ onSaved }: Props) {
           dessert: d.dessert.trim() || undefined,
           sides: existing?.sides ?? undefined,
           itemFlags: buildItemFlags(d.mainFlags, d.garnish, d.garnishFlags),
+          fixedItems: d.fixedItems === null ? undefined : parseFixedItemsText(d.fixedItems),
           nutritionInfo: existing?.nutrition_info ?? undefined,
         };
       });
@@ -303,7 +335,8 @@ export function AdminMenuWeek({ onSaved }: Props) {
       <p className="muted">
         Preencha o prato principal de cada refeição e marque lácteos, glúten e origem animal como no
         quadro do RU (guarnição, saladas e sobremesa são opcionais). Só o que você alterar é
-        enviado. Itens fixos ficam em “Configurações”; a informação nutricional, em “Uma refeição”.
+        enviado. Os itens fixos de todo dia ficam em “Configurações” — use “Ajustar itens fixos”
+        quando uma refeição tiver lista diferente; a informação nutricional fica em “Uma refeição”.
       </p>
 
       {loading ? (
@@ -314,7 +347,11 @@ export function AdminMenuWeek({ onSaved }: Props) {
       ) : (
         <div className="week-editor">
           {days.map((date) => (
-            <section key={date} className="panel week-day" aria-labelledby={`week-day-${date}`}>
+            <section
+              key={date}
+              className={`panel week-day${date === today ? ' week-day--today' : ''}`}
+              aria-labelledby={`week-day-${date}`}
+            >
               <h3 id={`week-day-${date}`} className="week-day__title">
                 {formatWeekdayLong(date)}{' '}
                 <span className="muted" style={{ textTransform: 'none' }}>
@@ -385,13 +422,21 @@ export function AdminMenuWeek({ onSaved }: Props) {
                         value={d.dessert}
                         onChange={(e) => update(k, { dessert: e.target.value })}
                       />
+                      {d.mainDish.trim() !== '' && (
+                        <FixedItemsField
+                          id={`${idPrefix}-fixed-items`}
+                          label={label}
+                          value={d.fixedItems}
+                          defaultItems={defaultFixedItems}
+                          compact
+                          onChange={(fixedItems) => update(k, { fixedItems })}
+                        />
+                      )}
                     </div>
                   );
                 })}
                 {dinnerSameAsLunch && (
-                  <p className="muted" style={{ fontSize: '0.78rem' }}>
-                    Jantar: mesmo cardápio do almoço.
-                  </p>
+                  <p className="muted small">Jantar: mesmo cardápio do almoço.</p>
                 )}
               </div>
             </section>

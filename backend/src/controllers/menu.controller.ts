@@ -7,15 +7,18 @@ import {
   isValidMeal,
   isValidMenuItemFlags,
   isValidNutritionInfo,
+  normalizeFixedItems,
   optionalShortText,
 } from '../utils/validation';
 
 // Limites de sanidade dos textos do cardápio (colunas text sem check no SQL).
 const MAX_DISH_LENGTH = 200;
 const MAX_SIDES_LENGTH = 500;
-// Configurações do cardápio (sql/015)
+// Itens fixos — a lista padrão (sql/015) e a ajustada por refeição (sql/016)
+// têm os mesmos limites
 const MAX_FIXED_ITEMS = 20;
 const MAX_FIXED_ITEM_LENGTH = 60;
+const FIXED_ITEMS_ERROR = `fixedItems deve ser uma lista de até ${MAX_FIXED_ITEMS} textos de até ${MAX_FIXED_ITEM_LENGTH} caracteres`;
 const MAX_NUTRITIONIST_LENGTH = 120;
 const MAX_NOTICE_LENGTH = 300;
 // Lote: duas semanas inteiras (7 dias × 3 refeições × 2) é o máximo que o
@@ -25,8 +28,18 @@ const MAX_BULK_ENTRIES = 42;
 // Valida e normaliza o payload de uma refeição (POST /menu e cada item de
 // POST /menu/bulk) — a mesma regra nos dois caminhos.
 function parseMenuEntry(body: unknown): { value: CreateMenuEntryInput } | { error: string } {
-  const { date, meal, mainDish, sides, garnish, salads, dessert, itemFlags, nutritionInfo } =
-    (body ?? {}) as Record<string, unknown>;
+  const {
+    date,
+    meal,
+    mainDish,
+    sides,
+    garnish,
+    salads,
+    dessert,
+    itemFlags,
+    fixedItems,
+    nutritionInfo,
+  } = (body ?? {}) as Record<string, unknown>;
 
   if (!isValidDate(date)) {
     return { error: 'date é obrigatório no formato YYYY-MM-DD' };
@@ -67,6 +80,16 @@ function parseMenuEntry(body: unknown): { value: CreateMenuEntryInput } | { erro
     };
   }
 
+  // ausente = usa a lista padrão (GET /menu/settings); lista = só nesta refeição
+  const normalizedFixedItems = normalizeFixedItems(
+    fixedItems,
+    MAX_FIXED_ITEMS,
+    MAX_FIXED_ITEM_LENGTH
+  );
+  if (normalizedFixedItems === undefined) {
+    return { error: FIXED_ITEMS_ERROR };
+  }
+
   if (nutritionInfo != null && !isValidNutritionInfo(nutritionInfo)) {
     return {
       error:
@@ -84,6 +107,7 @@ function parseMenuEntry(body: unknown): { value: CreateMenuEntryInput } | { erro
       salads: normalizedSalads,
       dessert: normalizedDessert,
       itemFlags: itemFlags ?? null,
+      fixedItems: normalizedFixedItems,
       nutritionInfo: nutritionInfo ?? null,
     },
   };
@@ -102,26 +126,19 @@ export async function getSettings(_req: Request, res: Response) {
 export async function updateSettings(req: Request, res: Response) {
   const { fixedItems, nutritionist, notice } = (req.body ?? {}) as Record<string, unknown>;
 
-  if (
-    !Array.isArray(fixedItems) ||
-    fixedItems.length > MAX_FIXED_ITEMS ||
-    fixedItems.some(
-      (item) =>
-        typeof item !== 'string' || item.trim() === '' || item.length > MAX_FIXED_ITEM_LENGTH
-    )
-  ) {
-    return res.status(400).json({
-      error: `fixedItems deve ser uma lista de até ${MAX_FIXED_ITEMS} textos de até ${MAX_FIXED_ITEM_LENGTH} caracteres`,
-    });
+  // aqui a lista é obrigatória (é o padrão de todas as refeições)
+  const normalizedFixedItems = Array.isArray(fixedItems)
+    ? normalizeFixedItems(fixedItems, MAX_FIXED_ITEMS, MAX_FIXED_ITEM_LENGTH)
+    : undefined;
+  if (!normalizedFixedItems) {
+    return res.status(400).json({ error: FIXED_ITEMS_ERROR });
   }
 
   const normalizedNutritionist = optionalShortText(nutritionist, MAX_NUTRITIONIST_LENGTH);
   if (normalizedNutritionist === undefined) {
-    return res
-      .status(400)
-      .json({
-        error: `nutritionist deve ser um texto de até ${MAX_NUTRITIONIST_LENGTH} caracteres`,
-      });
+    return res.status(400).json({
+      error: `nutritionist deve ser um texto de até ${MAX_NUTRITIONIST_LENGTH} caracteres`,
+    });
   }
 
   const normalizedNotice = optionalShortText(notice, MAX_NOTICE_LENGTH);
@@ -132,7 +149,7 @@ export async function updateSettings(req: Request, res: Response) {
   }
 
   const settings: MenuSettings = {
-    fixedItems: fixedItems.map((item: string) => item.trim()),
+    fixedItems: normalizedFixedItems,
     nutritionist: normalizedNutritionist ?? '',
     notice: normalizedNotice ?? '',
   };
