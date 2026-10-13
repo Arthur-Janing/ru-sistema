@@ -114,3 +114,40 @@ export function hasTouchScreen() {
     return false;
   }
 }
+
+/**
+ * Computador com webcam? Aí "Tirar foto" abre a nossa tela de câmera
+ * (components/CameraCapture.tsx) via getUserMedia, já que o navegador de
+ * computador ignora o `capture` do <input type="file">.
+ */
+export function hasCamera() {
+  return (
+    typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function'
+  );
+}
+
+/** Congela o quadro atual do <video> da webcam num arquivo JPEG. */
+export function captureFrame(video: HTMLVideoElement): Promise<File> {
+  return new Promise((resolve, reject) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.width > 0 ? canvas.getContext('2d') : null;
+    if (!context) {
+      reject(new ImageError('A câmera ainda não está pronta. Tente de novo.'));
+      return;
+    }
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new ImageError('Não foi possível capturar a foto.'));
+          return;
+        }
+        resolve(new File([blob], `foto-${Date.now()}.jpg`, { type: 'image/jpeg' }));
+      },
+      'image/jpeg',
+      0.92
+    );
+  });
+}

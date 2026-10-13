@@ -86,7 +86,7 @@ export function AdminMenuSettings() {
 
   return (
     <form className="panel stack" onSubmit={handleSubmit} style={{ maxWidth: 640 }}>
-      <h2 style={{ fontSize: '1rem' }}>Configurações do cardápio</h2>
+      <h2>Configurações do cardápio</h2>
 
       <div className="field">
         <label htmlFor="menu-settings-fixed">Itens fixos (um por linha)</label>
@@ -97,9 +97,11 @@ export function AdminMenuSettings() {
           value={fixedItemsText}
           onChange={(e) => setFixedItemsText(e.target.value)}
         />
-        <span className="muted" style={{ fontSize: '0.75rem' }}>
+        <span className="field__hint">
           Aparecem em todas as refeições do cardápio público, antes do prato principal. Ex.: arroz
-          branco, arroz integral, feijão, proteína vegetal.
+          branco, arroz integral, feijão, proteína vegetal. Para trocar a lista só em uma refeição
+          (feijão preto, sem arroz integral, nada no café), use “Ajustar itens fixos” ao cadastrar a
+          refeição ou a semana.
         </span>
       </div>
 

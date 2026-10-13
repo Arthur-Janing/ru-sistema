@@ -26,6 +26,7 @@ function toRow(input: CreateMenuEntryInput, createdById: string, updatedAt: stri
     salads: input.salads ?? null,
     dessert: input.dessert ?? null,
     item_flags: input.itemFlags ?? null,
+    fixed_items: input.fixedItems ?? null,
     nutrition_info: input.nutritionInfo ?? null,
     created_by_id: createdById,
     updated_at: updatedAt,

@@ -37,7 +37,8 @@ export interface MenuItemFlags {
   garnish?: GarnishFlags;
 }
 
-// GET/PUT /menu/settings — itens servidos todo dia, nutricionista (CRN) e aviso
+// GET/PUT /menu/settings — itens servidos todo dia (padrão; cada refeição pode
+// trocar a lista em fixed_items), nutricionista (CRN) e aviso
 export interface MenuSettings {
   fixedItems: string[];
   nutritionist: string;
@@ -56,6 +57,7 @@ export interface MenuEntry {
   salads: string | null; // saladas ("2 opções" ou a lista)
   dessert: string | null;
   item_flags: MenuItemFlags | null;
+  fixed_items: string[] | null; // itens fixos só desta refeição; null = padrão
   nutrition_info: NutritionInfo | null;
   created_by_id: string | null;
   created_at?: string;

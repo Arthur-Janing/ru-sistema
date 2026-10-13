@@ -1,12 +1,14 @@
 import { useState, type DragEvent } from 'react';
 import { Camera, ImagePlus, X } from 'lucide-react';
 import {
+  hasCamera,
   hasTouchScreen,
   ImageError,
   MAX_ATTACHMENTS,
   prepareImage,
   type PreparedImage,
 } from '../lib/images';
+import { CameraCapture } from './CameraCapture';
 
 interface Props {
   value: PreparedImage[];
@@ -17,13 +19,18 @@ interface Props {
 /**
  * Anexar fotos à avaliação/denúncia em qualquer aparelho:
  * - celular/tablet: "Tirar foto" abre a câmera traseira direto
- *   (capture="environment") e "Escolher da galeria" abre as fotos salvas;
- * - computador: botão de arquivo + arrastar e soltar.
+ *   (capture="environment") e "Escolher da galeria" abre as fotos salvas
+ *   (várias de uma vez);
+ * - computador: "Tirar foto" abre a webcam num diálogo nosso (o navegador
+ *   de computador ignora o `capture`), "Escolher imagens" abre o seletor de
+ *   arquivos (várias de uma vez) e dá pra arrastar e soltar.
  * As imagens são reduzidas e perdem os metadados (GPS) no próprio aparelho
  * antes do envio — ver lib/images.ts.
  */
 export function AttachmentPicker({ value, onChange, id }: Props) {
   const [touch] = useState(hasTouchScreen);
+  const [webcam] = useState(() => !hasTouchScreen() && hasCamera());
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -101,6 +108,16 @@ export function AttachmentPicker({ value, onChange, id }: Props) {
             <Camera size={18} aria-hidden="true" /> Tirar foto
           </label>
         )}
+        {webcam && (
+          <button
+            type="button"
+            className="btn"
+            disabled={full || busy}
+            onClick={() => setCameraOpen(true)}
+          >
+            <Camera size={18} aria-hidden="true" /> Tirar foto
+          </button>
+        )}
         <label className={`btn${full || busy ? ' btn--disabled' : ''}`}>
           <input
             id={id}
@@ -115,14 +132,22 @@ export function AttachmentPicker({ value, onChange, id }: Props) {
             }}
           />
           <ImagePlus size={18} aria-hidden="true" />
-          {touch ? 'Escolher da galeria' : 'Escolher imagem'}
+          {touch ? 'Escolher da galeria' : 'Escolher imagens'}
         </label>
         {!touch && !full && (
           <span className="muted attachments__drop-text">ou arraste as imagens para cá</span>
         )}
       </div>
 
-      <p id={hintId} className="muted" style={{ fontSize: '0.8rem' }}>
+      {webcam && (
+        <CameraCapture
+          open={cameraOpen}
+          onClose={() => setCameraOpen(false)}
+          onCapture={(file) => addFiles([file])}
+        />
+      )}
+
+      <p id={hintId} className="muted small">
         Até {MAX_ATTACHMENTS} imagens. Evite fotografar o rosto de pessoas. A localização da foto é
         removida antes do envio.
       </p>
@@ -131,7 +156,7 @@ export function AttachmentPicker({ value, onChange, id }: Props) {
         {busy ? 'Preparando imagem…' : `${value.length} de ${MAX_ATTACHMENTS} imagens anexadas`}
       </p>
       {busy && (
-        <p className="muted" aria-hidden="true" style={{ fontSize: '0.85rem' }}>
+        <p className="muted small" aria-hidden="true">
           Preparando imagem…
         </p>
       )}

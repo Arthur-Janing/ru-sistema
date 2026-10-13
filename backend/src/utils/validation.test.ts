@@ -7,6 +7,7 @@ import {
   isValidPassword,
   isValidRating,
   isValidRole,
+  normalizeFixedItems,
 } from './validation';
 
 // Cobre a validação de input que o backend usa antes de qualquer escrita
@@ -176,5 +177,30 @@ describe('isValidMenuItemFlags', () => {
     expect(
       isValidMenuItemFlags({ main_dish: { lactose: true, gluten: false, animal_origin: true } })
     ).toBe(false);
+  });
+});
+
+// RF01/RF02 — itens fixos (lista padrão e a ajustada por refeição, sql/016)
+describe('normalizeFixedItems', () => {
+  it('ausente ou null vira null (usa a lista padrão)', () => {
+    expect(normalizeFixedItems(undefined, 20, 60)).toBeNull();
+    expect(normalizeFixedItems(null, 20, 60)).toBeNull();
+  });
+
+  it('apara cada item e aceita lista vazia (sem itens fixos nesta refeição)', () => {
+    expect(normalizeFixedItems([' Arroz branco ', 'Feijão preto'], 20, 60)).toEqual([
+      'Arroz branco',
+      'Feijão preto',
+    ]);
+    expect(normalizeFixedItems([], 20, 60)).toEqual([]);
+  });
+
+  it('recusa o que não é lista de textos curtos e não vazios', () => {
+    expect(normalizeFixedItems('Arroz', 20, 60)).toBeUndefined();
+    expect(normalizeFixedItems({ 0: 'Arroz' }, 20, 60)).toBeUndefined();
+    expect(normalizeFixedItems([42], 20, 60)).toBeUndefined();
+    expect(normalizeFixedItems(['Arroz', '   '], 20, 60)).toBeUndefined();
+    expect(normalizeFixedItems(['a'.repeat(61)], 20, 60)).toBeUndefined();
+    expect(normalizeFixedItems(['a', 'b', 'c'], 2, 60)).toBeUndefined();
   });
 });

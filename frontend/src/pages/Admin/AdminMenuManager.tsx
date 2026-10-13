@@ -4,6 +4,8 @@ import { ConfirmDialog } from '../../components/Dialog';
 import { MealIcon } from '../../components/MealIcon';
 import { api, ApiError } from '../../lib/api';
 import { addDays } from '../../lib/evaluation';
+import { MAX_FIXED_ITEMS, parseFixedItemsText } from '../../lib/fixedItems';
+import { isMenuSettings } from '../../lib/menuCache';
 import { formatDatePtBr, formatWeekdayLong, todayISO, weekRange } from '../../lib/dates';
 import { compareMeals, MEAL_LABELS, MEAL_SHORT_LABELS, MEALS } from '../../lib/meals';
 import { buildItemFlags, EMPTY_DISH_FLAGS, EMPTY_GARNISH_FLAGS } from '../../lib/menuFlags';
@@ -12,9 +14,10 @@ import {
   parseNutritionForm,
   type NutritionFormFields,
 } from '../../lib/nutrition';
-import type { DishFlags, GarnishFlags, Meal, MenuEntry } from '../../types';
+import type { DishFlags, GarnishFlags, Meal, MenuEntry, MenuSettings } from '../../types';
 import { AdminMenuSettings } from './AdminMenuSettings';
 import { AdminMenuWeek } from './AdminMenuWeek';
+import { FixedItemsField } from './FixedItemsField';
 
 const emptyForm = {
   date: todayISO(),
@@ -26,6 +29,8 @@ const emptyForm = {
   salads: '',
   dessert: '',
   sides: '',
+  // itens fixos só desta refeição (um por linha); null = lista padrão
+  fixedItems: null as string | null,
   nutrition: emptyNutritionFields,
 };
 
@@ -103,6 +108,9 @@ export function AdminMenuManager() {
   // No RU o jantar costuma repetir o almoço: ao salvar o almoço, grava o
   // jantar igual (desligável quando for diferente)
   const [mirrorDinner, setMirrorDinner] = useState(true);
+  // lista padrão de itens fixos ("Configurações"), que preenche o campo
+  // "Ajustar itens fixos"; [] enquanto não carrega ou se a API falhar
+  const [defaultFixedItems, setDefaultFixedItems] = useState<string[]>([]);
 
   async function loadEntries() {
     setLoading(true);
@@ -127,6 +135,21 @@ export function AdminMenuManager() {
     loadEntries();
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<MenuSettings>('/menu/settings')
+      .then((data) => {
+        if (!cancelled && isMenuSettings(data)) setDefaultFixedItems(data.fixedItems);
+      })
+      .catch(() => {
+        // sem a lista padrão o campo começa vazio — o admin digita a lista
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -148,6 +171,12 @@ export function AdminMenuManager() {
       return;
     }
 
+    const fixedItems = form.fixedItems === null ? undefined : parseFixedItemsText(form.fixedItems);
+    if (fixedItems && fixedItems.length > MAX_FIXED_ITEMS) {
+      setError(`No máximo ${MAX_FIXED_ITEMS} itens fixos.`);
+      return;
+    }
+
     const payload = {
       date: form.date,
       meal: form.meal,
@@ -157,6 +186,7 @@ export function AdminMenuManager() {
       dessert: form.dessert.trim() || undefined,
       sides: form.sides.trim() || undefined,
       itemFlags: buildItemFlags(form.mainFlags, form.garnish, form.garnishFlags),
+      fixedItems,
       nutritionInfo: nutrition.info,
     };
     const alsoDinner = form.meal === 'almoco' && mirrorDinner;
@@ -198,6 +228,14 @@ export function AdminMenuManager() {
   const sortedEntries = [...entries].sort(
     (a, b) => a.date.localeCompare(b.date) || compareMeals(a.meal, b.meal)
   );
+
+  // lista agrupada por dia (um bloco por data, refeições na ordem do dia)
+  const entriesByDate: [string, MenuEntry[]][] = [];
+  for (const entry of sortedEntries) {
+    const last = entriesByDate[entriesByDate.length - 1];
+    if (last && last[0] === entry.date) last[1].push(entry);
+    else entriesByDate.push([entry.date, [entry]]);
+  }
 
   const modeSwitch = (
     <div className="field" style={{ maxWidth: 480 }}>
@@ -241,7 +279,7 @@ export function AdminMenuManager() {
 
       <div className="split">
         <form onSubmit={handleSubmit} className="panel stack">
-          <h2 style={{ fontSize: '1rem' }}>Cadastrar / atualizar cardápio</h2>
+          <h2>Cadastrar / atualizar cardápio</h2>
 
           <div className="grid-2">
             <div className="field">
@@ -350,24 +388,22 @@ export function AdminMenuManager() {
               value={form.sides}
               onChange={(e) => setForm((f) => ({ ...f, sides: e.target.value }))}
             />
-            <span className="muted" style={{ fontSize: '0.75rem' }}>
+            <span className="field__hint">
               Os itens fixos (arroz, feijão, proteína vegetal…) ficam em “Configurações” e aparecem
-              em todas as refeições.
+              em todas as refeições. Se nesta refeição a lista for diferente, ajuste abaixo.
             </span>
           </div>
 
+          <FixedItemsField
+            id="menu-form-fixed-items"
+            label={`${MEAL_LABELS[form.meal]} de ${formatDatePtBr(form.date)}`}
+            value={form.fixedItems}
+            defaultItems={defaultFixedItems}
+            onChange={(fixedItems) => setForm((f) => ({ ...f, fixedItems }))}
+          />
+
           <details>
-            <summary
-              style={{
-                cursor: 'pointer',
-                fontFamily: 'var(--font-display)',
-                fontSize: '0.75rem',
-                textTransform: 'uppercase',
-                letterSpacing: '0.05em',
-              }}
-            >
-              Informação nutricional (opcional)
-            </summary>
+            <summary className="details-summary">Informação nutricional (opcional)</summary>
             <div className="stack" style={{ marginTop: 'var(--space-3)' }}>
               <div className="grid-2">
                 {NUTRITION_AMOUNT_INPUTS.map(({ key, label }) => (
@@ -425,6 +461,12 @@ export function AdminMenuManager() {
         <div className="panel">
           <div className="panel-head">
             <h2>Próximos dias cadastrados</h2>
+            {!loading && sortedEntries.length > 0 && (
+              <span className="muted small">
+                {sortedEntries.length} {sortedEntries.length === 1 ? 'refeição' : 'refeições'} ·
+                duas semanas
+              </span>
+            )}
           </div>
           {loading ? (
             <div className="stack--tight" aria-busy="true">
@@ -438,42 +480,51 @@ export function AdminMenuManager() {
               <p>Nenhuma entrada cadastrada nas próximas duas semanas.</p>
             </div>
           ) : (
-            <ul className="stack--tight" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-              {sortedEntries.map((entry) => (
-                <li
-                  key={entry.id}
-                  className="row row--between"
-                  style={{
-                    borderBottom: '1px solid var(--color-steel)',
-                    paddingBottom: 'var(--space-2)',
-                  }}
-                >
-                  <div className="row" style={{ gap: 'var(--space-3)', alignItems: 'flex-start' }}>
-                    <span className={`meal-tone--${entry.meal}`} aria-hidden="true">
-                      <MealIcon meal={entry.meal} size={18} />
-                    </span>
-                    <div>
-                      <div className="row" style={{ gap: '0.4rem' }}>
-                        <strong>{formatWeekdayLong(entry.date)}</strong>
-                        <span className="muted">{formatDatePtBr(entry.date)}</span>
+            entriesByDate.map(([date, items]) => (
+              <section key={date} className="menu-admin-day" aria-label={formatDatePtBr(date)}>
+                <h3 className="menu-admin-day__title">
+                  {formatWeekdayLong(date)}
+                  <span className="muted">
+                    {formatDatePtBr(date)}
+                    {date === todayISO() ? ' · hoje' : ''}
+                  </span>
+                </h3>
+                {items.map((entry) => (
+                  <div key={entry.id} className="menu-admin-row">
+                    <div className="menu-admin-row__main">
+                      <span className={`meal-tone--${entry.meal}`} aria-hidden="true">
+                        <MealIcon meal={entry.meal} size={16} />
+                      </span>
+                      <div>
+                        <span className={`menu-admin-row__meal meal-tone--${entry.meal}`}>
+                          {MEAL_LABELS[entry.meal]}
+                        </span>
+                        <p className="menu-admin-row__dish">{entry.main_dish}</p>
+                        {(entry.garnish || entry.dessert || entry.fixed_items) && (
+                          <p className="menu-admin-row__extra">
+                            {[
+                              entry.garnish,
+                              entry.dessert,
+                              entry.fixed_items ? 'itens fixos ajustados' : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        )}
                       </div>
-                      <p className="muted">
-                        {entry.main_dish}
-                        {entry.garnish && ` · ${entry.garnish}`}
-                      </p>
                     </div>
+                    <button
+                      className="btn btn-danger btn-sm btn-icon"
+                      onClick={() => setRemoving(entry)}
+                      aria-label={`Remover ${MEAL_LABELS[entry.meal].toLowerCase()} de ${formatDatePtBr(entry.date)}`}
+                      type="button"
+                    >
+                      <Trash2 size={16} />
+                    </button>
                   </div>
-                  <button
-                    className="btn btn-danger btn-sm"
-                    onClick={() => setRemoving(entry)}
-                    aria-label={`Remover ${MEAL_LABELS[entry.meal].toLowerCase()} de ${formatDatePtBr(entry.date)}`}
-                    type="button"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </li>
-              ))}
-            </ul>
+                ))}
+              </section>
+            ))
           )}
         </div>
       </div>

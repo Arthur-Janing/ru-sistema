@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../lib/api';
@@ -24,7 +24,17 @@ vi.mock('../../lib/images', async (importOriginal) => ({
     dataUrl: `data:image/jpeg;base64,${btoa(file.name)}`,
     bytes: 100,
   }),
+  captureFrame: async () => new File(['webcam'], 'webcam.jpg', { type: 'image/jpeg' }),
 }));
+
+// Webcam do computador (getUserMedia) — não existe no jsdom; cada teste que
+// precisa instala a sua e o afterEach remove.
+function installWebcam(getUserMedia: () => Promise<unknown>) {
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia },
+  });
+}
 
 vi.mock('../../lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/api')>()),
@@ -101,6 +111,7 @@ const menu: MenuEntry[] = [
     salads: null,
     dessert: null,
     item_flags: null,
+    fixed_items: null,
     nutrition_info: null,
     created_by_id: null,
     updated_at: '2026-09-30T10:00:00Z',
@@ -126,6 +137,7 @@ describe('AvaliarPage', () => {
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+    delete (navigator as { mediaDevices?: unknown }).mediaDevices;
   });
 
   it('sugere as refeições mais prováveis e mostra o cardápio da escolhida', async () => {
@@ -298,12 +310,60 @@ describe('AvaliarPage', () => {
     expect(gallery.multiple).toBe(true);
   });
 
-  it('computador: sem "Tirar foto"; escolher arquivo ou arrastar e soltar', async () => {
+  it('computador sem webcam: sem "Tirar foto"; escolher vários arquivos ou arrastar e soltar', async () => {
     touch.value = false;
     render(<AvaliarPage />);
-    expect(await screen.findByLabelText(/Escolher imagem/)).toBeTruthy();
-    expect(screen.queryByLabelText(/Tirar foto/)).toBeNull();
+    const picker = (await screen.findByLabelText(/Escolher imagens/)) as HTMLInputElement;
+    expect(picker.multiple).toBe(true);
+    expect(screen.queryByRole('button', { name: /Tirar foto/ })).toBeNull();
     expect(screen.getByText('ou arraste as imagens para cá')).toBeTruthy();
+  });
+
+  it('computador com webcam: "Tirar foto" abre a câmera, captura e desliga a câmera', async () => {
+    touch.value = false;
+    const stop = vi.fn();
+    installWebcam(() => Promise.resolve({ getTracks: () => [{ stop }] }));
+    const user = userEvent.setup();
+    render(<AvaliarPage />);
+    await fillRequired(user);
+
+    await user.click(screen.getByRole('button', { name: /Tirar foto/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Tirar foto' });
+    const capturar = within(dialog).getByRole('button', { name: 'Capturar' });
+    expect((capturar as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.loadedMetadata(within(dialog).getByLabelText('Prévia da câmera'));
+    expect((capturar as HTMLButtonElement).disabled).toBe(false);
+    await user.click(capturar);
+
+    expect(await screen.findByAltText('Imagem 1 anexada')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(stop).toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Enviar avaliação' }));
+    await screen.findByText(/Avaliação enviada/);
+    expect(post.mock.calls[0][1]).toMatchObject({
+      attachments: [{ data: `data:image/jpeg;base64,${btoa('webcam.jpg')}` }],
+    });
+  });
+
+  it('computador com webcam: sem permissão, orienta a liberar a câmera ou escolher imagem', async () => {
+    touch.value = false;
+    installWebcam(() => Promise.reject(new DOMException('denied', 'NotAllowedError')));
+    const user = userEvent.setup();
+    render(<AvaliarPage />);
+    await screen.findByRole('group', { name: /Qual refeição/ });
+
+    await user.click(screen.getByRole('button', { name: /Tirar foto/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Tirar foto' });
+    expect(await within(dialog).findByRole('alert')).toHaveProperty(
+      'textContent',
+      'O navegador não liberou a câmera. Permita o acesso à câmera para este site ou escolha uma imagem salva.'
+    );
+    expect(within(dialog).queryByRole('button', { name: 'Capturar' })).toBeNull();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('comentário comum continua opcional e vai como "comentario"', async () => {

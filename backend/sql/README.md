@@ -24,6 +24,7 @@ arquivo: crie uma nova migration numerada para alterar o schema.
 | `013_release_ip_limit.sql`            | função `release_ip_limit` — devolve a vaga do limite por IP quando a avaliação não foi gravada (409 duplicada, falha de upload/banco) — aditiva                   | RF14                        |
 | `014_add_report_treatment.sql`        | `evaluations.treatment_*` (situação, anotação, quem/quando tratou a denúncia) + gatilho "denúncia nasce recebida" — aditiva                                       | RF08, RF10, RF16            |
 | `015_add_menu_components.sql`         | `menu_entries.garnish/salads/item_flags` (guarnição, saladas, lácteos/glúten/origem animal por item) + configurações itens fixos, nutricionista e aviso — aditiva | RF01–RF03                   |
+| `016_add_menu_fixed_items.sql`        | `menu_entries.fixed_items` (itens fixos ajustados só naquela refeição; null = lista padrão de `app_settings`) — aditiva                                           | RF01–RF03                   |
 
 ## Convenção para novas migrations
 
