@@ -146,7 +146,7 @@ export function AdminNotifications() {
       : '';
 
   return (
-    <div className="split">
+    <div className="split split--balanced">
       <form onSubmit={handleSubmit} className="panel panel--accent stack" noValidate>
         <div className="section-head__text">
           <h2>Enviar aviso</h2>
@@ -172,7 +172,7 @@ export function AdminNotifications() {
             value={form.title}
             onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
           />
-          <span className="field__hint">
+          <span className="field__count">
             {form.title.length}/{MAX_TITLE}
           </span>
         </div>
@@ -185,44 +185,56 @@ export function AdminNotifications() {
             rows={4}
             maxLength={MAX_BODY}
             value={form.body}
+            placeholder="Ex.: Nesta sexta o RU abre só para o almoço, das 11h às 13h30."
             onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
           />
-          <span className="field__hint">
+          <span className="field__count">
             {form.body.length}/{MAX_BODY}
           </span>
         </div>
 
-        <div className="grid-2">
-          <div className="field">
-            <label id="notif-form-priority-label">Prioridade</label>
-            <div className="segmented" role="group" aria-labelledby="notif-form-priority-label">
-              {PRIORITY_OPTIONS.map(({ value, label }) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={form.priority === value}
-                  onClick={() => setForm((f) => ({ ...f, priority: value }))}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+        <div className="field">
+          <label id="notif-form-priority-label">Prioridade</label>
+          <div className="segmented" role="group" aria-labelledby="notif-form-priority-label">
+            {PRIORITY_OPTIONS.map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={form.priority === value}
+                onClick={() => setForm((f) => ({ ...f, priority: value }))}
+              >
+                {label}
+              </button>
+            ))}
           </div>
-          <div className="field">
-            <label id="notif-form-action-label">Ao tocar, abrir</label>
-            <div className="segmented" role="group" aria-labelledby="notif-form-action-label">
-              {ACTION_OPTIONS.map(({ value, label }) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={form.action === value}
-                  onClick={() => setForm((f) => ({ ...f, action: value }))}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+          <span className="field__hint">
+            {form.priority === 'importante'
+              ? 'Ganha destaque vermelho no sino — use para fechamento, mudança de horário ou segurança.'
+              : 'Aviso comum: aparece no sino sem destaque.'}
+          </span>
+        </div>
+
+        <div className="field">
+          <label id="notif-form-action-label">Ao tocar, abrir</label>
+          <div className="segmented" role="group" aria-labelledby="notif-form-action-label">
+            {ACTION_OPTIONS.map(({ value, label }) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={form.action === value}
+                onClick={() => setForm((f) => ({ ...f, action: value }))}
+              >
+                {label}
+              </button>
+            ))}
           </div>
+          <span className="field__hint">
+            {form.action === 'cardapio'
+              ? 'O aviso ganha o atalho “Ver cardápio”.'
+              : form.action === 'avaliar'
+                ? 'O aviso ganha o atalho “Avaliar refeição”.'
+                : 'Sem atalho: a pessoa só lê o aviso.'}
+          </span>
         </div>
 
         <div className="field">
@@ -253,58 +265,97 @@ export function AdminNotifications() {
         </button>
       </form>
 
-      <div className="panel">
-        <div className="panel-head">
-          <h2>Avisos enviados</h2>
-        </div>
-        {loading ? (
-          <div className="stack--tight" aria-busy="true">
-            <div className="skeleton" style={{ height: 64 }} />
-            <div className="skeleton" style={{ height: 64 }} />
+      <div className="stack">
+        <section className="panel" aria-labelledby="notif-preview-title">
+          <div className="panel-head">
+            <h2 id="notif-preview-title">Prévia no sino</h2>
+            <span className="muted small">como vai aparecer no app</span>
           </div>
-        ) : notifications.length === 0 ? (
-          <div className="empty-state">
-            <Bell size={28} />
-            <p>Nenhum aviso enviado ainda.</p>
+          {form.title.trim() || form.body.trim() ? (
+            <div
+              className={`notif-preview notif__item notif__item--unread${form.priority === 'importante' ? ' notif__item--important' : ''}`}
+              aria-live="polite"
+            >
+              <div className="row row--between" style={{ gap: 'var(--space-2)' }}>
+                <strong>{form.title.trim() || 'Sem título'}</strong>
+                {form.priority === 'importante' && (
+                  <span className="badge badge-red">Importante</span>
+                )}
+              </div>
+              <p className="notif__body">{form.body.trim() || 'Sem mensagem.'}</p>
+              <div className="row row--between row--wrap" style={{ gap: 'var(--space-2)' }}>
+                <span className="muted text-xs">agora · novo</span>
+                {form.action && (
+                  <span className="link-button notif-preview__action" aria-hidden="true">
+                    {form.action === 'cardapio' ? 'Ver cardápio' : 'Avaliar refeição'}
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : (
+            <p className="muted">Comece a escrever o título ou a mensagem para ver a prévia.</p>
+          )}
+        </section>
+
+        <div className="panel">
+          <div className="panel-head">
+            <h2>Avisos enviados</h2>
+            {!loading && notifications.length > 0 && (
+              <span className="muted small">
+                {notifications.length} {notifications.length === 1 ? 'aviso' : 'avisos'} ·{' '}
+                {notifications.filter((n) => isActive(n, loadedAt)).length} em vigor
+              </span>
+            )}
           </div>
-        ) : (
-          <ul className="list-plain">
-            {notifications.map((n) => {
-              const active = isActive(n, loadedAt);
-              return (
-                <li key={n.id} className="row row--between row--start">
-                  <div className="stack--tight" style={{ minWidth: 0 }}>
-                    <div className="row row--wrap" style={{ gap: '0.4rem' }}>
-                      <strong>{n.title}</strong>
-                      {n.priority === 'importante' && (
-                        <span className="badge badge--solid badge-red">Importante</span>
-                      )}
-                      <span className={active ? 'badge badge-green' : 'badge'}>
-                        {active ? 'Em vigor' : 'Vencido'}
-                      </span>
+          {loading ? (
+            <div className="stack--tight" aria-busy="true">
+              <div className="skeleton" style={{ height: 64 }} />
+              <div className="skeleton" style={{ height: 64 }} />
+            </div>
+          ) : notifications.length === 0 ? (
+            <div className="empty-state">
+              <Bell size={28} />
+              <p>Nenhum aviso enviado ainda.</p>
+            </div>
+          ) : (
+            <ul className="list-plain">
+              {notifications.map((n) => {
+                const active = isActive(n, loadedAt);
+                return (
+                  <li key={n.id} className="row row--between row--start">
+                    <div className="stack--tight" style={{ minWidth: 0 }}>
+                      <div className="row row--wrap" style={{ gap: '0.4rem' }}>
+                        <strong>{n.title}</strong>
+                        {n.priority === 'importante' && (
+                          <span className="badge badge--solid badge-red">Importante</span>
+                        )}
+                        <span className={active ? 'badge badge-green' : 'badge'}>
+                          {active ? 'Em vigor' : 'Vencido'}
+                        </span>
+                      </div>
+                      <p className="notif__body muted">{n.body}</p>
+                      <p className="muted text-xs">
+                        {formatDateTime(n.createdAt)}
+                        {n.createdByName && ` · por ${n.createdByName}`}
+                        {n.expiresAt && ` · até ${formatDateTime(n.expiresAt)}`}
+                        {(n.pushSent > 0 || n.pushFailed > 0) &&
+                          ` · push: ${n.pushSent} entregue${n.pushSent === 1 ? '' : 's'}${n.pushFailed > 0 ? `, ${n.pushFailed} com falha` : ''}`}
+                      </p>
                     </div>
-                    <p className="notif__body muted">{n.body}</p>
-                    <p className="muted text-xs">
-                      {formatDateTime(n.createdAt)}
-                      {n.createdByName && ` · por ${n.createdByName}`}
-                      {n.expiresAt && ` · até ${formatDateTime(n.expiresAt)}`}
-                      {(n.pushSent > 0 || n.pushFailed > 0) &&
-                        ` · push: ${n.pushSent} entregue${n.pushSent === 1 ? '' : 's'}${n.pushFailed > 0 ? `, ${n.pushFailed} com falha` : ''}`}
-                    </p>
-                  </div>
-                  <button
-                    className="btn btn-danger btn-sm btn-icon"
-                    onClick={() => setPending({ kind: 'delete', target: n })}
-                    aria-label={`Remover aviso "${n.title}"`}
-                    type="button"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                    <button
+                      className="btn btn-danger btn-sm btn-icon"
+                      onClick={() => setPending({ kind: 'delete', target: n })}
+                      aria-label={`Remover aviso "${n.title}"`}
+                      type="button"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       </div>
 
       <ConfirmDialog
