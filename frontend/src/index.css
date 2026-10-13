@@ -987,6 +987,27 @@ strong {
     grid-template-columns: minmax(320px, 400px) 1fr;
     align-items: start;
   }
+
+  /* formulário e lista com o mesmo peso (ex.: Avisos) */
+  .split--balanced {
+    grid-template-columns: minmax(360px, 1fr) minmax(0, 1fr);
+    gap: var(--space-5);
+  }
+}
+
+/* Prévia de um aviso como ele aparece no painel do sino */
+.notif-preview {
+  border: 1px solid var(--color-steel);
+  border-left: 3px solid transparent;
+  border-radius: var(--radius-md);
+}
+
+.notif-preview.notif__item--important {
+  border-left-color: var(--color-red);
+}
+
+.notif-preview__action {
+  cursor: default;
 }
 
 /* ==========================================================================
@@ -1270,6 +1291,7 @@ details > summary {
   letter-spacing: 0.04em;
   font-size: 0.85rem;
   cursor: pointer;
+  white-space: nowrap;
   border-right: 1px solid var(--color-ufsc-blue);
   transition:
     background-color 0.15s var(--ease),
@@ -2569,6 +2591,21 @@ details > summary {
   gap: var(--space-2);
 }
 
+/* no celular as ações descem para a própria linha, abaixo do avatar */
+@media (max-width: 719px) {
+  .admin-head__user {
+    flex-wrap: wrap;
+  }
+
+  .admin-head__actions {
+    flex-basis: 100%;
+  }
+
+  .admin-head__actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
 @media (min-width: 720px) {
   .admin-head {
     flex-direction: row;
@@ -3167,12 +3204,26 @@ details > summary {
   border-color: var(--color-mustard);
 }
 
+.week-day__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
 .week-day__title {
   font-size: var(--text-md);
-  margin-bottom: var(--space-3);
+  margin: 0;
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
+}
+
+/* "Jantar igual ao almoço" de cada dia */
+.week-day__mirror {
+  font-size: var(--text-sm);
 }
 
 .week-day__title .muted {
