@@ -479,6 +479,26 @@ strong {
   color: var(--color-charcoal);
 }
 
+/* convite de instalação do PWA: faixa neutra (o mostarda fica para o aviso de
+   cardápio novo) com a ação primária em azul institucional */
+.banner--install {
+  background: var(--color-panel);
+  color: var(--color-ink);
+  border-bottom-color: var(--color-steel);
+}
+
+.install-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-left: 1.25rem;
+}
+
+.install-steps svg {
+  vertical-align: -0.15em;
+  color: var(--color-ufsc-blue);
+}
+
 .app-body {
   flex: 1;
   display: flex;
