@@ -770,6 +770,64 @@ comentário/denúncia continua sendo escolha de quem avalia, no fim do
 formulário (`FinalNote`); o admin não reclassifica — mudar isso exigiria
 auditoria e foge do RF08.
 
+## Gestão de denúncias no estilo CRM: protocolo, responsável, prazo e linha do tempo (RF08, RF10, RF16)
+
+A aba Denúncias era uma lista de cards com situação + uma anotação. Com mais
+de um admin tratando, faltava responder "de quem é essa?", "qual está
+atrasada?" e "o que já foi feito, por quem?". A aba virou um painel de
+chamados (`sql/019_report_management.sql`):
+
+- **Protocolo** (`report_number`, exibido como `DEN-0042`): sequência
+  própria, atribuída pelo mesmo gatilho que já fazia a denúncia nascer
+  "recebida" — a RPC de envio não muda. É o que a CIAE cita ao conversar
+  sobre um caso, e a busca acha por "42" ou "DEN-0042".
+- **Prioridade** (baixa/média/alta/urgente, padrão média), **categoria**
+  (higiene, corpo estranho, qualidade, quantidade, atendimento, estrutura,
+  outro — lista fixa no `check`, porque alimenta indicadores; mudar a lista
+  é uma migration) e **responsável** (`report_assignee_id`, só admin — a RPC
+  recusa outro papel).
+- **Prazo**: o mesmo SLA de 7 dias do Dashboard (`REPORT_SLA_DAYS`), contado
+  de quando a denúncia chegou. No card: "N dias de prazo", "Vence em N dias"
+  (≤ 2) ou "Atrasada há N dias"; resolvida: dentro ou fora do prazo.
+- **Linha do tempo** (`report_events`): um evento por mudança de situação,
+  prioridade, categoria ou responsável, e por anotação, com quem e quando.
+  Isto **substitui a decisão anterior** de não ter trilha ("a gestão quer
+  saber em que pé está, não uma auditoria"): com vários admins e anotações
+  sobrescritas, a pergunta "o que foi feito" deixou de ter resposta. As
+  colunas `treatment_*` da 014 continuam como estado atual (o
+  `treatment_note` fica com a última anotação, para o CSV e o Histórico).
+- **Marcos de tempo** `report_first_action_at` e `report_resolved_at`. O
+  Dashboard calculava o tempo de resolução por `treatment_updated_at`, que
+  passou a mudar quando alguém anota algo depois de resolver; agora usa
+  `report_resolved_at` (com fallback para o antigo).
+
+**Uma RPC (`update_report`) em vez de vários `update`/`insert` do backend.**
+Mudar a situação e registrar o evento precisam acontecer juntos; a função
+trava a linha (`for update`), compara cada campo, grava só o que mudou e
+devolve nada quando nada mudou (salvar duas vezes não duplica eventos).
+`PATCH /evaluations/:id/treatment` passou a aceitar mudanças parciais
+(`status`, `priority`, `category`, `assigneeId`, `note` — ausente = não
+mexer, `null` = limpar); o formato antigo (`status` + `note`) continua
+válido, então o painel do Histórico não precisou mudar de contrato.
+`execute` só para `service_role`.
+
+**Tela.** Indicadores do período (em aberto, atrasadas, alta/urgente, sem
+responsável, resolvidas no prazo, tempo médio de resolução e de 1ª ação),
+idade das abertas e distribuição por categoria; os KPIs "Atrasadas" e "Sem
+responsável" e as categorias funcionam como filtro. O funil aparece em
+**quadro** (kanban, arrastar entre colunas muda a situação; botão de próximo
+passo no card para teclado e celular) ou **lista** (tabela na ordem de
+trabalho: abertas, mais graves, mais antigas). A **ficha** (gaveta lateral,
+tela cheia no celular) reúne gestão, relato com fotos e a linha do tempo,
+com "Assumir e iniciar apuração" em um clique. **Resolver exige anotação**
+do que foi feito (na tela, não no banco: reabrir e resolver de novo a mesma
+denúncia sem repetir texto continua possível pela API). As regras (SLA,
+filtros, ordenação, indicadores) ficam em `frontend/src/lib/reports.ts`,
+funções puras testadas à parte.
+
+**Continua anônimo (RF14).** Eventos, responsável e "quem tratou" apontam só
+para admins; a denúncia segue sem identidade de quem a enviou.
+
 ## Cardápio no formato do quadro do RU (fixo, carne, guarnição, saladas, lácteos/glúten)
 
 O cardápio que o RU divulga hoje (imagem do restaurante terceirizado) tem,

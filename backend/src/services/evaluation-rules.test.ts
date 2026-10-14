@@ -603,6 +603,27 @@ describe('buildReport', () => {
     expect(r.reportsOpen).toBe(2);
   });
 
+  it('tempo de resolução usa report_resolved_at, não a última anotação (sql/019)', () => {
+    const r = buildReport(
+      [
+        row({
+          id: 'c',
+          comment: 'z',
+          comment_kind: 'denuncia',
+          treatment_status: 'resolvida',
+          created_at: '2026-09-10T12:00:00Z',
+          report_resolved_at: '2026-09-11T12:00:00Z',
+          // anotação acrescentada 10 dias depois de resolver
+          treatment_updated_at: '2026-09-21T12:00:00Z',
+        }),
+      ],
+      [comida],
+      { from: '2026-09-01', to: '2026-09-30' }
+    );
+    expect(r.treatment.averageResolutionDays).toBe(1);
+    expect(r.treatment.resolvedWithin7Days).toBe(1);
+  });
+
   it('participação: fotos, resposta no mesmo dia e perguntas por avaliação', () => {
     const r = buildReport(
       [

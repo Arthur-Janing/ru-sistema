@@ -2,11 +2,11 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EvaluationRow } from '../../types';
+import type { EvaluationRow, ReportEvent, ReportTreatment } from '../../types';
 import { AdminReports } from './AdminReports';
 
-// RF08 — aba "Denúncias": só o que foi enviado como denúncia, aberta nas que
-// ainda pedem ação (recebida / em apuração), com o tratamento no card.
+// RF08 — aba "Denúncias" como CRM: indicadores, quadro por situação, lista,
+// filtros e a ficha de cada denúncia com a linha do tempo.
 
 const get = vi.fn();
 const patch = vi.fn();
@@ -19,7 +19,28 @@ vi.mock('../../lib/api', async (importOriginal) => ({
   },
 }));
 
-function report(overrides: Partial<EvaluationRow> = {}): EvaluationRow {
+const ME = { id: 'admin-eu', name: 'Arthur' };
+
+function treatment(overrides: Partial<ReportTreatment> = {}): ReportTreatment {
+  return {
+    status: 'recebida',
+    note: null,
+    updatedAt: null,
+    updatedByName: null,
+    number: 1,
+    priority: 'media',
+    category: null,
+    assignee: null,
+    firstActionAt: null,
+    resolvedAt: null,
+    ...overrides,
+  };
+}
+
+function report(
+  overrides: Partial<EvaluationRow> = {},
+  t: Partial<ReportTreatment> = {}
+): EvaluationRow {
   return {
     id: 'ev-1',
     meal_date: '2026-10-01',
@@ -27,7 +48,7 @@ function report(overrides: Partial<EvaluationRow> = {}): EvaluationRow {
     comment: 'Cabelo na comida',
     comment_kind: 'denuncia',
     created_at: '2026-10-01T15:00:00Z',
-    treatment: { status: 'recebida', note: null, updatedAt: null, updatedByName: null },
+    treatment: treatment(t),
     attachments: [],
     evaluation_answers: [],
     ...overrides,
@@ -35,100 +56,260 @@ function report(overrides: Partial<EvaluationRow> = {}): EvaluationRow {
 }
 
 const rows: EvaluationRow[] = [
-  report(),
-  report({
-    id: 'ev-2',
-    comment: 'Bandeja suja',
-    treatment: {
+  // recebida há 13 dias: atrasada, sem responsável
+  report({}, { number: 1, priority: 'urgente' }),
+  report(
+    { id: 'ev-2', comment: 'Bandeja suja', created_at: '2026-10-12T15:00:00Z' },
+    {
+      number: 2,
       status: 'em_apuracao',
       note: 'Verificando com a equipe',
-      updatedAt: '2026-10-02T10:00:00Z',
+      updatedAt: '2026-10-12T18:00:00Z',
       updatedByName: 'Ana',
-    },
-  }),
-  report({
-    id: 'ev-3',
-    comment: 'Suco azedo',
-    treatment: {
+      firstActionAt: '2026-10-12T18:00:00Z',
+      assignee: { id: 'admin-ana', name: 'Ana' },
+      category: 'higiene',
+    }
+  ),
+  report(
+    { id: 'ev-3', comment: 'Suco azedo' },
+    {
+      number: 3,
       status: 'resolvida',
       note: 'Lote trocado',
       updatedAt: '2026-10-03T10:00:00Z',
-      updatedByName: 'Ana',
-    },
-  }),
+      resolvedAt: '2026-10-03T10:00:00Z',
+      firstActionAt: '2026-10-02T10:00:00Z',
+      category: 'qualidade',
+    }
+  ),
 ];
 
-describe('AdminReports', () => {
+const events: ReportEvent[] = [
+  {
+    id: 'evt-1',
+    kind: 'prioridade',
+    from: 'media',
+    to: 'urgente',
+    note: null,
+    actorName: 'Ana',
+    createdAt: '2026-10-02T10:00:00Z',
+  },
+  {
+    id: 'evt-2',
+    kind: 'anotacao',
+    from: null,
+    to: null,
+    note: 'Pedi as imagens da câmera do refeitório.',
+    actorName: 'Ana',
+    createdAt: '2026-10-02T11:00:00Z',
+  },
+];
+
+function mockApi(list: EvaluationRow[] = rows) {
+  get.mockImplementation((path: string) => {
+    if (path.startsWith('/evaluations?')) return Promise.resolve(list);
+    if (path === '/auth/users') {
+      return Promise.resolve([
+        { id: 'admin-ana', name: 'Ana', role: 'admin' },
+        { id: ME.id, name: ME.name, role: 'admin' },
+        { id: 'user-1', name: 'Estudante', role: 'usuario' },
+      ]);
+    }
+    if (path.endsWith('/report-events')) return Promise.resolve(events);
+    return Promise.reject(new Error(`rota inesperada: ${path}`));
+  });
+}
+
+function column(name: RegExp) {
+  return screen.getByRole('region', { name }) as HTMLElement;
+}
+
+describe('AdminReports (CRM de denúncias)', () => {
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-14T12:00:00Z'));
+    try {
+      localStorage.clear();
+    } catch {
+      // jsdom sem storage: a visão padrão (quadro) vale
+    }
     get.mockReset();
     patch.mockReset();
-    get.mockResolvedValue(rows);
+    mockApi();
   });
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
-  it('pede só denúncias à API e abre nas que estão em aberto', async () => {
-    render(<AdminReports questions={[]} />);
+  it('pede só denúncias e mostra indicadores e o quadro por situação', async () => {
+    render(<AdminReports questions={[]} currentUser={ME} />);
 
-    expect(await screen.findByText('“Cabelo na comida”')).toBeTruthy();
+    expect(await screen.findByText('DEN-0001')).toBeTruthy();
     expect(get.mock.calls[0][0]).toMatch(
       /^\/evaluations\?from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}&commentKind=denuncia$/
     );
 
-    // recebida e em apuração aparecem; resolvida não
-    expect(screen.getByText('“Bandeja suja”')).toBeTruthy();
-    expect(screen.queryByText('“Suco azedo”')).toBeNull();
-    expect(screen.getByText('2 denúncias em aberto')).toBeTruthy();
+    const kpis = screen.getByRole('group', { name: 'Indicadores das denúncias' });
+    expect(within(kpis).getByRole('button', { name: /Atrasadas\s*1/ })).toBeTruthy();
+    expect(within(kpis).getByRole('button', { name: /Sem responsável\s*1/ })).toBeTruthy();
+    expect(within(kpis).getByText('100% dentro do prazo')).toBeTruthy();
 
-    // contadores por situação na mesma resposta
-    const group = screen.getByRole('group', { name: 'Situação' });
-    expect(within(group).getByRole('button', { name: 'Em aberto (2)' })).toBeTruthy();
-    expect(within(group).getByRole('button', { name: 'Resolvida (1)' })).toBeTruthy();
-    expect(within(group).getByRole('button', { name: 'Todas (3)' })).toBeTruthy();
+    // cada denúncia na coluna da sua situação
+    expect(within(column(/Recebidas/)).getByText('“Cabelo na comida”')).toBeTruthy();
+    expect(within(column(/Em apuração/)).getByText('“Bandeja suja”')).toBeTruthy();
+    expect(within(column(/Resolvidas/)).getByText('“Suco azedo”')).toBeTruthy();
+    expect(within(column(/Recebidas/)).getByText('Atrasada há 5 dias')).toBeTruthy();
   });
 
-  it('filtra pela situação sem nova chamada à API', async () => {
+  it('o KPI "Atrasadas" filtra o quadro, e "Limpar filtros" volta tudo', async () => {
     const user = userEvent.setup();
-    render(<AdminReports questions={[]} />);
-    await screen.findByText('“Cabelo na comida”');
+    render(<AdminReports questions={[]} currentUser={ME} />);
+    await screen.findByText('DEN-0001');
 
-    await user.click(screen.getByRole('button', { name: 'Resolvida (1)' }));
+    await user.click(screen.getByRole('button', { name: /Atrasadas/ }));
+    expect(screen.queryByText('“Bandeja suja”')).toBeNull();
+    expect(screen.getByText('“Cabelo na comida”')).toBeTruthy();
 
+    await user.click(screen.getByRole('button', { name: /Limpar filtros/ }));
+    expect(screen.getByText('“Bandeja suja”')).toBeTruthy();
+    expect(get).toHaveBeenCalledTimes(2); // denúncias + admins, sem recarregar
+  });
+
+  it('busca pelo número do protocolo', async () => {
+    const user = userEvent.setup();
+    render(<AdminReports questions={[]} currentUser={ME} />);
+    await screen.findByText('DEN-0001');
+
+    await user.type(screen.getByLabelText('Buscar'), '3');
     expect(screen.getByText('“Suco azedo”')).toBeTruthy();
     expect(screen.queryByText('“Cabelo na comida”')).toBeNull();
-    expect(screen.getByText('1 denúncia resolvida')).toBeTruthy();
-    expect(get).toHaveBeenCalledTimes(1);
   });
 
-  it('sem denúncias em aberto mostra o estado "tudo resolvido"', async () => {
-    get.mockResolvedValue([rows[2]]);
-    render(<AdminReports questions={[]} />);
+  it('visão em lista abre nas que estão em aberto', async () => {
+    const user = userEvent.setup();
+    render(<AdminReports questions={[]} currentUser={ME} />);
+    await screen.findByText('DEN-0001');
 
-    expect(await screen.findByText('Nenhuma denúncia em aberto')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Lista' }));
+
+    const scope = screen.getByRole('group', { name: 'Situação' });
+    expect(within(scope).getByRole('button', { name: 'Em aberto (2)' })).toBeTruthy();
+    expect(screen.getByText('Cabelo na comida')).toBeTruthy();
+    expect(screen.queryByText('Suco azedo')).toBeNull();
+
+    await user.click(within(scope).getByRole('button', { name: 'Resolvidas (1)' }));
+    expect(screen.getByText('Suco azedo')).toBeTruthy();
   });
 
-  it('registra o tratamento direto no card e atualiza a situação', async () => {
-    patch.mockResolvedValue({
+  it('"Iniciar apuração" no card muda a situação sem abrir a ficha', async () => {
+    patch.mockResolvedValue(treatment({ number: 1, priority: 'urgente', status: 'em_apuracao' }));
+    const user = userEvent.setup();
+    render(<AdminReports questions={[]} currentUser={ME} />);
+    await screen.findByText('DEN-0001');
+
+    await user.click(within(column(/Recebidas/)).getByRole('button', { name: 'Iniciar apuração' }));
+
+    expect(patch).toHaveBeenCalledWith('/evaluations/ev-1/treatment', { status: 'em_apuracao' });
+    expect(await within(column(/Em apuração/)).findByText('“Cabelo na comida”')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('"Resolver" abre a ficha e exige descrever o que foi feito', async () => {
+    patch.mockResolvedValue(
+      treatment({
+        number: 2,
+        status: 'resolvida',
+        note: 'Equipe orientada',
+        resolvedAt: '2026-10-14T12:00:00Z',
+      })
+    );
+    const user = userEvent.setup();
+    render(<AdminReports questions={[]} currentUser={ME} />);
+    await screen.findByText('DEN-0001');
+
+    await user.click(within(column(/Em apuração/)).getByRole('button', { name: 'Resolver' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Denúncia DEN-0002' });
+
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar alterações' }));
+    expect(within(dialog).getByRole('alert').textContent).toMatch(/descreva o que foi feito/);
+    expect(patch).not.toHaveBeenCalled();
+
+    await user.type(
+      within(dialog).getByLabelText('O que foi feito (obrigatório para resolver)'),
+      'Equipe orientada'
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar alterações' }));
+
+    expect(patch).toHaveBeenCalledWith('/evaluations/ev-2/treatment', {
       status: 'resolvida',
       note: 'Equipe orientada',
-      updatedAt: '2026-10-05T10:00:00Z',
-      updatedByName: 'Ana',
     });
-    const user = userEvent.setup();
-    render(<AdminReports questions={[]} />);
-    await screen.findByText('“Cabelo na comida”');
+    expect(await within(column(/Resolvidas/)).findByText('“Bandeja suja”')).toBeTruthy();
+  });
 
-    const card = screen.getByText('“Cabelo na comida”').closest('li') as HTMLElement;
-    await user.click(within(card).getByRole('button', { name: 'Registrar tratamento' }));
-    await user.click(within(card).getByRole('button', { name: 'Resolvida' }));
-    await user.type(within(card).getByLabelText('O que foi feito'), 'Equipe orientada');
-    await user.click(within(card).getByRole('button', { name: 'Salvar tratamento' }));
+  it('a ficha manda só o que mudou e mostra a linha do tempo', async () => {
+    patch.mockResolvedValue(
+      treatment({ number: 1, priority: 'alta', assignee: { id: 'admin-ana', name: 'Ana' } })
+    );
+    const user = userEvent.setup();
+    render(<AdminReports questions={[]} currentUser={ME} />);
+    await screen.findByText('DEN-0001');
+
+    await user.click(screen.getByRole('button', { name: 'Abrir denúncia DEN-0001' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Denúncia DEN-0001' });
+
+    // linha do tempo: eventos da API + o recebimento
+    expect(
+      await within(dialog).findByText('Pedi as imagens da câmera do refeitório.')
+    ).toBeTruthy();
+    expect(within(dialog).getByText('Denúncia recebida')).toBeTruthy();
+    expect(get).toHaveBeenCalledWith('/evaluations/ev-1/report-events');
+
+    // só admins entram como responsáveis
+    const assignee = within(dialog).getByLabelText('Responsável') as HTMLSelectElement;
+    expect([...assignee.options].map((o) => o.textContent)).toEqual([
+      'Ninguém',
+      'Ana',
+      'Arthur (eu)',
+    ]);
+
+    await user.selectOptions(within(dialog).getByLabelText('Prioridade'), 'alta');
+    await user.selectOptions(assignee, 'admin-ana');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar alterações' }));
 
     expect(patch).toHaveBeenCalledWith('/evaluations/ev-1/treatment', {
-      status: 'resolvida',
-      note: 'Equipe orientada',
+      priority: 'alta',
+      assigneeId: 'admin-ana',
     });
-    // resolvida sai da lista "em aberto"
-    expect(await screen.findByText('1 denúncia em aberto')).toBeTruthy();
-    expect(screen.queryByText('“Cabelo na comida”')).toBeNull();
+    expect(await within(dialog).findByText('Alterações salvas.')).toBeTruthy();
+    // recarrega a linha do tempo depois de salvar
+    expect(get.mock.calls.filter(([p]) => p === '/evaluations/ev-1/report-events')).toHaveLength(2);
+  });
+
+  it('"Assumir e iniciar apuração" designa quem está logado em um clique', async () => {
+    patch.mockResolvedValue(
+      treatment({ number: 1, status: 'em_apuracao', assignee: { id: ME.id, name: ME.name } })
+    );
+    const user = userEvent.setup();
+    render(<AdminReports questions={[]} currentUser={ME} />);
+    await screen.findByText('DEN-0001');
+
+    await user.click(screen.getByRole('button', { name: 'Abrir denúncia DEN-0001' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /Assumir e iniciar apuração/ }));
+
+    expect(patch).toHaveBeenCalledWith('/evaluations/ev-1/treatment', {
+      assigneeId: ME.id,
+      status: 'em_apuracao',
+    });
+  });
+
+  it('sem denúncias no período mostra o estado vazio', async () => {
+    mockApi([]);
+    render(<AdminReports questions={[]} currentUser={ME} />);
+
+    expect(await screen.findByText('Nenhuma denúncia no período')).toBeTruthy();
   });
 });
