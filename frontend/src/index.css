@@ -2543,6 +2543,203 @@ details > summary {
 }
 
 /* ==========================================================================
+   Recarga do cartão (passagem para o app.ufsc.br)
+   ========================================================================== */
+
+.recharge-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.recharge-card h2 {
+  font-size: var(--text-lg);
+}
+
+.recharge-card .muted {
+  margin: 0;
+}
+
+/* "RU Sistema → app.ufsc.br": deixa claro para onde o botão leva */
+.recharge-route {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px dashed var(--color-steel);
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-size: var(--text-xs);
+  color: var(--color-ink-soft);
+}
+
+.recharge-route__node {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.recharge-route__node .brand-mark {
+  width: 1.9rem;
+  height: 1.9rem;
+  font-size: 0.72rem;
+}
+
+.recharge-route__node--ufsc {
+  color: var(--color-ufsc-blue);
+}
+
+.recharge-route__seal {
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-ufsc-blue);
+  color: var(--color-on-blue);
+  font-size: 0.58rem;
+  letter-spacing: 0.04em;
+}
+
+.recharge-route__line {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 1.5rem;
+  height: 1px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--color-steel-strong) 0 4px,
+    transparent 4px 8px
+  );
+  color: var(--color-steel-strong);
+}
+
+.recharge-route__line svg {
+  margin-right: -0.4rem;
+  background: var(--color-surface);
+}
+
+.recharge-card__privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+
+.recharge-card__privacy svg {
+  flex: none;
+  margin-top: 0.2rem;
+  color: var(--color-green);
+}
+
+.recharge-card .notice {
+  margin: 0;
+}
+
+.recharge-back {
+  position: relative;
+  padding-right: 3rem;
+}
+
+.recharge-back__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.recharge-back__actions {
+  margin-top: var(--space-2);
+}
+
+.recharge-back__close {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  color: inherit;
+}
+
+.recharge-steps__title {
+  font-size: var(--text-md);
+  margin-bottom: var(--space-3);
+}
+
+.recharge-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  counter-reset: passo;
+}
+
+.recharge-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-steel);
+  counter-increment: passo;
+}
+
+.recharge-steps li:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.recharge-steps li:last-child {
+  padding-bottom: 0;
+}
+
+.recharge-steps__icon {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-ufsc-blue-soft);
+  color: var(--color-ufsc-blue);
+}
+
+/* número do passo no canto do ícone, em mostarda (personalidade do RU) */
+.recharge-steps__icon::after {
+  content: counter(passo);
+  position: absolute;
+  top: -0.4rem;
+  right: -0.4rem;
+  display: grid;
+  place-items: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  background: var(--color-mustard);
+  color: var(--color-charcoal);
+  font-family: var(--font-display);
+  font-size: 0.62rem;
+  font-weight: 600;
+}
+
+.recharge-steps li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+  font-size: var(--text-md);
+}
+
+.recharge-steps li > div span {
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+
+/* ==========================================================================
    Painel administrativo
    ========================================================================== */
 

@@ -5,6 +5,7 @@ import { NotificationCenter } from './components/NotificationCenter';
 import { Footer } from './components/Footer';
 import { CardapioPage } from './pages/Cardapio';
 import { AvaliarPage } from './pages/Avaliar';
+import { RecargaPage } from './pages/Recarga';
 import { AdminPage } from './pages/Admin';
 import { ResetPassword } from './pages/Admin/ResetPassword';
 import { useMenuNotifications } from './hooks/useMenuNotifications';
@@ -12,7 +13,7 @@ import { useNotifications } from './hooks/useNotifications';
 import { useAuth } from './hooks/useAuth';
 import { initials } from './lib/text';
 
-export type Tab = 'cardapio' | 'avaliar' | 'admin';
+export type Tab = 'cardapio' | 'avaliar' | 'recarga' | 'admin';
 
 // RF12 — o link de redefinição de senha do Supabase Auth abre o app com
 // #access_token=...&type=recovery na URL (fluxo implícito, sem o frontend
@@ -25,7 +26,7 @@ function getRecoveryTokenFromHash(): string | null {
   return params.get('type') === 'recovery' ? params.get('access_token') : null;
 }
 
-const TABS: Tab[] = ['cardapio', 'avaliar', 'admin'];
+const TABS: Tab[] = ['cardapio', 'avaliar', 'recarga', 'admin'];
 
 // RF15 — tocar numa notificação push abre o app em /?aba=cardapio (ver
 // public/push-sw.js). Lido uma vez no carregamento e tirado da URL, para um
@@ -129,6 +130,7 @@ export default function App() {
         <main id="conteudo" className="appmain">
           {tab === 'cardapio' && <CardapioPage />}
           {tab === 'avaliar' && <AvaliarPage />}
+          {tab === 'recarga' && <RecargaPage onNavigate={setTab} />}
           {tab === 'admin' && <AdminPage />}
         </main>
       </div>
