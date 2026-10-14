@@ -603,49 +603,46 @@ tudo, era só uma segunda pergunta.
 
 ## Indicadores do dashboard: o que entra e por quê
 
-O dashboard (RF09/RF11) mostra tudo que dá para medir com os dados que o
-sistema guarda — avaliação por dimensões, texto/denúncia, fotos, situação
-do tratamento e o cardápio cadastrado — sem nunca precisar de identidade
-(RF14). Tudo sai de um único `GET /evaluations/report` (`buildReport` em
+O dashboard (RF09/RF11) foi desenhado como um painel gerencial, não como
+uma lista de contagens: um índice único com meta, o que priorizar, a
+tendência, as exceções (refeições críticas, denúncias fora do prazo) e os
+recortes. Tudo sai de um único `GET /evaluations/report` (`buildReport` em
 `evaluation-rules.ts`, função pura testada sem banco), com os mesmos
-filtros de período, refeição e indicador:
+filtros de período, refeição e indicador. Nada precisa de identidade
+(RF14).
 
-| Bloco                                   | O que responde                                                                                                                                           | Fonte                                                                      |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Cards                                   | Avaliações; média da experiência geral; **% satisfeitos** (Ótimo + Bom); % de respostas negativas; denúncias (e quantas em aberto); **ponto de atenção** | `questions[]` (o ponto de atenção é o indicador com maior % de negativas)  |
-| Indicadores                             | Resultado, negativas e distribuição de cada pergunta, com o período anterior                                                                             | `questions[]`                                                              |
-| Por refeição                            | Café, almoço e jantar lado a lado: volume, resultado, negativas e participação de cada uma                                                               | `byMeal[]`                                                                 |
-| Dia da semana × refeição                | Se o problema é "o jantar de domingo" ou "toda segunda" — o RU abre os 7 dias                                                                            | `byWeekday[]` (`weekday` 0–6, com `meals`)                                 |
-| Pratos do cardápio                      | O que foi servido que foi melhor e pior recebido                                                                                                         | `dishes` — cruza `menu_entries` com as avaliações da mesma data + refeição |
-| O que aconteceu nas respostas negativas | Recorrência dos motivos por indicador (formato pedido pela CIAE)                                                                                         | `questions[].reasons`                                                      |
-| Tendência e volume diário               | Média diária do indicador escolhido e quantas respostas cada dia recebeu                                                                                 | `daily[]`                                                                  |
-| Denúncias — andamento                   | Recebida / em apuração / resolvida, tempo médio até resolver, quantas com foto                                                                           | `treatment`                                                                |
-| Participação                            | % com comentário/denúncia, fotos enviadas, % avaliadas no mesmo dia da refeição, perguntas respondidas por avaliação, pergunta mais pulada               | `participation` + `questions[].answered`                                   |
+| Bloco                        | O que responde                                                                                                                          | Como é calculado                                                                                                                                                                                                                                                      |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Índice de satisfação         | Um número de 0 a 100 para a refeição/período, comparado com a meta e com o período anterior                                             | Cada resposta vira um score (Péssimo 0, Ruim 25, Regular 50, Bom 75, Ótimo 100; sim/não: 100 sem problema, 0 com problema). O índice de uma avaliação é a média dos scores que ela respondeu; o índice do período é a média dos índices das avaliações. `index.score` |
+| Meta                         | O que a gestão considera aceitável                                                                                                      | `app_settings.meta_satisfacao` (padrão 75 = "Bom"), editável no próprio card via `PUT /questions/settings`. Semáforo: na meta / até 10 pontos abaixo / mais que isso                                                                                                  |
+| Resumo executivo             | As 3–5 frases que a CIAE levaria para uma reunião                                                                                       | Gerado no frontend a partir dos números: índice vs meta e vs período anterior, prioridade, pior refeição, denúncias fora do prazo, aviso de amostra pequena (< 30)                                                                                                    |
+| Dimensões                    | Score, situação, variação, % satisfeitos (Ótimo + Bom) e % insatisfeitos por pergunta, da pior para a melhor                            | `questions[].score`, `positives`, `negatives`                                                                                                                                                                                                                         |
+| Matriz de prioridades        | Onde agir primeiro: o que mais pesa na experiência geral e está abaixo da meta                                                          | Importância = correlação de Pearson entre o score da dimensão e o da experiência geral na mesma avaliação (`questions[].importance`, mínimo 10 pares). Quadrantes pela meta (eixo x) e pela mediana das importâncias (eixo y)                                         |
+| Tendência                    | Se está melhorando ou piorando, sem o ruído de dia a dia                                                                                | Por dia até 21 dias; por semana (segunda a domingo, `weekly`) acima disso. Índice + dimensão escolhida, com a linha da meta                                                                                                                                           |
+| Refeições críticas           | Quais refeições (data + tipo) puxaram o índice para baixo, com o motivo mais citado e o prato servido                                   | `criticalMeals`: mínimo de 3 avaliações, 5 piores, cruzando `menu_entries` por (data, refeição)                                                                                                                                                                       |
+| Por refeição / dia da semana | Se o problema é "o jantar" ou "o domingo" — o RU abre os 7 dias                                                                         | `byMeal`, `byWeekday` com o índice de cada recorte                                                                                                                                                                                                                    |
+| Pratos do cardápio           | O que foi servido que foi melhor e pior recebido                                                                                        | `dishes`: score da pergunta "comida" (ou a do filtro), mínimo de 3 respostas, pratos iguais com caixa/espaço diferentes agrupados                                                                                                                                     |
+| Motivos                      | O que aconteceu nas respostas negativas: top 5 geral e o detalhe por dimensão                                                           | `questions[].reasons`                                                                                                                                                                                                                                                 |
+| Denúncias — SLA              | Recebida / em apuração / resolvida, % resolvidas em até 7 dias, abertas há mais de 7 dias, mais antiga, tempo médio, com foto           | `treatment` (prazo-alvo de 7 dias definido no projeto)                                                                                                                                                                                                                |
+| Participação                 | % com comentário/denúncia, fotos, % avaliadas no mesmo dia (calibra a janela retroativa), perguntas por avaliação, pergunta mais pulada | `participation` + `questions[].answered`                                                                                                                                                                                                                              |
 
-**Pergunta "foco" dos recortes.** Por refeição, dia da semana e prato
-precisam resumir a avaliação num número só. Usamos a pergunta do filtro
-"Indicador"; sem filtro, a "experiência geral" (a única obrigatória no
-formulário, então a que todo mundo responde). Só o ranking de pratos foge
-disso: sem filtro ele usa a pergunta "comida", que é a que fala do prato —
-"experiência geral" misturaria fila e limpeza na nota da lasanha. O campo
-`focusQuestionId` (e `dishes.questionId`) diz ao painel qual foi usada, e
-o cabeçalho de cada bloco escreve isso.
+**Por que um índice 0–100 e não a média 1–5.** A média 1–5 não é
+comparável entre perguntas de escala e de sim/não, e "3,87" não diz se
+está bom. Na escala 0–100 todas as dimensões e recortes falam a mesma
+língua, a meta é um número que a gestão entende e o semáforo sai direto da
+comparação. A média 1–5 continua na API (`average`) e aparece como
+detalhe.
 
-**Pratos.** O cruzamento é por (data, refeição): quem avaliou o almoço de
-terça avaliou o prato principal cadastrado para o almoço de terça. Pratos
-escritos com caixa/espaço diferentes ("Frango assado" / "frango assado ")
-são o mesmo prato. Um prato só entra no ranking com pelo menos 3 respostas
-— com menos, uma avaliação decide a posição. Sem cardápio cadastrado no
-período o bloco explica isso em vez de sumir. Se a consulta ao cardápio
-falhar, o relatório sai sem o ranking (o dashboard inteiro não cai por
-causa de um bloco).
+**Por que importância por correlação.** Perguntar "o que é mais importante
+para você" aumentaria o formulário. A correlação usa o que já é
+respondido: se quem avalia mal o tempo de espera também avalia mal a
+experiência geral, o tempo de espera pesa. Com menos de 10 pares ou sem
+variação a importância fica nula e a matriz avisa em vez de inventar.
 
-**Faixas de cor.** Nos recortes, o resultado ganha fundo verde (≥ 4 na
-escala, ou ≥ 75% sem problema em sim/não), amarelo (≥ 3) ou vermelho —
-as mesmas cores de sucesso/destaque/erro do projeto. O número vai sempre
-escrito dentro da célula e as tabelas têm descrição em texto, então nada
-depende só da cor (RNF Usabilidade). Dias da semana sem avaliação
-aparecem com "—", não somem: a ausência também é informação.
+**Faixas de cor.** Verde na meta, amarelo até 10 pontos abaixo, vermelho
+abaixo disso — as cores de sucesso/destaque/erro do projeto. O número vai
+sempre escrito, as tabelas têm descrição em texto e a matriz tem versão em
+tabela: nada depende só da cor (RNF Usabilidade).
 
 **"Avaliadas no mesmo dia".** Compara `created_at` (convertido para o fuso
 do RU) com `meal_date`. Serve para a CIAE calibrar a janela retroativa

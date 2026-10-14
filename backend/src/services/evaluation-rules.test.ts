@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { EvaluationRow, Question } from '../types/evaluation';
-import { buildReport, filterEvaluations, validateSubmission } from './evaluation-rules';
+import {
+  buildReport,
+  correlation,
+  filterEvaluations,
+  validateSubmission,
+  weekStartOf,
+} from './evaluation-rules';
 
 // Regras da avaliação por dimensões (RF05–RF09, RF11, RF14) — funções puras,
 // testadas sem Supabase.
@@ -281,10 +287,107 @@ describe('buildReport', () => {
     expect(c.negatives).toBe(1);
   });
 
-  it('série diária com a média de cada pergunta', () => {
+  it('série diária com a média de cada pergunta e o índice do dia', () => {
+    // e1: Ótimo (100) + Sim (100) = 100; e2: Ruim (25) + Não (0) = 12,5; e3: Péssimo = 0
     expect(report.daily).toEqual([
-      { date: '2026-09-10', evaluations: 2, averages: { comida: 3.5, cardapio: 0.5 } },
-      { date: '2026-09-11', evaluations: 1, averages: { comida: 1 } },
+      {
+        date: '2026-09-10',
+        evaluations: 2,
+        index: 56.3,
+        averages: { comida: 3.5, cardapio: 0.5 },
+      },
+      { date: '2026-09-11', evaluations: 1, index: 0, averages: { comida: 1 } },
+    ]);
+  });
+
+  it('score 0–100 e satisfeitos por pergunta', () => {
+    const c = report.questions.find((q) => q.id === 'comida')!;
+    expect(c.score).toBe(41.8); // média 2,67 → (2,67 − 1) / 4
+    expect(c.positives).toBe(1);
+    const card = report.questions.find((q) => q.id === 'cardapio')!;
+    expect(card.score).toBe(50);
+    expect(card.positives).toBe(1);
+  });
+
+  it('índice de satisfação do período: média dos índices das avaliações, com meta', () => {
+    expect(report.index).toEqual({ score: 37.5, target: 75, sampleSize: 3 });
+    const r = buildReport(rows, [comida], { from: '2026-09-01', to: '2026-09-30' }, [], {
+      target: 80,
+    });
+    expect(r.index.target).toBe(80);
+  });
+
+  it('série semanal (segunda a domingo)', () => {
+    expect(weekStartOf('2026-09-13')).toBe('2026-09-07'); // domingo → segunda anterior
+    expect(weekStartOf('2026-09-07')).toBe('2026-09-07');
+    expect(report.weekly).toEqual([
+      {
+        weekStart: '2026-09-07',
+        evaluations: 3,
+        index: 37.5,
+        averages: { comida: 2.67, cardapio: 0.5 },
+      },
+    ]);
+  });
+
+  it('importância: correlação da dimensão com a experiência geral', () => {
+    expect(correlation([1, 2, 3], [1, 2, 3])).toBeNull(); // amostra pequena
+    const xs = [1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1, 2];
+    expect(correlation(xs, xs)).toBe(1);
+    expect(
+      correlation(
+        xs,
+        xs.map((x) => 6 - x)
+      )
+    ).toBe(-1);
+    expect(
+      correlation(
+        xs,
+        xs.map(() => 3)
+      )
+    ).toBeNull(); // sem variação
+
+    const geralReal = question({ id: 'geral', code: 'experiencia_geral' });
+    const values = ['otimo', 'bom', 'regular', 'ruim', 'pessimo'] as const;
+    const sample = Array.from({ length: 12 }, (_, i) =>
+      row({
+        id: `s${i}`,
+        evaluation_answers: [
+          answer('comida', values[i % 5]), // comida acompanha a geral
+          answer('cardapio', 'sim'), // cardápio não varia
+          answer('geral', values[i % 5]),
+        ],
+      })
+    );
+    const r = buildReport(sample, [comida, cardapio, geralReal], {
+      from: '2026-09-01',
+      to: '2026-09-30',
+    });
+    expect(r.questions.find((q) => q.id === 'comida')!.importance).toBe(1);
+    expect(r.questions.find((q) => q.id === 'cardapio')!.importance).toBeNull();
+    expect(r.questions.find((q) => q.id === 'geral')!.importance).toBeNull();
+  });
+
+  it('refeições críticas: pior índice, motivo mais citado e prato servido', () => {
+    const menu = [{ date: '2026-09-10', meal: 'almoco' as const, main_dish: 'Feijoada' }];
+    const sample = [
+      row({ id: 'a', evaluation_answers: [answer('comida', 'ruim', ['fria'])] }),
+      row({ id: 'b', evaluation_answers: [answer('comida', 'pessimo', ['fria', 'sabor'])] }),
+      row({ id: 'c', evaluation_answers: [answer('comida', 'bom')] }),
+      // jantar com 2 avaliações: não entra (mínimo 3)
+      row({ id: 'd', meal: 'jantar', evaluation_answers: [answer('comida', 'pessimo', ['fria'])] }),
+      row({ id: 'e', meal: 'jantar', evaluation_answers: [answer('comida', 'pessimo', ['fria'])] }),
+    ];
+    const r = buildReport(sample, [comida], { from: '2026-09-01', to: '2026-09-30' }, menu);
+    expect(r.criticalMeals).toEqual([
+      {
+        date: '2026-09-10',
+        meal: 'almoco',
+        evaluations: 3,
+        index: 33.3, // (25 + 0 + 75) / 3
+        topReason: { label: 'Comida fria', count: 2 },
+        mainDish: 'Feijoada',
+      },
     ]);
   });
 
@@ -311,8 +414,8 @@ describe('buildReport', () => {
     );
     expect(r.focusQuestionId).toBe('geral');
     expect(r.byMeal).toEqual([
-      { meal: 'cafe', evaluations: 1, answered: 1, average: 4, negatives: 0 },
-      { meal: 'almoco', evaluations: 2, answered: 1, average: 1, negatives: 1 },
+      { meal: 'cafe', evaluations: 1, answered: 1, average: 4, negatives: 0, index: 75 },
+      { meal: 'almoco', evaluations: 2, answered: 1, average: 1, negatives: 1, index: 50 },
     ]);
   });
 
@@ -324,7 +427,7 @@ describe('buildReport', () => {
     });
     expect(r.focusQuestionId).toBe('cardapio');
     expect(r.byMeal).toEqual([
-      { meal: 'almoco', evaluations: 3, answered: 2, average: 0.5, negatives: 1 },
+      { meal: 'almoco', evaluations: 3, answered: 2, average: 0.5, negatives: 1, index: 37.5 },
     ]);
   });
 
@@ -351,7 +454,8 @@ describe('buildReport', () => {
         answered: 1,
         average: 5,
         negatives: 0,
-        meals: { almoco: { evaluations: 1, answered: 1, average: 5, negatives: 0 } },
+        index: 100,
+        meals: { almoco: { evaluations: 1, answered: 1, average: 5, negatives: 0, index: 100 } },
       },
       {
         weekday: 4,
@@ -359,9 +463,10 @@ describe('buildReport', () => {
         answered: 2,
         average: 3,
         negatives: 1,
+        index: 50,
         meals: {
-          almoco: { evaluations: 1, answered: 1, average: 4, negatives: 0 },
-          jantar: { evaluations: 1, answered: 1, average: 2, negatives: 1 },
+          almoco: { evaluations: 1, answered: 1, average: 4, negatives: 0, index: 75 },
+          jantar: { evaluations: 1, answered: 1, average: 2, negatives: 1, index: 25 },
         },
       },
     ]);
@@ -392,6 +497,7 @@ describe('buildReport', () => {
         answered: 3,
         average: 2.67,
         negatives: 2,
+        index: 37.5,
       },
     ]);
   });
@@ -410,7 +516,7 @@ describe('buildReport', () => {
     expect(r.dishes.items).toEqual([]);
   });
 
-  it('andamento das denúncias e tempo médio de resolução', () => {
+  it('andamento das denúncias, tempo médio de resolução e SLA de 7 dias', () => {
     const r = buildReport(
       [
         row({ id: 'a', comment: 'x', comment_kind: 'denuncia' }),
@@ -432,13 +538,19 @@ describe('buildReport', () => {
         row({ id: 'd', comment: 'elogio', comment_kind: 'comentario' }),
       ],
       [comida],
-      { from: '2026-09-01', to: '2026-09-30' }
+      { from: '2026-09-01', to: '2026-09-30' },
+      [],
+      // "hoje" fixo: as duas abertas (criadas em 10/09) têm 9 dias
+      { now: new Date('2026-09-20T00:00:00Z') }
     );
     expect(r.treatment).toEqual({
       recebida: 1,
       em_apuracao: 1,
       resolvida: 1,
       averageResolutionDays: 2.5,
+      resolvedWithin7Days: 1,
+      openOver7Days: 2,
+      oldestOpenDays: 9,
       withAttachments: 1,
     });
     expect(r.reports).toBe(3);
@@ -487,6 +599,9 @@ describe('buildReport', () => {
     expect(r.byMeal).toEqual([]);
     expect(r.byWeekday).toEqual([]);
     expect(r.dishes.items).toEqual([]);
+    expect(r.index).toEqual({ score: null, target: 75, sampleSize: 0 });
+    expect(r.weekly).toEqual([]);
+    expect(r.criticalMeals).toEqual([]);
     expect(r.treatment.averageResolutionDays).toBeNull();
     expect(r.participation.answersPerEvaluation).toBeNull();
   });

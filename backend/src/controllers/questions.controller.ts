@@ -185,22 +185,43 @@ export async function getSettings(_req: Request, res: Response) {
   }
 }
 
+// Atualização parcial: a aba Perguntas manda só retroDays, o dashboard só
+// satisfactionTarget. O que não vier fica como está.
 export async function updateSettings(req: Request, res: Response) {
-  const retroDays = req.body?.retroDays;
+  const { retroDays, satisfactionTarget } = req.body ?? {};
 
+  if (retroDays === undefined && satisfactionTarget === undefined) {
+    return res.status(400).json({ error: 'Informe retroDays e/ou satisfactionTarget' });
+  }
   if (
-    typeof retroDays !== 'number' ||
-    !Number.isInteger(retroDays) ||
-    retroDays < 0 ||
-    retroDays > MAX_RETRO_DAYS
+    retroDays !== undefined &&
+    (typeof retroDays !== 'number' ||
+      !Number.isInteger(retroDays) ||
+      retroDays < 0 ||
+      retroDays > MAX_RETRO_DAYS)
   ) {
     return res
       .status(400)
       .json({ error: `retroDays deve ser um inteiro de 0 a ${MAX_RETRO_DAYS}` });
   }
+  if (
+    satisfactionTarget !== undefined &&
+    (typeof satisfactionTarget !== 'number' ||
+      !Number.isInteger(satisfactionTarget) ||
+      satisfactionTarget < 0 ||
+      satisfactionTarget > 100)
+  ) {
+    return res.status(400).json({ error: 'satisfactionTarget deve ser um inteiro de 0 a 100' });
+  }
 
   try {
-    return res.json(await questionsService.updateSettings({ retroDays }));
+    const current = await questionsService.getSettings();
+    return res.json(
+      await questionsService.updateSettings({
+        retroDays: retroDays ?? current.retroDays,
+        satisfactionTarget: satisfactionTarget ?? current.satisfactionTarget,
+      })
+    );
   } catch (err) {
     return handleServiceError(res, err);
   }
