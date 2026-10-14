@@ -848,3 +848,34 @@ mudou de desenho, e por quê:
 Verificação: testes do frontend (155) passando, `tsc` limpo, e screenshots
 em 390/768/1366 px (puppeteer-core, fora do repositório) sem overflow
 horizontal nem erro de console.
+
+## Recarga do cartão: passagem para o app.ufsc.br, não iframe
+
+A recarga de créditos do cartão do RU é do sistema oficial da UFSC
+(app.ufsc.br, opção "PIX e Saldo", pagamento por PIX ou cartão de crédito
+com compensação automática — conforme [ara.ufsc.br/ru](https://ara.ufsc.br/ru/)).
+A aba "Recarga" do RU Sistema não reimplementa nada disso: ela explica os
+passos e abre o login da Autenticação Centralizada já apontando para o app
+(`https://sistemas.ufsc.br/login?service=https://app.ufsc.br/auth`).
+
+- **Por que não embutir num iframe** para parecer que a pessoa não saiu do
+  app: `sistemas.ufsc.br` responde `X-Frame-Options: DENY` (conferido com
+  `curl -I`), então o navegador recusa mostrar o login dentro de outra
+  página. E mesmo que deixasse, pedir a senha da UFSC dentro de um site que
+  não é da UFSC é exatamente o padrão de phishing que a gente deveria evitar
+  ensinar — com a identidade visual próxima da oficial, mais ainda. Proxy
+  reverso do login está fora de cogitação pelo mesmo motivo (passaria a
+  senha pelo nosso backend).
+- **Como fica "integrado" mesmo assim**: o botão é um link com
+  `target="_blank" rel="noopener noreferrer"`. No PWA instalado, link
+  externo abre o navegador por cima do app (Custom Tab no Android,
+  visualizador do Safari no iOS), que fecha de volta no RU Sistema. A tela
+  guarda em `sessionStorage` quando a recarga foi aberta e, ao voltar a ficar
+  visível (`visibilitychange`) em até 1 hora, mostra "De volta ao RU
+  Sistema" com o lembrete de que o crédito entra sozinho e um atalho para o
+  cardápio. Sem rede, o botão fica desabilitado com aviso.
+- O "RU Sistema → app.ufsc.br" no topo do cartão deixa explícito para onde o
+  botão leva, e o texto diz que o login acontece em `sistemas.ufsc.br` e que
+  o RU Sistema não vê senha nem dados de pagamento.
+- Não entramos em valores de passe nem limites de recarga: variam por
+  categoria e campus e mudam com o tempo — o próprio app.ufsc.br mostra.
