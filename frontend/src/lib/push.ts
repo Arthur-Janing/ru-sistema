@@ -30,7 +30,10 @@ export function isPushSupported(): boolean {
 // Início — a tela usa isso para explicar por que o botão não aparece.
 export function isIosBrowserTab(): boolean {
   if (typeof navigator === 'undefined') return false;
-  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  // iPadOS 13+ se apresenta como Mac; o que o denuncia é a tela de toque
+  const ios =
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const standalone =
     (navigator as Navigator & { standalone?: boolean }).standalone === true ||
     window.matchMedia?.('(display-mode: standalone)').matches;
