@@ -168,7 +168,12 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
   {
     method: 'post',
     path: '/questions',
-    body: { code: 'sobremesa', dimension: 'Sobremesa', prompt: 'Como estava?', kind: 'escala' },
+    body: {
+      code: 'sobremesa',
+      dimension: 'Sobremesa',
+      prompt: 'Como estava?',
+      answerTypeId: '11111111-1111-4111-8111-111111111111',
+    },
     okStatus: 201,
   },
   { method: 'patch', path: '/questions/q-1', body: { active: false }, okStatus: 200 },
@@ -176,6 +181,28 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
   { method: 'patch', path: '/questions/reasons/r-1', body: { active: false }, okStatus: 200 },
   { method: 'get', path: '/questions/settings', okStatus: 200 },
   { method: 'put', path: '/questions/settings', body: { retroDays: 5 }, okStatus: 200 },
+  { method: 'get', path: '/answer-types', okStatus: 200 },
+  {
+    method: 'post',
+    path: '/answer-types',
+    body: {
+      name: 'Temperatura',
+      options: [
+        { label: 'Adequada', score: 1 },
+        { label: 'Fria', score: 0, negative: true },
+      ],
+    },
+    okStatus: 201,
+  },
+  { method: 'patch', path: '/answer-types/t-1', body: { name: 'Temp.' }, okStatus: 200 },
+  { method: 'delete', path: '/answer-types/t-1', okStatus: 204 },
+  {
+    method: 'post',
+    path: '/answer-types/t-1/options',
+    body: { label: 'Morna', score: 0.5 },
+    okStatus: 201,
+  },
+  { method: 'patch', path: '/answer-types/options/o-1', body: { active: false }, okStatus: 200 },
   { method: 'get', path: '/auth/users', okStatus: 200 },
   {
     method: 'patch',
@@ -239,11 +266,38 @@ const comida = {
   code: 'comida',
   dimension: 'Comida',
   prompt: 'Como estava a comida?',
-  kind: 'escala',
-  negative_answer: null,
+  answer_type_id: 't-escala',
   required: true,
   position: 10,
   active: true,
+  answer_types: {
+    id: 't-escala',
+    code: 'escala',
+    name: 'Ótimo a Péssimo',
+    position: 10,
+    answer_options: [
+      {
+        id: 'o-bom',
+        answer_type_id: 't-escala',
+        value: 'bom',
+        label: 'Bom',
+        score: 4,
+        negative: false,
+        position: 10,
+        active: true,
+      },
+      {
+        id: 'o-ruim',
+        answer_type_id: 't-escala',
+        value: 'ruim',
+        label: 'Ruim',
+        score: 2,
+        negative: true,
+        position: 20,
+        active: true,
+      },
+    ],
+  },
   question_reasons: [
     { id: 'r-fria', question_id: 'q-comida', label: 'Comida fria', position: 10, active: true },
   ],
@@ -254,7 +308,7 @@ function evaluation(overrides: object = {}) {
     mealDate: todayInRuTimeZone(),
     meal: 'almoco',
     deviceId: 'aparelho-de-teste-123',
-    answers: [{ questionId: 'q-comida', value: 'bom' }],
+    answers: [{ questionId: 'q-comida', optionId: 'o-bom' }],
     ...overrides,
   };
 }
@@ -387,7 +441,7 @@ describe('rotas públicas (não exigem login)', () => {
   it('POST /evaluations valida o input mesmo sendo público', async () => {
     mocks.list.mockReturnValue({ data: [comida], error: null });
     const res = await call('post', '/evaluations').send(
-      evaluation({ answers: [{ questionId: 'q-comida', value: 'ruim' }] }) // sem motivo
+      evaluation({ answers: [{ questionId: 'q-comida', optionId: 'o-ruim' }] }) // sem motivo
     );
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/O que aconteceu|Informe/);

@@ -1,8 +1,6 @@
-import type { AnswerValue } from '../../types';
-
 // Resposta em edição de uma pergunta da tela Avaliar.
 export interface AnswerDraft {
-  value?: AnswerValue;
+  optionId?: string; // opção escolhida (answer_options.id)
   reasonIds: string[];
   detail: string;
 }

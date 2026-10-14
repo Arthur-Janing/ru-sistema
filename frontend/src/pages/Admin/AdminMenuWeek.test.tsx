@@ -90,6 +90,33 @@ describe('AdminMenuWeek', () => {
     expect(screen.getAllByPlaceholderText('Prato principal')).toHaveLength(14);
   });
 
+  it('o interruptor da semana toda liga/desliga todos os dias e reflete o estado deles', async () => {
+    const user = userEvent.setup();
+    render(<AdminMenuWeek />);
+    await screen.findAllByPlaceholderText('Prato principal');
+
+    const all = screen.getByLabelText('Jantar igual ao almoço na semana toda') as HTMLInputElement;
+    expect(all.checked).toBe(true);
+    expect(all.getAttribute('role')).toBe('switch');
+
+    // desligando um dia, o da semana deixa de estar ligado
+    await user.click(screen.getByLabelText(mirrorOf(monday)));
+    expect(all.checked).toBe(false);
+
+    // ligando a semana toda, o dia volta a seguir o almoço
+    await user.click(all);
+    expect((screen.getByLabelText(mirrorOf(monday)) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getAllByPlaceholderText('Prato principal')).toHaveLength(14);
+
+    // desligando a semana toda, os 7 jantares aparecem
+    await user.click(all);
+    expect(screen.getAllByPlaceholderText('Prato principal')).toHaveLength(21);
+    expect(screen.queryByText('Jantar: mesmo cardápio do almoço.')).toBeNull();
+    for (const date of week.days) {
+      expect((screen.getByLabelText(mirrorOf(date)) as HTMLInputElement).checked).toBe(false);
+    }
+  });
+
   it('dia com jantar cadastrado diferente do almoço já começa com o toggle desligado', async () => {
     const tuesday = week.days[1];
     get.mockResolvedValue([

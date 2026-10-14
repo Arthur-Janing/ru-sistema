@@ -112,17 +112,21 @@ auth.users  { id, email, ... }  -- gerenciado pelo Supabase Auth, não recriar
 Profile     { id (= auth.users.id), name, role: 'admin' | 'usuario', createdAt }
 MenuEntry   { id, date, meal: 'cafe' | 'almoco' | 'jantar', mainDish, sides, dessert,
               nutritionInfo? (jsonb), createdById (-> Profile.id), updatedAt }
-Question    { id, code (estável), dimension, prompt, kind: 'escala' | 'sim_nao',
-              negativeAnswer?, required, position, active }   -- editável no admin
+AnswerType  { id, code (estável), name, position }   -- tipo de resposta (escala),
+              editável no admin: Ótimo…Péssimo, Sim/Não, Nota 1–5, Concordância...
+AnswerOption { id, answerTypeId, value (código), label, score (nota p/ médias),
+              negative (indica problema → abre motivos), position, active }
+Question    { id, code (estável), dimension, prompt, answerTypeId,
+              required, position, active }   -- editável no admin, inclusive o tipo
 QuestionReason { id, questionId, label, position, active }
 Evaluation  { id, mealDate, meal, comment?, commentKind?: 'comentario' | 'denuncia',
               dedupeKey (HMAC, sem identidade), createdAt }
               -- createdAt = quando respondeu; mealDate+meal = o que avaliou
 EvaluationAttachment { id, evaluationId, storagePath, contentType, sizeBytes }
               -- até 3 fotos, bucket PRIVADO evaluation-attachments (URL assinada p/ admin)
-EvaluationAnswer { id, evaluationId, questionId,
-              value: 'otimo'|'bom'|'regular'|'ruim'|'pessimo'|'sim'|'nao',
-              detail?, reasonIds[] }   -- motivo obrigatório em resposta negativa
+EvaluationAnswer { id, evaluationId, questionId, optionId (-> AnswerOption, a opção
+              que valia quando respondeu), detail?, reasonIds[] }
+              -- motivo obrigatório em resposta negativa
 AppSettings { key, value }   -- ex.: janela_retroativa_dias
 Notification { id, title, body, priority: 'normal' | 'importante',
               action?: 'cardapio' | 'avaliar', expiresAt?, createdById,

@@ -3193,42 +3193,108 @@ details > summary {
   padding: 0 var(--space-4) var(--space-4);
 }
 
+/* grade de respostas: uma célula por indicador, quantas couberem na
+   largura (2 no celular, 5–7 no desktop) — a avaliação inteira cabe numa
+   ou duas linhas em vez de uma lista comprida com o lado direito vazio */
 .evaluation-item__answers {
   margin: 0;
   display: grid;
-  grid-template-columns: minmax(7rem, auto) 1fr;
-  gap: var(--space-2) var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: var(--space-2);
   font-size: var(--text-sm);
-  align-items: center;
 }
 
-.evaluation-item__answers > div {
-  display: contents;
+.evaluation-item__body details > .evaluation-item__answers {
+  margin-top: var(--space-2);
+}
+
+/* a faixa da esquerda segue o tom da resposta; a negativa ganha fundo */
+.evaluation-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-steel);
+  border-left-width: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.evaluation-answer--positive {
+  border-left-color: var(--color-green);
+}
+
+.evaluation-answer--neutral {
+  border-left-color: var(--color-mustard);
+}
+
+.evaluation-answer--negative {
+  border-color: var(--color-red);
+  background: var(--color-red-soft);
 }
 
 .evaluation-item__answers dt {
+  font-family: var(--font-display);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  line-height: 1.2;
   color: var(--color-ink-soft);
 }
 
 .evaluation-item__answers dd {
   margin: 0;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.evaluation-answer__reasons {
+  color: var(--color-red-ink);
+  line-height: 1.35;
+}
+
+.evaluation-answer__detail {
+  color: var(--color-ink-soft);
+  line-height: 1.35;
 }
 
 .evaluation-item__comment {
+  margin: 0;
+  border: 1px solid var(--color-steel);
   border-left: 3px solid var(--color-mustard);
-  background: var(--color-panel);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
   padding: var(--space-2) var(--space-3);
-  font-style: italic;
   line-height: 1.5;
 }
 
+.evaluation-item__comment figcaption {
+  font-family: var(--font-display);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-mustard-ink);
+  margin-bottom: 0.15rem;
+}
+
+.evaluation-item__comment blockquote {
+  margin: 0;
+  font-style: italic;
+}
+
 .evaluation-item__comment--report {
-  border-left-color: var(--color-red);
+  border-color: var(--color-red);
   background: var(--color-red-soft);
+}
+
+.evaluation-item__comment--report figcaption {
+  color: var(--color-red-ink);
+}
+
+.evaluation-item__comment--report blockquote {
   font-style: normal;
 }
 
@@ -3388,9 +3454,81 @@ details > summary {
   gap: var(--space-2);
 }
 
-/* "Jantar igual ao almoço" de cada dia */
-.week-day__mirror {
+/* Interruptor de deslizar (components/Switch.tsx) — checkbox real escondido,
+   trilho + botão desenhados; azul UFSC quando ligado, como o foco e o botão
+   primário */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-md);
+  cursor: pointer;
+  position: relative;
+}
+
+.switch--compact {
   font-size: var(--text-sm);
+}
+
+.switch__input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+
+.switch__track {
+  position: relative;
+  flex: none;
+  width: 2.4rem;
+  height: 1.35rem;
+  border: 1px solid var(--color-steel-strong);
+  border-radius: 999px;
+  background: var(--color-steel);
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.switch__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(1.35rem - 6px);
+  height: calc(1.35rem - 6px);
+  border-radius: 50%;
+  background: var(--color-surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s ease;
+}
+
+.switch__input:checked + .switch__track {
+  background: var(--color-ufsc-blue);
+  border-color: var(--color-ufsc-blue);
+}
+
+.switch__input:checked + .switch__track .switch__thumb {
+  transform: translateX(1.05rem);
+}
+
+.switch__input:focus-visible + .switch__track {
+  outline: 2px solid var(--color-ufsc-blue);
+  outline-offset: 2px;
+}
+
+.switch__input:disabled ~ .switch__track,
+.switch__input:disabled ~ .switch__label {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch__track,
+  .switch__thumb {
+    transition: none;
+  }
 }
 
 .week-day__title .muted {
@@ -3723,4 +3861,35 @@ details > summary {
   .appfooter {
     padding-bottom: var(--space-5);
   }
+}
+
+/* ----- Tipos de resposta (admin) ----- */
+
+.answer-type-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* uma opção do tipo em edição: texto · pontuação · indica problema · ativa */
+.option-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem auto auto auto;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .option-row {
+    grid-template-columns: minmax(0, 1fr) 5.5rem;
+  }
+}
+
+/* opção que indica problema, na prévia do tipo */
+.chip--negative {
+  border-color: var(--color-red);
+  color: var(--color-red);
 }

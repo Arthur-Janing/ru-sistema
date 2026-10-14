@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../lib/api';
 import type { EvaluationForm, MenuEntry } from '../../types';
 import { AvaliarPage } from '.';
+import { ESCALA, SIM_NAO } from '../../test-utils/answerTypes';
 
 // RF05–RF08, RF14 — fluxo da avaliação por dimensões: escolher a refeição,
 // ver o cardápio dela, responder em botões e, em resposta negativa,
@@ -55,8 +56,8 @@ const form: EvaluationForm = {
       code: 'comida',
       dimension: 'Comida',
       prompt: 'Como estava a comida?',
-      kind: 'escala',
-      negative_answer: null,
+      answer_type_id: ESCALA.id,
+      answer_type: ESCALA,
       required: false,
       position: 10,
       active: true,
@@ -70,8 +71,8 @@ const form: EvaluationForm = {
       code: 'cardapio',
       dimension: 'Cardápio',
       prompt: 'Estava de acordo com o cardápio?',
-      kind: 'sim_nao',
-      negative_answer: 'nao',
+      answer_type_id: SIM_NAO.id,
+      answer_type: SIM_NAO,
       required: false,
       position: 20,
       active: true,
@@ -90,8 +91,8 @@ const form: EvaluationForm = {
       code: 'experiencia_geral',
       dimension: 'Experiência geral',
       prompt: 'Como foi sua experiência?',
-      kind: 'escala',
-      negative_answer: null,
+      answer_type_id: ESCALA.id,
+      answer_type: ESCALA,
       required: true,
       position: 30,
       active: true,
@@ -190,11 +191,11 @@ describe('AvaliarPage', () => {
       answers: [
         {
           questionId: 'q-comida',
-          value: 'ruim',
+          optionId: 'ruim',
           reasonIds: ['r-fria', 'r-sabor'],
           detail: 'arroz gelado',
         },
-        { questionId: 'q-geral', value: 'bom', reasonIds: [] },
+        { questionId: 'q-geral', optionId: 'bom', reasonIds: [] },
       ],
     });
     expect(typeof body.deviceId).toBe('string');

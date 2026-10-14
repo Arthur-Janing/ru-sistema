@@ -74,11 +74,47 @@ export interface AdminUser {
 
 // ---------- Avaliação por dimensões (backend/src/types/evaluation.ts) ----------
 
-export type QuestionKind = 'escala' | 'sim_nao';
 export type CommentKind = 'comentario' | 'denuncia';
-export type ScaleValue = 'otimo' | 'bom' | 'regular' | 'ruim' | 'pessimo';
-export type YesNoValue = 'sim' | 'nao';
-export type AnswerValue = ScaleValue | YesNoValue;
+
+// Opção de um tipo de resposta (sql/018): rótulo do botão, pontuação usada
+// nas médias e se "indica problema" (abre os motivos, conta como negativa).
+export interface AnswerOption {
+  id: string;
+  answer_type_id: string;
+  value: string; // código estável gerado do rótulo
+  label: string;
+  score: number;
+  negative: boolean;
+  position: number;
+  active: boolean;
+}
+
+// Tipo de resposta (escala) editável pelo admin: Ótimo…Péssimo, Sim/Não,
+// Nota de 1 a 5... As opções vêm na ordem de exibição.
+export interface AnswerType {
+  id: string;
+  code: string;
+  name: string;
+  position: number;
+  options: AnswerOption[];
+}
+
+// Faixa de pontuação de um tipo (menor e maior score). Faixa de até 1 ponto
+// (Sim/Não) é lida como "% sem problema"; maior, como média ("4,2 de 5").
+export interface Scale {
+  min: number;
+  max: number;
+}
+
+// Opção escolhida numa resposta gravada — a que valia quando a pessoa
+// respondeu, mesmo que o admin tenha trocado o tipo da pergunta depois.
+export interface AnsweredOption {
+  id: string;
+  value: string;
+  label: string;
+  score: number;
+  negative: boolean;
+}
 
 export interface QuestionReason {
   id: string;
@@ -93,8 +129,8 @@ export interface Question {
   code: string;
   dimension: string;
   prompt: string;
-  kind: QuestionKind;
-  negative_answer: YesNoValue | null;
+  answer_type_id: string;
+  answer_type: AnswerType;
   required: boolean;
   position: number;
   active: boolean;
@@ -133,8 +169,9 @@ export interface EvaluationRow {
   attachments: { id: string; url: string | null; downloadUrl: string | null }[];
   evaluation_answers: {
     question_id: string;
-    value: AnswerValue;
+    option_id: string;
     detail: string | null;
+    option: AnsweredOption | null;
     evaluation_answer_reasons: { reason_id: string }[];
   }[];
 }
@@ -155,11 +192,14 @@ export interface QuestionReport {
   code: string;
   dimension: string;
   prompt: string;
-  kind: QuestionKind;
+  answerTypeName: string;
+  scale: Scale; // faixa do tipo atual da pergunta (como ler a média)
+  // opções do tipo atual, na ordem, mais as de tipos anteriores com resposta no período
+  options: AnsweredOption[];
   active: boolean;
   answered: number;
-  counts: Partial<Record<AnswerValue, number>>;
-  average: number | null; // escala: 1–5; sim_nao: fração 0–1 de respostas não negativas
+  counts: Record<string, number>; // respostas por id de opção
+  average: number | null; // média das pontuações (1–5 numa escala, 0–1 num Sim/Não)
   negatives: number;
   reasons: { id: string; label: string; count: number }[];
 }
@@ -168,7 +208,7 @@ export interface QuestionReport {
 export interface BreakdownStats {
   evaluations: number;
   answered: number;
-  average: number | null; // escala: 1–5; sim_nao: fração 0–1
+  average: number | null; // na faixa (scale) da pergunta foco
   negatives: number;
 }
 

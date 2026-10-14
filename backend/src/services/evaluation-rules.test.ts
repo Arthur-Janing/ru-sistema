@@ -1,17 +1,54 @@
 import { describe, expect, it } from 'vitest';
-import { EvaluationRow, Question } from '../types/evaluation';
+import { AnswerType, EvaluationRow, Question } from '../types/evaluation';
 import { buildReport, filterEvaluations, validateSubmission } from './evaluation-rules';
 
 // Regras da avaliação por dimensões (RF05–RF09, RF11, RF14) — funções puras,
 // testadas sem Supabase.
+
+// Tipos de resposta como o admin cadastra (sql/018); ids iguais aos códigos
+// para as asserções ficarem legíveis.
+function option(typeId: string, value: string, label: string, score: number, negative = false) {
+  return {
+    id: value,
+    answer_type_id: typeId,
+    value,
+    label,
+    score,
+    negative,
+    position: 0,
+    active: true,
+  };
+}
+
+const ESCALA: AnswerType = {
+  id: 't-escala',
+  code: 'escala',
+  name: 'Ótimo a Péssimo',
+  position: 10,
+  options: [
+    option('t-escala', 'otimo', 'Ótimo', 5),
+    option('t-escala', 'bom', 'Bom', 4),
+    option('t-escala', 'regular', 'Regular', 3),
+    option('t-escala', 'ruim', 'Ruim', 2, true),
+    option('t-escala', 'pessimo', 'Péssimo', 1, true),
+  ],
+};
+
+const SIM_NAO: AnswerType = {
+  id: 't-sim-nao',
+  code: 'sim_nao',
+  name: 'Sim / Não',
+  position: 20,
+  options: [option('t-sim-nao', 'sim', 'Sim', 1), option('t-sim-nao', 'nao', 'Não', 0, true)],
+};
 
 function question(overrides: Partial<Question> & Pick<Question, 'id'>): Question {
   return {
     code: overrides.id,
     dimension: overrides.id,
     prompt: `${overrides.id}?`,
-    kind: 'escala',
-    negative_answer: null,
+    answer_type_id: ESCALA.id,
+    answer_type: ESCALA,
     required: false,
     position: 0,
     active: true,
@@ -31,8 +68,8 @@ const comida = question({
 const cardapio = question({
   id: 'cardapio',
   dimension: 'Cardápio',
-  kind: 'sim_nao',
-  negative_answer: 'nao',
+  answer_type_id: SIM_NAO.id,
+  answer_type: SIM_NAO,
   reasons: [
     { id: 'faltou', question_id: 'cardapio', label: 'Faltou item', position: 10, active: true },
   ],
@@ -46,7 +83,7 @@ function body(overrides: object = {}) {
     mealDate: '2026-09-28',
     meal: 'almoco',
     deviceId: 'aparelho-123456',
-    answers: [{ questionId: 'geral', value: 'bom' }],
+    answers: [{ questionId: 'geral', optionId: 'bom' }],
     ...overrides,
   };
 }
@@ -71,7 +108,7 @@ describe('validateSubmission', () => {
 
   it('exige a pergunta obrigatória', () => {
     const result = validateSubmission(
-      body({ answers: [{ questionId: 'comida', value: 'otimo' }] }),
+      body({ answers: [{ questionId: 'comida', optionId: 'otimo' }] }),
       ctx
     );
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/Experiência geral/) });
@@ -80,8 +117,8 @@ describe('validateSubmission', () => {
   it('Ruim/Péssimo exige pelo menos um motivo', () => {
     const semMotivo = body({
       answers: [
-        { questionId: 'geral', value: 'bom' },
-        { questionId: 'comida', value: 'pessimo' },
+        { questionId: 'geral', optionId: 'bom' },
+        { questionId: 'comida', optionId: 'pessimo' },
       ],
     });
     expect(validateSubmission(semMotivo, ctx)).toMatchObject({
@@ -91,14 +128,19 @@ describe('validateSubmission', () => {
 
     const comMotivos = body({
       answers: [
-        { questionId: 'geral', value: 'bom' },
-        { questionId: 'comida', value: 'ruim', reasonIds: ['fria', 'sabor'], detail: '  gelada ' },
+        { questionId: 'geral', optionId: 'bom' },
+        {
+          questionId: 'comida',
+          optionId: 'ruim',
+          reasonIds: ['fria', 'sabor'],
+          detail: '  gelada ',
+        },
       ],
     });
     const result = validateSubmission(comMotivos, ctx);
     expect(result.ok && result.value.answers[1]).toEqual({
       question_id: 'comida',
-      value: 'ruim',
+      option_id: 'ruim',
       reason_ids: ['fria', 'sabor'],
       detail: 'gelada',
     });
@@ -107,16 +149,16 @@ describe('validateSubmission', () => {
   it('Sim/Não: só a resposta negativa configurada abre os motivos', () => {
     const nao = body({
       answers: [
-        { questionId: 'geral', value: 'bom' },
-        { questionId: 'cardapio', value: 'nao' },
+        { questionId: 'geral', optionId: 'bom' },
+        { questionId: 'cardapio', optionId: 'nao' },
       ],
     });
     expect(validateSubmission(nao, ctx).ok).toBe(false);
 
     const sim = body({
       answers: [
-        { questionId: 'geral', value: 'bom' },
-        { questionId: 'cardapio', value: 'sim', reasonIds: ['faltou'], detail: 'ignorado' },
+        { questionId: 'geral', optionId: 'bom' },
+        { questionId: 'cardapio', optionId: 'sim', reasonIds: ['faltou'], detail: 'ignorado' },
       ],
     });
     const result = validateSubmission(sim, ctx);
@@ -126,14 +168,14 @@ describe('validateSubmission', () => {
 
   it('recusa valor incompatível com o tipo, motivo de outra pergunta e pergunta desconhecida', () => {
     const cases = [
-      [{ questionId: 'cardapio', value: 'otimo' }],
-      [{ questionId: 'comida', value: 'sim' }],
-      [{ questionId: 'comida', value: 'ruim', reasonIds: ['faltou'] }],
-      [{ questionId: 'inexistente', value: 'bom' }],
+      [{ questionId: 'cardapio', optionId: 'otimo' }],
+      [{ questionId: 'comida', optionId: 'sim' }],
+      [{ questionId: 'comida', optionId: 'ruim', reasonIds: ['faltou'] }],
+      [{ questionId: 'inexistente', optionId: 'bom' }],
     ];
     for (const extra of cases) {
       const result = validateSubmission(
-        body({ answers: [{ questionId: 'geral', value: 'bom' }, ...extra] }),
+        body({ answers: [{ questionId: 'geral', optionId: 'bom' }, ...extra] }),
         ctx
       );
       expect(result.ok, JSON.stringify(extra)).toBe(false);
@@ -195,8 +237,8 @@ describe('validateSubmission', () => {
       validateSubmission(
         body({
           answers: [
-            { questionId: 'geral', value: 'bom' },
-            { questionId: 'geral', value: 'ruim' },
+            { questionId: 'geral', optionId: 'bom' },
+            { questionId: 'geral', optionId: 'ruim' },
           ],
         }),
         ctx
@@ -220,11 +262,15 @@ function row(overrides: Partial<EvaluationRow>): EvaluationRow {
   };
 }
 
+// Resposta como vem do banco: option_id + a opção embutida (a que valia
+// quando a pessoa respondeu)
 function answer(question_id: string, value: string, reasons: string[] = []) {
+  const o = [...ESCALA.options, ...SIM_NAO.options].find((x) => x.id === value)!;
   return {
     question_id,
-    value: value as EvaluationRow['evaluation_answers'][number]['value'],
+    option_id: value,
     detail: null,
+    option: { id: o.id, value: o.value, label: o.label, score: o.score, negative: o.negative },
     evaluation_answer_reasons: reasons.map((reason_id) => ({ reason_id })),
   };
 }

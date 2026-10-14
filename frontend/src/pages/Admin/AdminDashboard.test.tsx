@@ -3,6 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EvaluationReport } from '../../types';
 import { AdminDashboard } from './AdminDashboard';
+import { ESCALA_REPORT_OPTIONS } from '../../test-utils/answerTypes';
 
 // RF09/RF11 — indicadores e recorrência dos motivos das respostas negativas.
 
@@ -38,7 +39,9 @@ const report: EvaluationReport = {
       code: 'comida',
       dimension: 'Comida',
       prompt: 'Como estava a comida?',
-      kind: 'escala',
+      answerTypeName: 'Ótimo a Péssimo',
+      scale: { min: 1, max: 5 },
+      options: ESCALA_REPORT_OPTIONS,
       active: true,
       answered: 40,
       counts: { otimo: 1, bom: 1, regular: 1, ruim: 20, pessimo: 17 },
@@ -54,7 +57,9 @@ const report: EvaluationReport = {
       code: 'experiencia_geral',
       dimension: 'Experiência geral',
       prompt: 'De forma geral?',
-      kind: 'escala',
+      answerTypeName: 'Ótimo a Péssimo',
+      scale: { min: 1, max: 5 },
+      options: ESCALA_REPORT_OPTIONS,
       active: true,
       answered: 40,
       counts: { bom: 40 },

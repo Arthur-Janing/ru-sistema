@@ -14,7 +14,7 @@ import {
 import { useAuth } from '../../hooks/useAuth';
 import { api, ApiError } from '../../lib/api';
 import { initials } from '../../lib/text';
-import type { EvaluationFilters, Question } from '../../types';
+import type { AnswerType, EvaluationFilters, Question } from '../../types';
 import { AdminLogin } from './AdminLogin';
 import { AdminMenuManager } from './AdminMenuManager';
 import { AdminDashboard } from './AdminDashboard';
@@ -54,15 +54,19 @@ export function AdminPage() {
   // (com motivos) usadas nos filtros, nos rótulos e na aba Perguntas
   const [filters, setFilters] = useState<EvaluationFilters>(defaultFilters);
   const [questions, setQuestions] = useState<Question[] | null>(null);
+  // tipos de resposta (escalas) — editáveis na aba Perguntas
+  const [answerTypes, setAnswerTypes] = useState<AnswerType[] | null>(null);
   const [questionsError, setQuestionsError] = useState<string | null>(null);
   const [changingPassword, setChangingPassword] = useState(false);
   const isAdmin = user?.role === 'admin';
 
   useEffect(() => {
     if (!isAdmin) return;
-    api
-      .get<Question[]>('/questions')
-      .then(setQuestions)
+    Promise.all([api.get<Question[]>('/questions'), api.get<AnswerType[]>('/answer-types')])
+      .then(([loadedQuestions, loadedTypes]) => {
+        setQuestions(loadedQuestions);
+        setAnswerTypes(loadedTypes);
+      })
       .catch((err) =>
         setQuestionsError(
           err instanceof ApiError ? err.message : 'Não foi possível carregar as perguntas'
@@ -184,8 +188,13 @@ export function AdminPage() {
         />
       )}
       {questions && tab === 'denuncias' && <AdminReports questions={questions} />}
-      {questions && tab === 'perguntas' && (
-        <AdminQuestions questions={questions} onQuestionsChange={setQuestions} />
+      {questions && answerTypes && tab === 'perguntas' && (
+        <AdminQuestions
+          questions={questions}
+          onQuestionsChange={setQuestions}
+          answerTypes={answerTypes}
+          onAnswerTypesChange={setAnswerTypes}
+        />
       )}
       {tab === 'cardapio' && <AdminMenuManager />}
       {tab === 'avisos' && <AdminNotifications />}

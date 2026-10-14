@@ -1,6 +1,6 @@
 import { ChoiceGroup } from '../../components/ChoiceGroup';
-import { isNegativeAnswer, SCALE_OPTIONS, YES_NO_OPTIONS } from '../../lib/evaluation';
-import type { AnswerValue, Question } from '../../types';
+import { isNegativeAnswer } from '../../lib/evaluation';
+import type { Question } from '../../types';
 import type { AnswerDraft } from './draft';
 
 const DETAIL_MAX = 500;
@@ -12,11 +12,13 @@ interface QuestionFieldProps {
   errors: { value?: string; reasons?: string };
 }
 
-// Uma pergunta da avaliação. Resposta negativa (Ruim/Péssimo, ou a resposta
-// negativa de um Sim/Não) abre na hora "O que aconteceu?" — motivos
-// obrigatórios, vários permitidos — e um campo opcional para contar mais.
+// Uma pergunta da avaliação. As opções vêm do tipo de resposta da pergunta
+// (Ótimo…Péssimo, Sim/Não, o que o admin cadastrar). Opção que "indica
+// problema" abre na hora "O que aconteceu?" — motivos obrigatórios, vários
+// permitidos — e um campo opcional para contar mais.
 export function QuestionField({ question, answer, onChange, errors }: QuestionFieldProps) {
-  const negative = isNegativeAnswer(question, answer.value);
+  const negative = isNegativeAnswer(question, answer.optionId);
+  const options = question.answer_type.options.map((o) => ({ value: o.id, label: o.label }));
   const hasReasons = question.reasons.length > 0;
   const name = `pergunta-${question.id}`;
 
@@ -31,7 +33,7 @@ export function QuestionField({ question, answer, onChange, errors }: QuestionFi
 
   return (
     <div className={`question-block${negative ? ' question-block--negative' : ''}`}>
-      <ChoiceGroup<AnswerValue>
+      <ChoiceGroup<string>
         name={name}
         legend={
           <>
@@ -39,16 +41,16 @@ export function QuestionField({ question, answer, onChange, errors }: QuestionFi
             {question.prompt}
           </>
         }
-        options={question.kind === 'escala' ? SCALE_OPTIONS : YES_NO_OPTIONS}
-        value={answer.value}
+        options={options}
+        value={answer.optionId}
         required={question.required}
         error={errors.value}
-        onChange={(value) =>
+        onChange={(optionId) =>
           // trocar para uma resposta positiva limpa os motivos já marcados
           onChange(
-            isNegativeAnswer(question, value)
-              ? { ...answer, value }
-              : { value, reasonIds: [], detail: '' }
+            isNegativeAnswer(question, optionId)
+              ? { ...answer, optionId }
+              : { optionId, reasonIds: [], detail: '' }
           )
         }
       />

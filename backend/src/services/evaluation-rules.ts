@@ -1,6 +1,7 @@
 import { Meal } from '../types/menu';
 import {
-  AnswerValue,
+  AnsweredOption,
+  AnswerOption,
   BreakdownStats,
   CommentKind,
   DishReport,
@@ -8,14 +9,10 @@ import {
   EvaluationReport,
   EvaluationRow,
   MenuDish,
-  NEGATIVE_SCALE_VALUES,
   NormalizedAnswer,
   Question,
   QuestionReport,
-  SCALE_SCORES,
-  SCALE_VALUES,
-  ScaleValue,
-  YES_NO_VALUES,
+  Scale,
 } from '../types/evaluation';
 import { parseAttachments, ParsedAttachment } from '../utils/attachments';
 import { addDays, todayInRuTimeZone } from '../utils/dates';
@@ -30,18 +27,36 @@ export const DETAIL_MAX = 500;
 // denúncia precisa de uma descrição mínima: só a foto não diz o que aconteceu
 export const REPORT_MIN = 10;
 
-export function isNegativeAnswer(
-  question: Pick<Question, 'kind' | 'negative_answer'>,
-  value: AnswerValue
-) {
-  return question.kind === 'escala'
-    ? NEGATIVE_SCALE_VALUES.includes(value)
-    : value === question.negative_answer;
+// Faixa de pontuação de um tipo de resposta (menor e maior score). Sem
+// opções (não deveria acontecer) cai em 0–1 para não dividir por zero.
+export function scaleOf(options: { score: number }[]): Scale {
+  if (options.length === 0) return { min: 0, max: 1 };
+  const scores = options.map((o) => o.score);
+  return { min: Math.min(...scores), max: Math.max(...scores) };
 }
 
-function isValidValueFor(question: Question, value: unknown): value is AnswerValue {
-  const allowed: readonly unknown[] = question.kind === 'escala' ? SCALE_VALUES : YES_NO_VALUES;
-  return allowed.includes(value);
+// Tipo "graduado" (escala com mais de 1 ponto de faixa, ex.: 1–5) vs.
+// binário/fração (Sim/Não, 0–1) — decide o fallback da pergunta foco.
+function isGraded(question: Question) {
+  const scale = scaleOf(question.answer_type.options);
+  return scale.max - scale.min > 1;
+}
+
+export function optionOf(question: Question, optionId: string): AnswerOption | undefined {
+  return question.answer_type.options.find((o) => o.id === optionId);
+}
+
+// Opção de uma resposta gravada: a que veio embutida (a que valia quando a
+// pessoa respondeu), senão a opção atual da pergunta com aquele id.
+function answeredOption(
+  question: Question,
+  answer: EvaluationRow['evaluation_answers'][number]
+): AnsweredOption | null {
+  return answer.option ?? optionOf(question, answer.option_id) ?? null;
+}
+
+export function isNegativeAnswer(question: Question, optionId: string) {
+  return optionOf(question, optionId)?.negative === true;
 }
 
 function optionalText(value: unknown, max: number): string | null | undefined {
@@ -151,11 +166,13 @@ export function validateSubmission(
     }
     seen.add(question.id);
 
-    if (!isValidValueFor(question, raw.value)) {
+    // as perguntas do formulário vêm só com as opções ativas do tipo
+    const option = typeof raw.optionId === 'string' ? optionOf(question, raw.optionId) : undefined;
+    if (!option) {
       return fail(`Resposta inválida para "${question.dimension}"`);
     }
 
-    const negative = isNegativeAnswer(question, raw.value);
+    const negative = option.negative;
     let reasonIds: string[] = [];
     let detail: string | null = null;
 
@@ -178,7 +195,7 @@ export function validateSubmission(
       detail = parsedDetail;
     }
 
-    answers.push({ question_id: question.id, value: raw.value, detail, reason_ids: reasonIds });
+    answers.push({ question_id: question.id, option_id: option.id, detail, reason_ids: reasonIds });
   }
 
   const missing = ctx.questions.find((q) => q.required && !seen.has(q.id));
@@ -226,15 +243,9 @@ function round2(value: number) {
   return Math.round(value * 100) / 100;
 }
 
-// Valor numérico de uma resposta para médias: escala -> 1..5;
-// sim_nao -> 1 (não negativa) ou 0 (negativa), cuja média é a taxa de "ok".
-function numericValue(question: Question, value: AnswerValue): number {
-  if (question.kind === 'escala') return SCALE_SCORES[value as ScaleValue];
-  return isNegativeAnswer(question, value) ? 0 : 1;
-}
-
 // Acumulador de um recorte (refeição, dia da semana, prato) para uma
-// pergunta foco — vira BreakdownStats no fim.
+// pergunta foco — vira BreakdownStats no fim. A pontuação e a negativa vêm
+// da opção escolhida (score/negative), seja qual for o tipo da pergunta.
 interface Accumulator {
   evaluations: number;
   answered: number;
@@ -250,10 +261,11 @@ function accumulate(acc: Accumulator, question: Question | null, row: Evaluation
   acc.evaluations += 1;
   if (!question) return;
   const answer = row.evaluation_answers.find((a) => a.question_id === question.id);
-  if (!answer) return;
+  const option = answer && answeredOption(question, answer);
+  if (!option) return;
   acc.answered += 1;
-  acc.sum += numericValue(question, answer.value);
-  if (isNegativeAnswer(question, answer.value)) acc.negatives += 1;
+  acc.sum += option.score;
+  if (option.negative) acc.negatives += 1;
 }
 
 function toStats({ evaluations, answered, sum, negatives }: Accumulator): BreakdownStats {
@@ -272,7 +284,8 @@ export function focusQuestion(questions: Question[], filters: EvaluationFilters)
   return (
     questions.find((q) => q.id === filters.questionId) ??
     questions.find((q) => q.code === 'experiencia_geral' && q.active) ??
-    questions.find((q) => q.kind === 'escala' && q.active) ??
+    questions.find((q) => q.active && isGraded(q)) ??
+    questions.find((q) => q.active) ??
     null
   );
 }
@@ -340,7 +353,15 @@ export function buildReport(
       code: q.code,
       dimension: q.dimension,
       prompt: q.prompt,
-      kind: q.kind,
+      answerTypeName: q.answer_type.name,
+      scale: scaleOf(q.answer_type.options),
+      options: q.answer_type.options.map(({ id, value, label, score, negative }) => ({
+        id,
+        value,
+        label,
+        score,
+        negative,
+      })),
       active: q.active,
       answered: 0,
       counts: {},
@@ -411,13 +432,19 @@ export function buildReport(
       const question = questionsById.get(answer.question_id);
       const report = questionReports.get(answer.question_id);
       if (!question || !report) continue;
+      const option = answeredOption(question, answer);
+      if (!option) continue;
 
-      const score = numericValue(question, answer.value);
+      // opção de um tipo anterior da pergunta: entra na lista para a
+      // distribuição mostrar o rótulo certo
+      if (!report.options.some((o) => o.id === option.id)) report.options.push(option);
+
+      const score = option.score;
       report.answered += 1;
-      report.counts[answer.value] = (report.counts[answer.value] ?? 0) + 1;
+      report.counts[option.id] = (report.counts[option.id] ?? 0) + 1;
       report.sum += score;
 
-      if (isNegativeAnswer(question, answer.value)) {
+      if (option.negative) {
         report.negatives += 1;
         for (const { reason_id } of answer.evaluation_answer_reasons) {
           const reason = report.reasons.find((r) => r.id === reason_id);

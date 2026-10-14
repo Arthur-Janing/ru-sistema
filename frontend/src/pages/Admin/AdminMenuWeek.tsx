@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Copy, Save, TriangleAlert } from 'lucide-react';
 import { MealIcon } from '../../components/MealIcon';
+import { Switch } from '../../components/Switch';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr, formatWeekdayLong, todayISO, weekRange } from '../../lib/dates';
 import { addDays } from '../../lib/evaluation';
@@ -326,13 +327,25 @@ export function AdminMenuWeek({ onSaved }: Props) {
         </button>
       </div>
 
+      {/* liga/desliga de uma vez em todos os dias; fica ligado só com todos ligados */}
+      <Switch
+        id="week-mirror-all"
+        label="Jantar igual ao almoço na semana toda"
+        checked={days.every((date) => mirror[date] ?? true)}
+        disabled={loading}
+        onChange={(e) => {
+          setSuccess(null);
+          setMirror(Object.fromEntries(days.map((date) => [date, e.target.checked])));
+        }}
+      />
+
       <p className="muted">
         Preencha o prato principal de cada refeição e marque lácteos, glúten e origem animal como no
-        quadro do RU (guarnição, saladas e sobremesa são opcionais). Em cada dia, “Jantar igual ao
-        almoço” grava o jantar como cópia do almoço — desligue no dia em que o jantar for diferente.
-        Só o que você alterar é enviado. Os itens fixos de todo dia ficam em “Configurações” — use
-        “Ajustar itens fixos” quando uma refeição tiver lista diferente; a informação nutricional
-        fica em “Uma refeição”.
+        quadro do RU (guarnição, saladas e sobremesa são opcionais). “Jantar igual ao almoço” grava
+        o jantar como cópia do almoço — o interruptor de cima vale para a semana toda e o de cada
+        dia só para aquele dia; desligue no dia em que o jantar for diferente. Só o que você alterar
+        é enviado. Os itens fixos de todo dia ficam em “Configurações” — use “Ajustar itens fixos”
+        quando uma refeição tiver lista diferente; a informação nutricional fica em “Uma refeição”.
       </p>
 
       {loading ? (
@@ -358,22 +371,17 @@ export function AdminMenuWeek({ onSaved }: Props) {
                       {date === today ? ' · hoje' : ''}
                     </span>
                   </h3>
-                  <label
-                    className="checkbox-field week-day__mirror"
-                    htmlFor={`week-mirror-${date}`}
-                  >
-                    <input
-                      id={`week-mirror-${date}`}
-                      type="checkbox"
-                      aria-label={`Jantar igual ao almoço — ${formatDatePtBr(date)}`}
-                      checked={dinnerSameAsLunch}
-                      onChange={(e) => {
-                        setSuccess(null);
-                        setMirror((current) => ({ ...current, [date]: e.target.checked }));
-                      }}
-                    />
-                    Jantar igual ao almoço
-                  </label>
+                  <Switch
+                    id={`week-mirror-${date}`}
+                    compact
+                    label="Jantar igual ao almoço"
+                    aria-label={`Jantar igual ao almoço — ${formatDatePtBr(date)}`}
+                    checked={dinnerSameAsLunch}
+                    onChange={(e) => {
+                      setSuccess(null);
+                      setMirror((current) => ({ ...current, [date]: e.target.checked }));
+                    }}
+                  />
                 </div>
                 <div className="week-day__meals">
                   {MEALS.filter((meal) => !(dinnerSameAsLunch && meal === 'jantar')).map((meal) => {

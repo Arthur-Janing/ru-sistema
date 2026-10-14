@@ -5,6 +5,7 @@ import { authRouter } from './routes/auth';
 import { menuRouter } from './routes/menu';
 import { evaluationsRouter } from './routes/evaluations';
 import { questionsRouter } from './routes/questions';
+import { answerTypesRouter } from './routes/answer-types';
 import { notificationsRouter } from './routes/notifications';
 
 const app = express();
@@ -43,6 +44,7 @@ app.use('/auth', authRouter);
 app.use('/menu', menuRouter);
 app.use('/evaluations', evaluationsRouter);
 app.use('/questions', questionsRouter);
+app.use('/answer-types', answerTypesRouter);
 app.use('/notifications', notificationsRouter);
 
 // Rota inexistente: JSON como o resto da API, não a página HTML padrão.
