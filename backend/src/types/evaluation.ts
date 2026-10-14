@@ -182,7 +182,16 @@ export interface QuestionReport {
   counts: Record<string, number>;
   // média das pontuações: 1–5 numa escala, fração 0–1 num Sim/Não
   average: number | null;
+  // a mesma média numa escala única de 0 (tudo Péssimo) a 100 (tudo Ótimo /
+  // nenhum problema) — comparável entre dimensões e com a meta
+  score: number | null;
+  // "satisfeitos": opções não negativas do quarto de cima da faixa do tipo
+  // (Ótimo + Bom numa escala 1–5; Sim num Sim/Não)
+  positives: number;
   negatives: number;
+  // importância: correlação (−1 a 1) entre a resposta desta pergunta e a da
+  // experiência geral, na mesma avaliação; null com menos de 10 pares
+  importance: number | null;
   reasons: { id: string; label: string; count: number }[];
 }
 
@@ -194,6 +203,19 @@ export interface BreakdownStats {
   answered: number;
   average: number | null;
   negatives: number;
+  // índice de satisfação (0–100) das avaliações do recorte
+  index: number | null;
+}
+
+// Uma refeição servida (data + tipo) com índice baixo — a lista de
+// "refeições críticas" do período.
+export interface MealSlotReport {
+  date: string;
+  meal: Meal;
+  evaluations: number;
+  index: number | null;
+  topReason: { label: string; count: number } | null;
+  mainDish: string | null;
 }
 
 // Prato do cardápio (menu_entries) cruzado com as avaliações da mesma
@@ -218,8 +240,26 @@ export interface EvaluationReport {
   reports: number; // avaliações com denúncia
   reportsOpen: number; // denúncias ainda não resolvidas (RF08)
   questions: QuestionReport[];
-  // por data da refeição: nº de avaliações e média de cada pergunta no dia
-  daily: { date: string; evaluations: number; averages: Record<string, number> }[];
+  // índice de satisfação do período (0–100): média, por avaliação, dos scores
+  // das perguntas respondidas; meta configurável pelo admin (app_settings)
+  index: { score: number | null; target: number; sampleSize: number };
+  // por data da refeição: nº de avaliações, índice e média de cada pergunta
+  daily: {
+    date: string;
+    evaluations: number;
+    index: number | null;
+    averages: Record<string, number>;
+  }[];
+  // por semana (segunda a domingo) — série estável para períodos longos
+  weekly: {
+    weekStart: string;
+    evaluations: number;
+    index: number | null;
+    averages: Record<string, number>;
+  }[];
+  // refeições (data + tipo) com pior índice, com o motivo mais citado e o
+  // prato servido — mínimo de 3 avaliações para entrar
+  criticalMeals: MealSlotReport[];
   // pergunta usada nos recortes abaixo: a do filtro de indicador, senão a
   // experiência geral (null quando não há pergunta de escala cadastrada)
   focusQuestionId: string | null;
@@ -236,6 +276,10 @@ export interface EvaluationReport {
     resolvida: number;
     // dias entre a denúncia e a resolução, média das resolvidas
     averageResolutionDays: number | null;
+    // SLA de 7 dias: resolvidas dentro do prazo e abertas há mais tempo
+    resolvedWithin7Days: number;
+    openOver7Days: number;
+    oldestOpenDays: number | null;
     withAttachments: number;
   };
   // engajamento com o canal: o que dá para medir sem identificar ninguém

@@ -478,13 +478,14 @@ async function fetchMenuDishes(filters: EvaluationFilters): Promise<MenuDish[]> 
 // RF09/RF11 — indicadores, recorrências de motivos, série diária e os
 // recortes por refeição, dia da semana e prato do cardápio.
 export async function getReport(filters: EvaluationFilters): Promise<EvaluationReport> {
-  const [rows, questions, menu] = await Promise.all([
+  const [rows, questions, menu, settings] = await Promise.all([
     fetchEvaluations(filters),
     questionsService.listQuestions(false),
     fetchMenuDishes(filters),
+    questionsService.getSettings(),
   ]);
 
-  return buildReport(rows, questions, filters, menu);
+  return buildReport(rows, questions, filters, menu, { target: settings.satisfactionTarget });
 }
 
 // RF13 — CSV em formato "longo": uma linha por resposta, com os textos já
