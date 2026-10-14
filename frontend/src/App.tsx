@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { NavBar } from './components/NavBar';
 import { NotificationBanner } from './components/NotificationBanner';
+import { InstallBanner } from './components/InstallBanner';
 import { NotificationCenter } from './components/NotificationCenter';
 import { Footer } from './components/Footer';
 import { CardapioPage } from './pages/Cardapio';
@@ -10,6 +11,7 @@ import { AdminPage } from './pages/Admin';
 import { ResetPassword } from './pages/Admin/ResetPassword';
 import { useMenuNotifications } from './hooks/useMenuNotifications';
 import { useNotifications } from './hooks/useNotifications';
+import { useInstallPrompt } from './hooks/useInstallPrompt';
 import { useAuth } from './hooks/useAuth';
 import { initials } from './lib/text';
 
@@ -52,6 +54,7 @@ export default function App() {
   const { hasNewMenu, dismiss } = useMenuNotifications();
   const { notifications, unreadIds, markAllRead } = useNotifications();
   const { user } = useAuth();
+  const install = useInstallPrompt();
 
   if (recoveryToken) {
     return (
@@ -121,6 +124,16 @@ export default function App() {
             dismiss();
           }}
           onDismiss={dismiss}
+        />
+      )}
+
+      {/* um banner por vez: o aviso de cardápio novo tem prioridade */}
+      {!hasNewMenu && install.mode && (
+        <InstallBanner
+          mode={install.mode}
+          guide={install.guide}
+          onInstall={install.install}
+          onDismiss={install.dismiss}
         />
       )}
 
