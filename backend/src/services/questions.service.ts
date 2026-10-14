@@ -221,35 +221,52 @@ export async function updateReason(
 
 export interface EvaluationSettings {
   retroDays: number;
+  // meta do índice de satisfação (0–100) mostrada no dashboard (RF09)
+  satisfactionTarget: number;
 }
 
 const DEFAULT_RETRO_DAYS = 3;
 export const MAX_RETRO_DAYS = 30;
+export const DEFAULT_SATISFACTION_TARGET = 75;
+
+// Chaves em app_settings (sql/007 cria a primeira; a segunda nasce no
+// primeiro PUT /questions/settings com satisfactionTarget).
+const SETTING_KEYS = {
+  retroDays: 'janela_retroativa_dias',
+  satisfactionTarget: 'meta_satisfacao',
+} as const;
 
 export async function getSettings(): Promise<EvaluationSettings> {
   const { data, error } = await supabase
     .from('app_settings')
-    .select('value')
-    .eq('key', 'janela_retroativa_dias')
-    .maybeSingle();
+    .select('key, value')
+    .in('key', Object.values(SETTING_KEYS));
 
   if (error) {
     console.error('Erro ao carregar configurações:', error);
     throw new ServiceError(500, 'Não foi possível carregar as configurações');
   }
 
-  const retroDays = Number(data?.value);
+  const byKey = new Map(
+    ((data ?? []) as { key?: string; value?: unknown }[]).map((row) => [row.key, row.value])
+  );
+  const retroDays = Number(byKey.get(SETTING_KEYS.retroDays));
+  const target = Number(byKey.get(SETTING_KEYS.satisfactionTarget));
   return {
     retroDays: Number.isInteger(retroDays) && retroDays >= 0 ? retroDays : DEFAULT_RETRO_DAYS,
+    satisfactionTarget:
+      Number.isFinite(target) && target >= 0 && target <= 100
+        ? target
+        : DEFAULT_SATISFACTION_TARGET,
   };
 }
 
 export async function updateSettings(settings: EvaluationSettings): Promise<EvaluationSettings> {
-  const { error } = await supabase.from('app_settings').upsert({
-    key: 'janela_retroativa_dias',
-    value: settings.retroDays,
-    updated_at: new Date().toISOString(),
-  });
+  const updated_at = new Date().toISOString();
+  const { error } = await supabase.from('app_settings').upsert([
+    { key: SETTING_KEYS.retroDays, value: settings.retroDays, updated_at },
+    { key: SETTING_KEYS.satisfactionTarget, value: settings.satisfactionTarget, updated_at },
+  ]);
 
   if (error) {
     console.error('Erro ao salvar configurações:', error);
