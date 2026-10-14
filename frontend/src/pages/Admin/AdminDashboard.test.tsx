@@ -64,6 +64,46 @@ const report: EvaluationReport = {
     },
   ],
   daily: [{ date: '2026-09-10', evaluations: 40, averages: { 'q-comida': 1.8, 'q-geral': 4 } }],
+  focusQuestionId: 'q-geral',
+  byMeal: [
+    { meal: 'almoco', evaluations: 30, answered: 30, average: 4.2, negatives: 0 },
+    { meal: 'jantar', evaluations: 10, answered: 10, average: 2.4, negatives: 5 },
+  ],
+  byWeekday: [
+    {
+      weekday: 4, // quinta
+      evaluations: 40,
+      answered: 40,
+      average: 4,
+      negatives: 5,
+      meals: {
+        almoco: { evaluations: 30, answered: 30, average: 4.2, negatives: 0 },
+        jantar: { evaluations: 10, answered: 10, average: 2.4, negatives: 5 },
+      },
+    },
+  ],
+  dishes: {
+    questionId: 'q-comida',
+    items: [
+      {
+        mainDish: 'Frango assado',
+        servings: 2,
+        evaluations: 25,
+        answered: 25,
+        average: 1.5,
+        negatives: 20,
+      },
+      { mainDish: 'Lasanha', servings: 1, evaluations: 2, answered: 2, average: 5, negatives: 0 },
+    ],
+  },
+  treatment: {
+    recebida: 1,
+    em_apuracao: 0,
+    resolvida: 1,
+    averageResolutionDays: 2.5,
+    withAttachments: 1,
+  },
+  participation: { withAttachments: 3, attachments: 4, sameDay: 30, answersPerEvaluation: 2 },
 };
 
 describe('AdminDashboard', () => {
@@ -130,6 +170,61 @@ describe('AdminDashboard', () => {
     (await screen.findByRole('button', { name: 'Salvar em PDF' })).click();
 
     expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it('mostra os recortes por refeição, dia da semana e prato do cardápio', async () => {
+    render(
+      <AdminDashboard
+        filters={{ ...filters, meal: undefined }}
+        onFiltersChange={() => {}}
+        questions={[]}
+      />
+    );
+
+    const meals = (await screen.findByText('Por refeição')).closest('section')!;
+    expect(within(meals).getByText('Jantar')).toBeTruthy();
+    expect(within(meals).getByText('2.40')).toBeTruthy();
+    expect(within(meals).getByText('25% das avaliações')).toBeTruthy();
+
+    const weekday = screen.getByText('Dia da semana e refeição').closest('section')!;
+    const quinta = within(weekday).getByText('Quinta').closest('tr')!;
+    // almoço, jantar e total da quinta; os outros dias ficam vazios
+    expect(within(quinta).getByText('4.20')).toBeTruthy();
+    expect(within(quinta).getByText('4.00')).toBeTruthy();
+    expect(within(weekday).getAllByText('—').length).toBeGreaterThan(0);
+
+    const dishes = screen.getByText('Pratos do cardápio').closest('section')!;
+    expect(within(dishes).getByText('Frango assado')).toBeTruthy();
+    // prato com menos de 3 respostas não entra no ranking
+    expect(within(dishes).queryByText('Lasanha')).toBeNull();
+  });
+
+  it('ponto de atenção é o indicador com mais respostas negativas', async () => {
+    render(<AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} />);
+
+    const card = (await screen.findByText('Ponto de atenção')).closest<HTMLElement>('.stat-card')!;
+    expect(within(card).getByText('Comida')).toBeTruthy();
+    expect(
+      within(card).getByText(/93% Ruim\/Péssimo · principal motivo: temperatura inadequada/)
+    ).toBeTruthy();
+    // satisfeitos = Ótimo + Bom na experiência geral (40 de 40)
+    const satisfied = screen.getByText('Satisfeitos').closest<HTMLElement>('.stat-card')!;
+    expect(within(satisfied).getByText('100%')).toBeTruthy();
+  });
+
+  it('andamento das denúncias e participação', async () => {
+    render(<AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} />);
+
+    const treatment = (await screen.findByText('Denúncias — andamento')).closest('section')!;
+    expect(
+      within(treatment).getByRole('img', { name: 'Recebida: 1, Em apuração: 0, Resolvida: 1' })
+    ).toBeTruthy();
+    expect(within(treatment).getByText('2,5 d')).toBeTruthy();
+
+    const participation = screen.getByRole('heading', { name: 'Participação' }).closest('section')!;
+    // 30 de 40 avaliadas no mesmo dia
+    expect(within(participation).getByText('75%')).toBeTruthy();
+    expect(within(participation).getByText('4 imagens enviadas')).toBeTruthy();
   });
 
   it('distribuição tem descrição em texto (não depende só da cor)', async () => {

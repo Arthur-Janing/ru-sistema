@@ -164,6 +164,19 @@ export interface QuestionReport {
   reasons: { id: string; label: string; count: number }[];
 }
 
+// Resultado da pergunta "foco" num recorte (refeição, dia da semana, prato)
+export interface BreakdownStats {
+  evaluations: number;
+  answered: number;
+  average: number | null; // escala: 1–5; sim_nao: fração 0–1
+  negatives: number;
+}
+
+export interface DishReport extends BreakdownStats {
+  mainDish: string;
+  servings: number; // vezes que entrou no cardápio no período
+}
+
 // Resposta de GET /evaluations/report
 export interface EvaluationReport {
   filters: EvaluationFilters;
@@ -173,6 +186,26 @@ export interface EvaluationReport {
   reportsOpen: number; // denúncias ainda não resolvidas
   questions: QuestionReport[];
   daily: { date: string; evaluations: number; averages: Record<string, number> }[];
+  // pergunta dos recortes: a do filtro de indicador, senão a experiência geral
+  focusQuestionId: string | null;
+  byMeal: ({ meal: Meal } & BreakdownStats)[];
+  // 0 = domingo … 6 = sábado
+  byWeekday: ({ weekday: number; meals: Partial<Record<Meal, BreakdownStats>> } & BreakdownStats)[];
+  // ranking dos pratos pela pergunta "comida" (ou a do filtro de indicador)
+  dishes: { questionId: string | null; items: DishReport[] };
+  treatment: {
+    recebida: number;
+    em_apuracao: number;
+    resolvida: number;
+    averageResolutionDays: number | null;
+    withAttachments: number;
+  };
+  participation: {
+    withAttachments: number;
+    attachments: number;
+    sameDay: number;
+    answersPerEvaluation: number | null;
+  };
 }
 
 // ---------- Notificações (RF15 — backend/src/types/notification.ts) ----------
