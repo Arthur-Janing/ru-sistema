@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, Check, Pencil, Plus, TriangleAlert, X } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
-import type { Question, QuestionKind, QuestionReason, YesNoValue } from '../../types';
+import { describeOptions } from '../../lib/evaluation';
+import type { AnswerType, Question, QuestionReason } from '../../types';
+import { AdminAnswerTypes } from './AdminAnswerTypes';
 
 // Perguntas, indicadores e motivos editáveis pelo painel — a metodologia
 // pode mudar (contrato do RU, necessidades da CIAE) sem alterar código.
@@ -34,11 +36,27 @@ function errorMessage(err: unknown, fallback: string) {
 interface Props {
   questions: Question[];
   onQuestionsChange: (questions: Question[]) => void;
+  answerTypes: AnswerType[];
+  onAnswerTypesChange: (types: AnswerType[]) => void;
 }
 
-export function AdminQuestions({ questions, onQuestionsChange }: Props) {
+export function AdminQuestions({
+  questions,
+  onQuestionsChange,
+  answerTypes,
+  onAnswerTypesChange,
+}: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // as perguntas trazem o tipo embutido (opções, rótulos): depois de mexer
+  // nos tipos, recarrega para o painel não mostrar opções antigas
+  function refreshQuestions() {
+    api
+      .get<Question[]>('/questions')
+      .then(onQuestionsChange)
+      .catch((err) => setError(errorMessage(err, 'Não foi possível recarregar as perguntas.')));
+  }
 
   function replace(updated: Question) {
     onQuestionsChange(
@@ -102,8 +120,10 @@ export function AdminQuestions({ questions, onQuestionsChange }: Props) {
       </div>
       <p className="muted small">
         A ordem aqui é a ordem no formulário. Perguntas desativadas somem do formulário, mas as
-        respostas antigas continuam no histórico e nos relatórios. Para mudar o sentido de uma
-        pergunta, crie outra e desative a antiga — assim o histórico não mistura coisas diferentes.
+        respostas antigas continuam no histórico e nos relatórios. O texto e o tipo de resposta
+        podem ser editados pelo lápis; as respostas já dadas continuam ligadas às opções que valiam
+        na hora. Para mudar o sentido de uma pergunta, crie outra e desative a antiga — assim o
+        histórico não mistura coisas diferentes.
       </p>
 
       {error && (
@@ -118,6 +138,7 @@ export function AdminQuestions({ questions, onQuestionsChange }: Props) {
           <QuestionCard
             key={q.id}
             question={q}
+            answerTypes={answerTypes}
             busy={busy}
             isFirst={index === 0}
             isLast={index === questions.length - 1}
@@ -132,10 +153,63 @@ export function AdminQuestions({ questions, onQuestionsChange }: Props) {
       <NewQuestionForm
         nextPosition={Math.max(0, ...questions.map((q) => q.position)) + 10}
         takenCodes={questions.map((q) => q.code)}
+        answerTypes={answerTypes}
         onCreated={(created) =>
           onQuestionsChange([...questions, created].sort((a, b) => a.position - b.position))
         }
       />
+
+      <AdminAnswerTypes
+        answerTypes={answerTypes}
+        questions={questions}
+        onChange={onAnswerTypesChange}
+        onTypesChanged={refreshQuestions}
+      />
+    </div>
+  );
+}
+
+// "Ótimo a Péssimo (Ótimo · Bom · … — indica problema: Ruim, Péssimo)"
+function describeType(type: AnswerType) {
+  const negatives = type.options
+    .filter((o) => o.active && o.negative)
+    .map((o) => o.label)
+    .join(', ');
+  return `${describeOptions(type)}${negatives ? ` — indica problema: ${negatives}` : ''}`;
+}
+
+// Seleção do tipo de resposta de uma pergunta, com a prévia das opções.
+function AnswerTypeSelect({
+  id,
+  value,
+  answerTypes,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  answerTypes: AnswerType[];
+  disabled?: boolean;
+  onChange: (typeId: string) => void;
+}) {
+  const selected = answerTypes.find((t) => t.id === value);
+  return (
+    <div className="field">
+      <label htmlFor={id}>Tipo de resposta</label>
+      <select
+        id={id}
+        className="input"
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {answerTypes.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </select>
+      {selected && <span className="muted small">{describeType(selected)}</span>}
     </div>
   );
 }
@@ -207,6 +281,7 @@ function SettingsPanel() {
 
 interface CardProps {
   question: Question;
+  answerTypes: AnswerType[];
   busy: boolean;
   isFirst: boolean;
   isLast: boolean;
@@ -218,6 +293,7 @@ interface CardProps {
 
 function QuestionCard({
   question: q,
+  answerTypes,
   busy,
   isFirst,
   isLast,
@@ -229,13 +305,23 @@ function QuestionCard({
   const [editing, setEditing] = useState(false);
   const [dimension, setDimension] = useState(q.dimension);
   const [prompt, setPrompt] = useState(q.prompt);
+  const [answerTypeId, setAnswerTypeId] = useState(q.answer_type_id);
   const [newReason, setNewReason] = useState('');
+
+  function startEditing() {
+    setDimension(q.dimension);
+    setPrompt(q.prompt);
+    setAnswerTypeId(q.answer_type_id);
+    setEditing(true);
+  }
 
   async function saveText(e: FormEvent) {
     e.preventDefault();
     // se a API recusar (ex.: texto vazio), continua editando com o que foi
     // digitado em vez de fechar o formulário e perder a alteração
-    if (await onPatch({ dimension: dimension.trim(), prompt: prompt.trim() })) {
+    const changes: Record<string, string> = { dimension: dimension.trim(), prompt: prompt.trim() };
+    if (answerTypeId !== q.answer_type_id) changes.answerTypeId = answerTypeId;
+    if (await onPatch(changes)) {
       setEditing(false);
     }
   }
@@ -292,6 +378,19 @@ function QuestionCard({
                 onChange={(e) => setPrompt(e.target.value)}
               />
             </div>
+            <AnswerTypeSelect
+              id={`tipo-${q.id}`}
+              value={answerTypeId}
+              answerTypes={answerTypes}
+              onChange={setAnswerTypeId}
+            />
+            {answerTypeId !== q.answer_type_id && (
+              <p className="muted small" style={{ margin: 0 }}>
+                As respostas já dadas continuam ligadas às opções do tipo anterior; só as novas usam
+                o tipo escolhido. Se os tipos tiverem pontuações diferentes, a média do período
+                mistura as duas faixas.
+              </p>
+            )}
             <div className="row">
               <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
                 Salvar
@@ -304,10 +403,13 @@ function QuestionCard({
         ) : (
           <div style={{ flex: 1, minWidth: 200 }}>
             <span className="question-block__dimension">
-              {q.dimension} · {q.kind === 'escala' ? 'Ótimo a Péssimo' : 'Sim / Não'}
+              {q.dimension} · {q.answer_type.name}
               {!q.active && ' · desativada'}
             </span>
             <strong>{q.prompt}</strong>
+            <span className="muted small" style={{ display: 'block' }}>
+              {describeType(q.answer_type)}
+            </span>
           </div>
         )}
 
@@ -335,7 +437,7 @@ function QuestionCard({
               type="button"
               className="btn btn-sm"
               aria-label={`Editar "${q.dimension}"`}
-              onClick={() => setEditing(true)}
+              onClick={startEditing}
             >
               <Pencil size={16} />
             </button>
@@ -362,21 +464,6 @@ function QuestionCard({
           />
           Obrigatória
         </label>
-        {q.kind === 'sim_nao' && (
-          <label className="checkbox-field">
-            Resposta que indica problema:
-            <select
-              className="input"
-              style={{ width: 'auto', padding: '0.2rem 0.4rem' }}
-              value={q.negative_answer ?? 'nao'}
-              disabled={busy}
-              onChange={(e) => onPatch({ negativeAnswer: e.target.value as YesNoValue })}
-            >
-              <option value="nao">Não</option>
-              <option value="sim">Sim</option>
-            </select>
-          </label>
-        )}
       </div>
 
       <details>
@@ -509,16 +596,20 @@ function ReasonRow({
 function NewQuestionForm({
   nextPosition,
   takenCodes,
+  answerTypes,
   onCreated,
 }: {
   nextPosition: number;
   takenCodes: string[];
+  answerTypes: AnswerType[];
   onCreated: (question: Question) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [dimension, setDimension] = useState('');
   const [prompt, setPrompt] = useState('');
-  const [kind, setKind] = useState<QuestionKind>('escala');
+  const [answerTypeId, setAnswerTypeId] = useState('');
+  // sem tipo escolhido, usa o primeiro da lista (o padrão do RU)
+  const selectedTypeId = answerTypeId || answerTypes[0]?.id || '';
   const [required, setRequired] = useState(false);
   const [reasons, setReasons] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -533,8 +624,7 @@ function NewQuestionForm({
         code: slug(dimension, takenCodes),
         dimension: dimension.trim(),
         prompt: prompt.trim(),
-        kind,
-        negativeAnswer: kind === 'sim_nao' ? 'nao' : undefined,
+        answerTypeId: selectedTypeId,
         required,
         position: nextPosition,
         reasons: reasons
@@ -579,18 +669,12 @@ function NewQuestionForm({
             placeholder="Ex.: Sobremesa"
           />
         </div>
-        <div className="field">
-          <label htmlFor="novo-tipo">Tipo de resposta</label>
-          <select
-            id="novo-tipo"
-            className="input"
-            value={kind}
-            onChange={(e) => setKind(e.target.value as QuestionKind)}
-          >
-            <option value="escala">Ótimo | Bom | Regular | Ruim | Péssimo</option>
-            <option value="sim_nao">Sim | Não (“Não” indica problema)</option>
-          </select>
-        </div>
+        <AnswerTypeSelect
+          id="novo-tipo"
+          value={selectedTypeId}
+          answerTypes={answerTypes}
+          onChange={setAnswerTypeId}
+        />
       </div>
       <div className="field">
         <label htmlFor="nova-pergunta">Pergunta</label>

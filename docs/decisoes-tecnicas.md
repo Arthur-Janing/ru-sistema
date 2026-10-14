@@ -304,10 +304,37 @@ Duas regras protegem o histórico:
 - **Pergunta não se apaga, se desativa** (`on delete restrict` nas
   respostas). Uma pergunta desativada some do formulário, mas continua nos
   relatórios do período em que foi respondida.
-- **Código e tipo não mudam depois de criados.** O texto pode ser ajustado
-  (corrigir redação), mas trocar o _sentido_ de uma pergunta (ou de escala
-  para Sim/Não) misturaria respostas incomparáveis na mesma série — nesse
-  caso, cria-se outra pergunta e desativa-se a antiga.
+- **O código não muda depois de criado.** O texto pode ser ajustado
+  (corrigir redação) e, desde a migration 018, o tipo de resposta também —
+  ver "Tipos de resposta configuráveis" abaixo. Trocar o _sentido_ de uma
+  pergunta continua pedindo outra pergunta (e desativar a antiga), para a
+  série histórica não misturar coisas diferentes.
+
+**Tipos de resposta configuráveis (`018_answer_types.sql`).** No começo o
+formato da resposta era fixo em código: `kind = 'escala'` (Ótimo…Péssimo) ou
+`'sim_nao'` (com `negative_answer` por pergunta). A CIAE pediu poder criar
+outros formatos e trocar o formato de perguntas já existentes sem mexer em
+código. Agora o formato é dado — `answer_types` (nome) + `answer_options`
+(rótulo, **pontuação** usada nas médias, **indica problema** que abre os
+motivos e conta como negativa, ativa/inativa), editável na aba Perguntas
+(seção "Tipos de resposta", `AdminAnswerTypes.tsx`, rotas `/answer-types`).
+Vêm de fábrica: Ótimo a Péssimo, Sim/Não nas duas polaridades, Nota de 1 a
+5, Concordância, Frequência e Quantidade da porção.
+
+- **A resposta guarda a opção, não o texto.** `evaluation_answers.option_id`
+  (FK) substitui o `value` fixo. Por isso o admin pode trocar o tipo de uma
+  pergunta: cada resposta antiga continua apontando para a opção (e a
+  pontuação) que valia quando foi dada; o histórico e o CSV mostram o rótulo
+  certo, e o relatório agrega por id de opção. O painel avisa que, se as
+  faixas de pontuação forem diferentes, a média do período mistura as duas.
+- **Opção com resposta não se apaga, se desativa**; tipo em uso por alguma
+  pergunta não se apaga (`on delete restrict`). Mesma regra das perguntas.
+- **Como ler a média vem da faixa do tipo**, não de um `kind`: faixa de até
+  1 ponto (Sim/Não, 0–1) vira "% sem problema"; maior (1–5) vira "média de
+  1 a 5". A faixa bom/atenção/ruim usa o mesmo corte proporcional (≥ 75 %
+  da faixa bom, ≥ 50 % atenção) em qualquer escala (`lib/evaluation.ts`,
+  `resultTone`). As cores da distribuição seguem a posição da pontuação na
+  faixa, e opção que indica problema nunca fica verde.
 
 **Momento da resposta ≠ refeição avaliada.** `evaluations.created_at` é
 quando a pessoa respondeu; `meal_date` + `meal` é a refeição que ela está

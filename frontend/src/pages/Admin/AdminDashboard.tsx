@@ -13,36 +13,45 @@ import {
 import { Minus, Printer, TrendingDown, TrendingUp, TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr } from '../../lib/dates';
-import { REPORT_TREATMENT_LABELS, SCALE_OPTIONS, YES_NO_OPTIONS } from '../../lib/evaluation';
+import {
+  formatResult,
+  isPercentScale,
+  normalizedScore,
+  REPORT_TREATMENT_LABELS,
+  resultTone,
+} from '../../lib/evaluation';
 import { MEAL_LABELS, MEAL_SHORT_LABELS, MEALS } from '../../lib/meals';
 import { colors } from '../../styles/theme';
 import type {
-  AnswerValue,
+  AnsweredOption,
   BreakdownStats,
   DishReport,
   EvaluationFilters,
   EvaluationReport,
   Meal,
   Question,
-  QuestionKind,
   QuestionReport,
   ReportTreatmentStatus,
+  Scale,
 } from '../../types';
 import { EvaluationFiltersBar } from './EvaluationFiltersBar';
 import { filtersQuery, previousPeriod } from './filters';
 
-// Escala divergente Ótimo → Péssimo: dois braços (verde / vermelho, cores de
-// sucesso/erro do projeto) com o aço neutro no meio. Contraste baixo nos
-// tons claros é compensado pelos números sempre visíveis ao lado.
-const ANSWER_COLORS: Record<AnswerValue, string> = {
-  otimo: colors.green,
-  bom: '#8FAE93',
-  regular: colors.steel,
-  ruim: '#D98C7C',
-  pessimo: colors.red,
-  sim: colors.green,
-  nao: colors.red,
-};
+// Escala divergente do melhor ao pior: dois braços (verde / vermelho, cores
+// de sucesso/erro do projeto) com o aço neutro no meio, pela posição da
+// pontuação da opção na faixa do tipo (Ótimo 5 → verde … Péssimo 1 →
+// vermelho; Sim 1 → verde, Não 0 → vermelho). Opção que indica problema
+// nunca fica verde. Contraste baixo nos tons claros é compensado pelos
+// números sempre visíveis ao lado.
+function optionColor(scale: Scale, option: AnsweredOption) {
+  const n = normalizedScore(scale, option.score);
+  if (option.negative) return n >= 0.3 ? '#D98C7C' : colors.red;
+  if (n >= 0.9) return colors.green;
+  if (n >= 0.7) return '#8FAE93';
+  if (n > 0.3) return colors.steel;
+  if (n > 0.1) return '#D98C7C';
+  return colors.red;
+}
 
 // Situação da denúncia (RF08): mesmas cores dos badges do Histórico.
 const TREATMENT_COLORS: Record<ReportTreatmentStatus, string> = {
@@ -77,30 +86,27 @@ function percent(part: number, total: number) {
 }
 
 function resultLabel(q: QuestionReport) {
-  if (q.average === null) return '—';
-  return q.kind === 'escala'
-    ? `${q.average.toFixed(2)} de 5`
-    : `${Math.round(q.average * 100)}% sem problema`;
+  return formatResult(q.scale, q.average);
 }
 
 // Resultado da pergunta foco num recorte, curto (cabe numa célula).
-function focusValue(kind: QuestionKind, average: number | null) {
-  if (average === null) return '—';
-  return kind === 'escala' ? average.toFixed(2) : `${Math.round(average * 100)}%`;
+function focusValue(scale: Scale, average: number | null) {
+  return formatResult(scale, average, true);
 }
 
 // Faixa do resultado: bom / atenção / ruim — pelas mesmas cores de
 // sucesso / destaque / erro do projeto; o número vai sempre escrito junto.
-function tone(kind: QuestionKind, average: number | null): 'good' | 'warn' | 'bad' | null {
-  if (average === null) return null;
-  const score = kind === 'escala' ? average : 1 + average * 4; // fração 0–1 → 1–5
-  if (score >= 4) return 'good';
-  if (score >= 3) return 'warn';
-  return 'bad';
+const tone = resultTone;
+
+// "Ruim/Péssimo", "Não"… — as opções que indicam problema no tipo da pergunta
+function negativeLabel(q: Pick<QuestionReport, 'options'>) {
+  const labels = q.options.filter((o) => o.negative).map((o) => o.label);
+  return labels.length > 0 ? labels.join('/') : 'resposta negativa';
 }
 
-function negativeLabel(q: Pick<QuestionReport, 'kind'>) {
-  return q.kind === 'escala' ? 'Ruim/Péssimo' : 'resposta negativa';
+// Como ler a média do tipo: "média de 1 a 5" ou "% sem problema"
+function scaleLegend(scale: Scale) {
+  return isPercentScale(scale) ? '% sem problema' : `média de ${scale.min} a ${scale.max}`;
 }
 
 function periodLabel(filters: Pick<EvaluationFilters, 'from' | 'to'>) {
@@ -274,7 +280,7 @@ function DashboardBody({
   const negatives = report.questions.reduce((acc, q) => acc + q.negatives, 0);
   const overall =
     report.questions.find((q) => q.code === 'experiencia_geral' && q.average !== null) ??
-    report.questions.find((q) => q.kind === 'escala' && q.average !== null);
+    report.questions.find((q) => !isPercentScale(q.scale) && q.average !== null);
 
   const previousAnswered = previous?.questions.reduce((acc, q) => acc + q.answered, 0) ?? 0;
   const previousNegatives = previous?.questions.reduce((acc, q) => acc + q.negatives, 0) ?? 0;
@@ -460,9 +466,14 @@ function DashboardBody({
   );
 }
 
+// "satisfeitos": opções do terço de cima da faixa (Ótimo + Bom numa escala
+// de 1 a 5) — só faz sentido numa escala graduada, não num Sim/Não
 function satisfiedPercent(q: QuestionReport): number | null {
-  if (q.kind !== 'escala' || q.answered === 0) return null;
-  return percent((q.counts.otimo ?? 0) + (q.counts.bom ?? 0), q.answered);
+  if (isPercentScale(q.scale) || q.answered === 0) return null;
+  const satisfied = q.options
+    .filter((o) => !o.negative && normalizedScore(q.scale, o.score) >= 0.75)
+    .reduce((acc, o) => acc + (q.counts[o.id] ?? 0), 0);
+  return percent(satisfied, q.answered);
 }
 
 // Variação em relação ao período anterior. `previous` undefined = ainda não
@@ -513,14 +524,7 @@ function IndicatorsPanel({
     <section className="panel stack" aria-labelledby="indicadores-titulo">
       <div className="panel-head row--wrap">
         <h2 id="indicadores-titulo">Indicadores</h2>
-        <div className="row row--wrap" style={{ gap: 'var(--space-2)' }} aria-label="Legenda">
-          {SCALE_OPTIONS.map((o) => (
-            <span key={o.value} className="chip">
-              <span className="chip-dot" style={{ background: ANSWER_COLORS[o.value] }} />
-              {o.label}
-            </span>
-          ))}
-        </div>
+        <Legend questions={questions} />
       </div>
       <div className="table-wrap">
         <table className="table table--stack">
@@ -537,7 +541,7 @@ function IndicatorsPanel({
           <tbody>
             {questions.map((q) => {
               const prev = previousByCode.get(q.code);
-              const isScale = q.kind === 'escala';
+              const isScale = !isPercentScale(q.scale);
               return (
                 <tr key={q.id}>
                   <td data-label="Indicador" style={{ textAlign: 'left' }}>
@@ -553,9 +557,17 @@ function IndicatorsPanel({
                           {resultLabel(prev)}
                           <Delta
                             current={
-                              q.average === null ? null : isScale ? q.average : q.average * 100
+                              q.average === null
+                                ? null
+                                : isScale
+                                  ? q.average
+                                  : normalizedScore(q.scale, q.average) * 100
                             }
-                            previous={isScale ? prev.average : prev.average * 100}
+                            previous={
+                              isScale
+                                ? prev.average
+                                : normalizedScore(prev.scale, prev.average) * 100
+                            }
                             format={(n) => (isScale ? n.toFixed(2) : `${Math.round(n)} p.p.`)}
                           />
                         </span>
@@ -580,19 +592,43 @@ function IndicatorsPanel({
   );
 }
 
+// Legenda das opções de cada tipo de resposta presente na tabela.
+function Legend({ questions }: { questions: QuestionReport[] }) {
+  const types = new Map<string, QuestionReport>();
+  for (const q of questions) if (!types.has(q.answerTypeName)) types.set(q.answerTypeName, q);
+  return (
+    <div className="row row--wrap" style={{ gap: 'var(--space-2)' }} aria-label="Legenda">
+      {[...types.values()].map((q) => (
+        <span key={q.answerTypeName} className="row row--wrap" style={{ gap: 'var(--space-2)' }}>
+          {types.size > 1 && <span className="muted small">{q.answerTypeName}:</span>}
+          {q.options.map((o) => (
+            <span key={o.id} className="chip">
+              <span className="chip-dot" style={{ background: optionColor(q.scale, o) }} />
+              {o.label}
+            </span>
+          ))}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function Distribution({ question }: { question: QuestionReport }) {
-  const options = question.kind === 'escala' ? SCALE_OPTIONS : YES_NO_OPTIONS;
+  const options = question.options;
   if (question.answered === 0) return <span className="muted">—</span>;
 
-  const description = options.map((o) => `${o.label}: ${question.counts[o.value] ?? 0}`).join(', ');
+  const description = options.map((o) => `${o.label}: ${question.counts[o.id] ?? 0}`).join(', ');
 
   return (
     <div className="distribution" role="img" aria-label={description} title={description}>
       {options.map((o) => {
-        const count = question.counts[o.value] ?? 0;
+        const count = question.counts[o.id] ?? 0;
         if (count === 0) return null;
         return (
-          <span key={o.value} style={{ flexGrow: count, background: ANSWER_COLORS[o.value] }} />
+          <span
+            key={o.id}
+            style={{ flexGrow: count, background: optionColor(question.scale, o) }}
+          />
         );
       })}
     </div>
@@ -601,28 +637,26 @@ function Distribution({ question }: { question: QuestionReport }) {
 
 // Resultado de um recorte com a faixa colorida e o número sempre escrito.
 function HeatCell({
-  kind,
+  scale,
   stats,
   hint,
 }: {
-  kind: QuestionKind;
+  scale: Scale;
   stats: BreakdownStats | undefined;
   hint?: string;
 }) {
   if (!stats || stats.evaluations === 0) return <span className="muted">—</span>;
-  const t = tone(kind, stats.average);
+  const t = tone(scale, stats.average);
   return (
     <span className={`heat-cell${t ? ` heat-cell--${t}` : ''}`}>
-      <strong>{focusValue(kind, stats.average)}</strong>
+      <strong>{focusValue(scale, stats.average)}</strong>
       <small>{hint ?? plural(stats.answered, 'resposta', 'respostas')}</small>
     </span>
   );
 }
 
 function focusLegend(focus: QuestionReport) {
-  return focus.kind === 'escala'
-    ? `${focus.dimension} — média de 1 a 5`
-    : `${focus.dimension} — % sem problema`;
+  return `${focus.dimension} — ${scaleLegend(focus.scale)}`;
 }
 
 // Café, almoço e jantar lado a lado: qual refeição concentra as avaliações e
@@ -655,7 +689,7 @@ function MealsPanel({ report, focus }: { report: EvaluationReport; focus: Questi
                   </td>
                   <td data-label="Avaliações">{m.evaluations}</td>
                   <td data-label="Resultado">
-                    <HeatCell kind={focus.kind} stats={m} />
+                    <HeatCell scale={focus.scale} stats={m} />
                   </td>
                   <td data-label="Negativas">
                     {m.negatives} ({percent(m.negatives, m.answered)}%)
@@ -697,7 +731,7 @@ function WeekdayPanel({
 
   const description = WEEKDAYS.map(({ day, label }) => {
     const d = byDay.get(day);
-    return `${label}: ${d ? `${focusValue(focus.kind, d.average)} (${d.evaluations} avaliações)` : 'sem avaliações'}`;
+    return `${label}: ${d ? `${focusValue(focus.scale, d.average)} (${d.evaluations} avaliações)` : 'sem avaliações'}`;
   }).join('; ');
 
   return (
@@ -725,12 +759,12 @@ function WeekdayPanel({
                   <th scope="row">{label}</th>
                   {meals.map((meal) => (
                     <td key={meal}>
-                      <HeatCell kind={focus.kind} stats={d?.meals[meal]} />
+                      <HeatCell scale={focus.scale} stats={d?.meals[meal]} />
                     </td>
                   ))}
                   {showTotal && (
                     <td>
-                      <HeatCell kind={focus.kind} stats={d} />
+                      <HeatCell scale={focus.scale} stats={d} />
                     </td>
                   )}
                 </tr>
@@ -752,12 +786,12 @@ function WeekdayPanel({
 // o que o RU serviu que foi melhor e pior recebido (RF01/RF03 ↔ RF09).
 function DishesPanel({ report }: { report: EvaluationReport }) {
   const question = report.questions.find((q) => q.id === report.dishes.questionId);
-  const kind: QuestionKind = question?.kind ?? 'escala';
+  const scale: Scale = question?.scale ?? { min: 1, max: 5 };
   const items = report.dishes.items;
   const ranked = items.filter((d) => d.answered >= DISH_MIN_ANSWERS);
 
   const legend = question
-    ? `${question.dimension} — ${kind === 'escala' ? 'média de 1 a 5' : '% sem problema'} · pelo menos ${DISH_MIN_ANSWERS} respostas`
+    ? `${question.dimension} — ${scaleLegend(scale)} · pelo menos ${DISH_MIN_ANSWERS} respostas`
     : '';
 
   let body: React.ReactNode;
@@ -776,16 +810,16 @@ function DishesPanel({ report }: { report: EvaluationReport }) {
       </p>
     );
   } else if (ranked.length <= DISH_LIST_SIZE + 1) {
-    body = <DishList title="Pratos avaliados" items={ranked} kind={kind} />;
+    body = <DishList title="Pratos avaliados" items={ranked} scale={scale} />;
   } else {
     body = (
       <div className="dish-columns">
-        <DishList title="Melhor avaliados" items={ranked.slice(0, DISH_LIST_SIZE)} kind={kind} />
+        <DishList title="Melhor avaliados" items={ranked.slice(0, DISH_LIST_SIZE)} scale={scale} />
         <DishList
           title="Pior avaliados"
           // nunca repete um prato da lista de melhores (com 9 pratos, 5 + 4)
           items={ranked.slice(Math.max(DISH_LIST_SIZE, ranked.length - DISH_LIST_SIZE)).reverse()}
-          kind={kind}
+          scale={scale}
         />
       </div>
     );
@@ -802,15 +836,7 @@ function DishesPanel({ report }: { report: EvaluationReport }) {
   );
 }
 
-function DishList({
-  title,
-  items,
-  kind,
-}: {
-  title: string;
-  items: DishReport[];
-  kind: QuestionKind;
-}) {
+function DishList({ title, items, scale }: { title: string; items: DishReport[]; scale: Scale }) {
   return (
     <div className="dish-list">
       <h3 className="dish-list__title">{title}</h3>
@@ -825,7 +851,11 @@ function DishList({
                 negativas
               </span>
             </div>
-            <HeatCell kind={kind} stats={d} hint={kind === 'escala' ? 'de 5' : 'sem problema'} />
+            <HeatCell
+              scale={scale}
+              stats={d}
+              hint={isPercentScale(scale) ? 'sem problema' : `de ${scale.max}`}
+            />
           </li>
         ))}
       </ol>
@@ -867,12 +897,14 @@ function Recurrence({ question }: { question: QuestionReport }) {
 }
 
 function TrendPanel({ report, question }: { report: EvaluationReport; question: QuestionReport }) {
-  const isScale = question.kind === 'escala';
+  const isScale = !isPercentScale(question.scale);
   const data = report.daily
     .filter((d) => d.averages[question.id] !== undefined)
     .map((d) => ({
       label: shortDate(d.date),
-      value: isScale ? d.averages[question.id] : Math.round(d.averages[question.id] * 100),
+      value: isScale
+        ? d.averages[question.id]
+        : Math.round(normalizedScore(question.scale, d.averages[question.id]) * 100),
     }));
 
   return (
@@ -881,7 +913,9 @@ function TrendPanel({ report, question }: { report: EvaluationReport; question: 
         <h2>
           Tendência — {question.dimension}{' '}
           <span className="muted" style={{ textTransform: 'none', fontSize: '0.8rem' }}>
-            {isScale ? '(média diária, 1 a 5)' : '(% diário sem problema)'}
+            {isScale
+              ? `(média diária, ${question.scale.min} a ${question.scale.max})`
+              : '(% diário sem problema)'}
           </span>
         </h2>
         <span className="muted small">Troque o indicador no filtro acima</span>
@@ -891,7 +925,10 @@ function TrendPanel({ report, question }: { report: EvaluationReport; question: 
           <LineChart data={data} margin={{ left: -20, right: 8 }}>
             <CartesianGrid stroke={colors.steel} strokeDasharray="3 3" vertical={false} />
             <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-            <YAxis domain={isScale ? [1, 5] : [0, 100]} tick={{ fontSize: 11 }} />
+            <YAxis
+              domain={isScale ? [question.scale.min, question.scale.max] : [0, 100]}
+              tick={{ fontSize: 11 }}
+            />
             <Tooltip
               formatter={(value) => [
                 isScale ? Number(value).toFixed(2) : `${value}%`,

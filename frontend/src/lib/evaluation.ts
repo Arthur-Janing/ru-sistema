@@ -1,10 +1,11 @@
 import type {
-  AnswerValue,
+  AnsweredOption,
+  AnswerOption,
+  AnswerType,
   Meal,
   Question,
   ReportTreatmentStatus,
-  ScaleValue,
-  YesNoValue,
+  Scale,
 } from '../types';
 
 // RF08 — situação do tratamento de uma denúncia, na ordem do fluxo.
@@ -24,37 +25,102 @@ import { MEALS } from './meals';
 // Regras da avaliação por dimensões usadas na tela Avaliar e no painel —
 // espelham backend/src/services/evaluation-rules.ts. Funções puras.
 
-export const SCALE_OPTIONS: { value: ScaleValue; label: string }[] = [
-  { value: 'otimo', label: 'Ótimo' },
-  { value: 'bom', label: 'Bom' },
-  { value: 'regular', label: 'Regular' },
-  { value: 'ruim', label: 'Ruim' },
-  { value: 'pessimo', label: 'Péssimo' },
-];
+// ---------- Tipos de resposta e opções ----------
+// As opções de cada pergunta vêm do tipo de resposta cadastrado pelo admin
+// (question.answer_type.options): rótulo, pontuação e se indica problema.
 
-export const YES_NO_OPTIONS: { value: YesNoValue; label: string }[] = [
-  { value: 'sim', label: 'Sim' },
-  { value: 'nao', label: 'Não' },
-];
+// Faixa de pontuação de um tipo (menor e maior score das opções).
+export function scaleOf(options: { score: number }[]): Scale {
+  if (options.length === 0) return { min: 0, max: 1 };
+  const scores = options.map((o) => o.score);
+  return { min: Math.min(...scores), max: Math.max(...scores) };
+}
 
-export const ANSWER_LABELS: Record<AnswerValue, string> = {
-  otimo: 'Ótimo',
-  bom: 'Bom',
-  regular: 'Regular',
-  ruim: 'Ruim',
-  pessimo: 'Péssimo',
-  sim: 'Sim',
-  nao: 'Não',
-};
+// Faixa de até 1 ponto (Sim/Não, 0–1): a média é lida como "% sem problema".
+export function isPercentScale(scale: Scale) {
+  return scale.max - scale.min <= 1;
+}
+
+// Posição de uma pontuação dentro da faixa, de 0 (pior) a 1 (melhor).
+export function normalizedScore(scale: Scale, score: number) {
+  const range = scale.max - scale.min;
+  if (range <= 0) return 1;
+  return Math.min(1, Math.max(0, (score - scale.min) / range));
+}
+
+// Média legível: "4,20 de 5" numa escala, "87% sem problema" num Sim/Não.
+// short=true devolve só o número ("4,20" / "87%"), para células apertadas.
+export function formatResult(scale: Scale, average: number | null, short = false) {
+  if (average === null) return '—';
+  if (isPercentScale(scale)) {
+    const pct = `${Math.round(normalizedScore(scale, average) * 100)}%`;
+    return short ? pct : `${pct} sem problema`;
+  }
+  const value = average.toFixed(2);
+  return short ? value : `${value} de ${formatScore(scale.max)}`;
+}
+
+// Pontuação sem zeros à toa: 5 -> "5", 0.5 -> "0,5"
+export function formatScore(score: number) {
+  return String(Math.round(score * 100) / 100).replace('.', ',');
+}
+
+// Faixa do resultado: bom / atenção / ruim — pela posição da média na
+// faixa do tipo (>= 75% bom, >= 50% atenção), o mesmo corte para toda escala.
+export function resultTone(scale: Scale, average: number | null): 'good' | 'warn' | 'bad' | null {
+  if (average === null) return null;
+  const n = normalizedScore(scale, average);
+  if (n >= 0.75) return 'good';
+  if (n >= 0.5) return 'warn';
+  return 'bad';
+}
+
+export function optionOf(
+  question: Pick<Question, 'answer_type'>,
+  optionId: string | undefined
+): AnswerOption | undefined {
+  if (!optionId) return undefined;
+  return question.answer_type.options.find((o) => o.id === optionId);
+}
 
 export function isNegativeAnswer(
-  question: Pick<Question, 'kind' | 'negative_answer'>,
-  value: AnswerValue | undefined
+  question: Pick<Question, 'answer_type'>,
+  optionId: string | undefined
 ): boolean {
-  if (!value) return false;
-  return question.kind === 'escala'
-    ? value === 'ruim' || value === 'pessimo'
-    : value === question.negative_answer;
+  return optionOf(question, optionId)?.negative === true;
+}
+
+// "Ótimo · Bom · Regular · Ruim · Péssimo" — prévia das opções de um tipo.
+export function describeOptions(type: Pick<AnswerType, 'options'>) {
+  return type.options
+    .filter((o) => o.active)
+    .map((o) => o.label)
+    .join(' · ');
+}
+
+// Tom da resposta no painel: negativa (vermelho), neutra (meio da faixa,
+// mostarda) ou positiva (verde). Sem a faixa (tipo desconhecido), só
+// negativa/positiva.
+export type AnswerTone = 'positive' | 'neutral' | 'negative';
+
+export function answerTone(option: AnsweredOption, scale?: Scale): AnswerTone {
+  if (option.negative) return 'negative';
+  if (scale && !isPercentScale(scale) && normalizedScore(scale, option.score) < 0.75) {
+    return 'neutral';
+  }
+  return 'positive';
+}
+
+export const ANSWER_TONE_BADGE: Record<AnswerTone, string> = {
+  positive: 'badge-green',
+  neutral: 'badge-mustard',
+  negative: 'badge-red',
+};
+
+// Quantas respostas negativas uma avaliação teve — pela opção que valia
+// quando a pessoa respondeu (embutida na resposta).
+export function countNegativeAnswers(answers: { option: AnsweredOption | null }[]): number {
+  return answers.filter((answer) => answer.option?.negative === true).length;
 }
 
 // ---------- Datas (YYYY-MM-DD, sem fuso) ----------

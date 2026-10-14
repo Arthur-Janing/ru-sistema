@@ -1,31 +1,42 @@
 import { Meal } from './menu';
 
 // Tipos da avaliação contínua por dimensões (RF05–RF11, RF13, RF14, RF16).
-// Espelha as tabelas de sql/007_create_evaluations.sql.
-
-export type QuestionKind = 'escala' | 'sim_nao';
+// Espelha as tabelas de sql/007_create_evaluations.sql e sql/018_answer_types.sql.
 
 // Texto final da avaliação: elogio/sugestão ou denúncia (canal avaliar/denunciar).
 export type CommentKind = 'comentario' | 'denuncia';
 
-export const SCALE_VALUES = ['otimo', 'bom', 'regular', 'ruim', 'pessimo'] as const;
-export const YES_NO_VALUES = ['sim', 'nao'] as const;
+// Uma opção de resposta de um tipo (sql/018): rótulo mostrado no formulário,
+// pontuação usada nas médias e se "indica problema" (abre os motivos e
+// conta como resposta negativa).
+export interface AnswerOption {
+  id: string;
+  answer_type_id: string;
+  value: string; // código estável (ex.: otimo), gerado do rótulo
+  label: string;
+  score: number;
+  negative: boolean;
+  position: number;
+  active: boolean;
+}
 
-export type ScaleValue = (typeof SCALE_VALUES)[number];
-export type YesNoValue = (typeof YES_NO_VALUES)[number];
-export type AnswerValue = ScaleValue | YesNoValue;
+// Tipo de resposta (escala) editável pelo admin — Ótimo…Péssimo, Sim/Não,
+// Nota de 1 a 5 etc. As opções vêm na ordem de exibição.
+export interface AnswerType {
+  id: string;
+  code: string;
+  name: string;
+  position: number;
+  options: AnswerOption[];
+}
 
-// Nota numérica de cada ponto da escala, usada nas médias dos gráficos.
-export const SCALE_SCORES: Record<ScaleValue, number> = {
-  otimo: 5,
-  bom: 4,
-  regular: 3,
-  ruim: 2,
-  pessimo: 1,
-};
-
-// Ruim ou Péssimo abrem os motivos ("O que aconteceu?").
-export const NEGATIVE_SCALE_VALUES: readonly AnswerValue[] = ['ruim', 'pessimo'];
+// Faixa de pontuação de um tipo (menor e maior score das opções). Faixa de
+// no máximo 1 ponto (Sim/Não) é lida como fração "% sem problema"; maior
+// que isso, como média (ex.: "4,2 de 5").
+export interface Scale {
+  min: number;
+  max: number;
+}
 
 export interface QuestionReason {
   id: string;
@@ -40,8 +51,8 @@ export interface Question {
   code: string;
   dimension: string;
   prompt: string;
-  kind: QuestionKind;
-  negative_answer: YesNoValue | null;
+  answer_type_id: string;
+  answer_type: AnswerType;
   required: boolean;
   position: number;
   active: boolean;
@@ -51,7 +62,7 @@ export interface Question {
 // Payload de POST /evaluations (camelCase, como chega do frontend).
 export interface SubmitAnswerInput {
   questionId: string;
-  value: AnswerValue;
+  optionId: string;
   reasonIds?: string[];
   detail?: string | null;
 }
@@ -69,9 +80,20 @@ export interface SubmitEvaluationInput {
 // Resposta já validada e normalizada, pronta para gravar.
 export interface NormalizedAnswer {
   question_id: string;
-  value: AnswerValue;
+  option_id: string;
   detail: string | null;
   reason_ids: string[];
+}
+
+// Opção escolhida numa resposta, como vem embutida pela FK option_id. É a
+// opção que valia QUANDO a pessoa respondeu — se o admin trocou o tipo da
+// pergunta depois, pode não estar mais entre as opções atuais dela.
+export interface AnsweredOption {
+  id: string;
+  value: string;
+  label: string;
+  score: number;
+  negative: boolean;
 }
 
 // RF08 — situação do tratamento de uma denúncia pelo admin (sql/014).
@@ -108,8 +130,10 @@ export interface EvaluationRow {
   evaluation_attachments?: { id: string; storage_path: string; content_type: string }[];
   evaluation_answers: {
     question_id: string;
-    value: AnswerValue;
+    option_id: string;
     detail: string | null;
+    // null se a opção sumiu do banco (não deveria: on delete restrict)
+    option: AnsweredOption | null;
     evaluation_answer_reasons: { reason_id: string }[];
   }[];
 }
@@ -146,11 +170,17 @@ export interface QuestionReport {
   code: string;
   dimension: string;
   prompt: string;
-  kind: QuestionKind;
+  answerTypeName: string;
+  // faixa de pontuação do tipo atual da pergunta (como ler a média)
+  scale: Scale;
+  // opções do tipo atual, na ordem de exibição, mais as de tipos anteriores
+  // que ainda apareçam em respostas do período
+  options: AnsweredOption[];
   active: boolean;
   answered: number;
-  counts: Partial<Record<AnswerValue, number>>;
-  // escala: média de 1 a 5; sim_nao: fração (0–1) de respostas não negativas
+  // respostas por opção (chave = id da opção)
+  counts: Record<string, number>;
+  // média das pontuações: 1–5 numa escala, fração 0–1 num Sim/Não
   average: number | null;
   negatives: number;
   reasons: { id: string; label: string; count: number }[];
@@ -158,7 +188,7 @@ export interface QuestionReport {
 
 // Resultado de uma pergunta "foco" dentro de um recorte (refeição, dia da
 // semana, prato): quantas avaliações o recorte tem, quantas responderam a
-// pergunta, a média (escala 1–5 ou fração 0–1 em sim_nao) e as negativas.
+// pergunta, a média (na faixa do tipo da pergunta) e as negativas.
 export interface BreakdownStats {
   evaluations: number;
   answered: number;

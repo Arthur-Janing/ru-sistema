@@ -40,13 +40,13 @@ function validate(
   let answered = 0;
   for (const question of questions) {
     const answer = answers[question.id] ?? emptyAnswer;
-    if (!answer.value) {
+    if (!answer.optionId) {
       if (question.required) errors.questions[question.id] = { value: 'Responda esta pergunta.' };
       continue;
     }
     answered += 1;
     if (
-      isNegativeAnswer(question, answer.value) &&
+      isNegativeAnswer(question, answer.optionId) &&
       question.reasons.length > 0 &&
       answer.reasonIds.length === 0
     ) {
@@ -158,13 +158,13 @@ export function AvaliarPage() {
         commentKind: note.text.trim() || note.images.length > 0 ? note.kind : undefined,
         attachments: note.images.map((image) => ({ data: image.dataUrl })),
         answers: form.questions
-          .filter((q) => answers[q.id]?.value)
+          .filter((q) => answers[q.id]?.optionId)
           .map((q) => {
             const answer = answers[q.id];
-            const negative = isNegativeAnswer(q, answer.value);
+            const negative = isNegativeAnswer(q, answer.optionId);
             return {
               questionId: q.id,
-              value: answer.value,
+              optionId: answer.optionId,
               reasonIds: negative ? answer.reasonIds : [],
               detail: negative ? answer.detail.trim() || undefined : undefined,
             };
@@ -240,7 +240,7 @@ export function AvaliarPage() {
     (errors?.note ? 1 : 0) +
     Object.values(errors?.questions ?? {}).filter((e) => e.value || e.reasons).length;
 
-  const answeredCount = form.questions.filter((q) => answers[q.id]?.value).length;
+  const answeredCount = form.questions.filter((q) => answers[q.id]?.optionId).length;
   const totalQuestions = form.questions.length;
   const progressPercent = totalQuestions > 0 ? (answeredCount / totalQuestions) * 100 : 0;
 

@@ -3,16 +3,11 @@ import { Download, ShieldAlert, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { MealIcon } from '../../components/MealIcon';
 import { api, ApiError, downloadAuthenticated } from '../../lib/api';
 import { formatDateTimePtBr, formatDatePtBr, todayISO } from '../../lib/dates';
-import {
-  addDays,
-  ANSWER_LABELS,
-  isNegativeAnswer,
-  REPORT_TREATMENT_LABELS,
-  REPORT_TREATMENT_OPTIONS,
-} from '../../lib/evaluation';
+import { addDays, REPORT_TREATMENT_LABELS, REPORT_TREATMENT_OPTIONS } from '../../lib/evaluation';
 import { MEAL_LABELS } from '../../lib/meals';
 import type { EvaluationRow, Question, ReportTreatment, ReportTreatmentStatus } from '../../types';
 import { EvaluationAttachments } from './EvaluationAttachments';
+import { EvaluationAnswers, EvaluationComment } from './EvaluationDetails';
 import { filtersQuery } from './filters';
 import { TreatmentPanel } from './TreatmentPanel';
 
@@ -265,42 +260,16 @@ export function AdminReports({ questions }: Props) {
                   </span>
                 </div>
                 <div className="evaluation-item__body">
-                  {row.comment && (
-                    <p className="evaluation-item__comment evaluation-item__comment--report">
-                      “{row.comment}”
-                    </p>
-                  )}
+                  {row.comment && <EvaluationComment comment={row.comment} kind="denuncia" />}
                   <EvaluationAttachments attachments={row.attachments} />
                   {row.evaluation_answers.length > 0 && (
                     <details>
                       <summary>Respostas da avaliação ({row.evaluation_answers.length})</summary>
-                      <dl className="evaluation-item__answers">
-                        {row.evaluation_answers.map((answer) => {
-                          const question = questionsById.get(answer.question_id);
-                          const negative = question
-                            ? isNegativeAnswer(question, answer.value)
-                            : false;
-                          return (
-                            <div key={answer.question_id}>
-                              <dt>{question?.dimension ?? 'Pergunta removida'}</dt>
-                              <dd>
-                                <span className={`badge ${negative ? 'badge-red' : 'badge-green'}`}>
-                                  {ANSWER_LABELS[answer.value]}
-                                </span>
-                                {answer.evaluation_answer_reasons.length > 0 && (
-                                  <span>
-                                    {' '}
-                                    {answer.evaluation_answer_reasons
-                                      .map((r) => reasonLabels.get(r.reason_id) ?? '?')
-                                      .join(' · ')}
-                                  </span>
-                                )}
-                                {answer.detail && <em className="muted"> — “{answer.detail}”</em>}
-                              </dd>
-                            </div>
-                          );
-                        })}
-                      </dl>
+                      <EvaluationAnswers
+                        answers={row.evaluation_answers}
+                        questionsById={questionsById}
+                        reasonLabels={reasonLabels}
+                      />
                     </details>
                   )}
                   <TreatmentPanel

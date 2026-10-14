@@ -12,8 +12,9 @@ function text(value: unknown, max: number): string | null {
   return trimmed.length >= 1 && trimmed.length <= max ? trimmed : null;
 }
 
-function isYesNo(value: unknown): value is 'sim' | 'nao' {
-  return value === 'sim' || value === 'nao';
+// id de tipo de resposta: uuid; a existência é checada pela FK no banco
+function isId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value);
 }
 
 function isPosition(value: unknown): value is number {
@@ -41,13 +42,10 @@ export async function create(req: Request, res: Response) {
   if (!dimension)
     return res.status(400).json({ error: 'dimension é obrigatório (até 60 caracteres)' });
   if (!prompt) return res.status(400).json({ error: 'prompt é obrigatório (até 200 caracteres)' });
-  if (body.kind !== 'escala' && body.kind !== 'sim_nao') {
-    return res.status(400).json({ error: "kind deve ser 'escala' ou 'sim_nao'" });
-  }
-  if (body.kind === 'sim_nao' && !isYesNo(body.negativeAnswer)) {
+  if (!isId(body.answerTypeId)) {
     return res
       .status(400)
-      .json({ error: "Perguntas Sim/Não precisam de negativeAnswer ('sim' ou 'nao')" });
+      .json({ error: 'answerTypeId é obrigatório (id de um tipo de resposta)' });
   }
   if (body.position !== undefined && !isPosition(body.position)) {
     return res.status(400).json({ error: 'position deve ser um inteiro >= 0' });
@@ -71,8 +69,7 @@ export async function create(req: Request, res: Response) {
       code: body.code,
       dimension,
       prompt,
-      kind: body.kind,
-      negativeAnswer: body.kind === 'sim_nao' ? body.negativeAnswer : null,
+      answerTypeId: body.answerTypeId,
       required: body.required === true,
       position: body.position ?? 1000,
       reasons,
@@ -98,11 +95,11 @@ export async function update(req: Request, res: Response) {
     if (!prompt) return res.status(400).json({ error: 'prompt deve ter de 1 a 200 caracteres' });
     changes.prompt = prompt;
   }
-  if (body.negativeAnswer !== undefined) {
-    if (!isYesNo(body.negativeAnswer)) {
-      return res.status(400).json({ error: "negativeAnswer deve ser 'sim' ou 'nao'" });
+  if (body.answerTypeId !== undefined) {
+    if (!isId(body.answerTypeId)) {
+      return res.status(400).json({ error: 'answerTypeId deve ser o id de um tipo de resposta' });
     }
-    changes.negativeAnswer = body.negativeAnswer;
+    changes.answerTypeId = body.answerTypeId;
   }
   for (const flag of ['required', 'active'] as const) {
     if (body[flag] !== undefined) {
@@ -117,9 +114,9 @@ export async function update(req: Request, res: Response) {
       return res.status(400).json({ error: 'position deve ser um inteiro >= 0' });
     changes.position = body.position;
   }
-  if (body.code !== undefined || body.kind !== undefined) {
+  if (body.code !== undefined) {
     return res.status(400).json({
-      error: 'code e kind não podem ser alterados — crie uma nova pergunta e desative esta',
+      error: 'code não pode ser alterado — crie uma nova pergunta e desative esta',
     });
   }
 

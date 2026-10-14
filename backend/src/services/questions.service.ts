@@ -1,27 +1,44 @@
 import { supabase } from '../lib/supabase';
-import { Question, QuestionKind, QuestionReason, YesNoValue } from '../types/evaluation';
+import { AnswerType, Question, QuestionReason } from '../types/evaluation';
 import { ServiceError } from '../utils/service-error';
+import { toAnswerType } from './answer-types.service';
 
 // Perguntas (indicadores), motivos e configurações da avaliação — editáveis
 // pelo painel admin sem mudar código (sustentabilidade da ferramenta).
 
+// Código do Postgres para FK inexistente (tipo de resposta que não existe)
+const FK_VIOLATION = '23503';
+
+// answer_types vem embutido pela FK answer_type_id, com as opções do tipo
 const QUESTION_COLUMNS =
-  'id, code, dimension, prompt, kind, negative_answer, required, position, active, question_reasons(id, question_id, label, position, active)';
+  'id, code, dimension, prompt, answer_type_id, required, position, active, answer_types(id, code, name, position, answer_options(id, answer_type_id, value, label, score, negative, position, active)), question_reasons(id, question_id, label, position, active)';
 
-type QuestionRow = Omit<Question, 'reasons'> & { question_reasons: QuestionReason[] | null };
+type AnswerTypeEmbed = Parameters<typeof toAnswerType>[0];
+type QuestionRow = Omit<Question, 'reasons' | 'answer_type'> & {
+  question_reasons: QuestionReason[] | null;
+  // embed to-one: objeto; a lista é só defesa (cliente sem tipos gerados)
+  answer_types: AnswerTypeEmbed | AnswerTypeEmbed[] | null;
+};
 
-function toQuestion(row: QuestionRow, onlyActiveReasons: boolean): Question {
-  const { question_reasons, ...question } = row;
+// Tipo "vazio" para uma pergunta cujo tipo não veio (não deveria acontecer:
+// a coluna é not null) — evita derrubar a listagem inteira.
+const MISSING_TYPE: AnswerType = { id: '', code: '', name: '—', position: 0, options: [] };
+
+function toQuestion(row: QuestionRow, onlyActive: boolean): Question {
+  const { question_reasons, answer_types, ...question } = row;
   const reasons = (question_reasons ?? [])
-    .filter((r) => !onlyActiveReasons || r.active)
+    .filter((r) => !onlyActive || r.active)
     .sort((a, b) => a.position - b.position || a.label.localeCompare(b.label));
-  return { ...question, reasons };
+  const typeRow = Array.isArray(answer_types) ? answer_types[0] : answer_types;
+  const answer_type = typeRow ? toAnswerType(typeRow, onlyActive) : MISSING_TYPE;
+  return { ...question, answer_type, reasons };
 }
 
 /**
  * Lista as perguntas em ordem de exibição. onlyActive=true (formulário
- * público) traz só perguntas e motivos ativos; false (admin, relatórios)
- * traz tudo, inclusive o que foi desativado, para não perder o histórico.
+ * público) traz só perguntas, motivos e opções de resposta ativos; false
+ * (admin, relatórios) traz tudo, inclusive o que foi desativado, para não
+ * perder o histórico.
  */
 export async function listQuestions(onlyActive: boolean): Promise<Question[]> {
   let query = supabase.from('questions').select(QUESTION_COLUMNS);
@@ -41,8 +58,7 @@ export interface CreateQuestionInput {
   code: string;
   dimension: string;
   prompt: string;
-  kind: QuestionKind;
-  negativeAnswer: YesNoValue | null;
+  answerTypeId: string;
   required: boolean;
   position: number;
   reasons: string[];
@@ -55,8 +71,7 @@ export async function createQuestion(input: CreateQuestionInput): Promise<Questi
       code: input.code,
       dimension: input.dimension,
       prompt: input.prompt,
-      kind: input.kind,
-      negative_answer: input.kind === 'sim_nao' ? input.negativeAnswer : null,
+      answer_type_id: input.answerTypeId,
       required: input.required,
       position: input.position,
     })
@@ -66,6 +81,9 @@ export async function createQuestion(input: CreateQuestionInput): Promise<Questi
   if (error || !data) {
     if (error?.code === '23505') {
       throw new ServiceError(409, 'Já existe uma pergunta com esse código');
+    }
+    if (error?.code === FK_VIOLATION) {
+      throw new ServiceError(400, 'Tipo de resposta inexistente');
     }
     console.error('Erro ao criar pergunta:', error);
     throw new ServiceError(500, 'Não foi possível criar a pergunta');
@@ -107,38 +125,45 @@ async function getQuestion(id: string): Promise<Question> {
   return toQuestion(data as QuestionRow, false);
 }
 
-// Código e tipo não mudam depois de criados: são o que liga as respostas
-// antigas à pergunta. Para mudar o sentido, crie outra e desative esta.
+// O código não muda depois de criado: é o que liga as respostas antigas à
+// pergunta nos relatórios/CSV. O tipo de resposta pode ser trocado — cada
+// resposta antiga continua apontando para a opção (e pontuação) que valia
+// quando foi dada (evaluation_answers.option_id), então o histórico não
+// se perde; só a média passa a misturar faixas se os tipos forem diferentes.
 export interface UpdateQuestionInput {
   dimension?: string;
   prompt?: string;
-  negativeAnswer?: YesNoValue;
+  answerTypeId?: string;
   required?: boolean;
   position?: number;
   active?: boolean;
 }
 
 export async function updateQuestion(id: string, input: UpdateQuestionInput): Promise<Question> {
-  const current = await getQuestion(id);
-
   const changes: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (input.dimension !== undefined) changes.dimension = input.dimension;
   if (input.prompt !== undefined) changes.prompt = input.prompt;
+  if (input.answerTypeId !== undefined) changes.answer_type_id = input.answerTypeId;
   if (input.required !== undefined) changes.required = input.required;
   if (input.position !== undefined) changes.position = input.position;
   if (input.active !== undefined) changes.active = input.active;
-  if (input.negativeAnswer !== undefined) {
-    if (current.kind !== 'sim_nao') {
-      throw new ServiceError(400, 'negativeAnswer só vale para perguntas Sim/Não');
-    }
-    changes.negative_answer = input.negativeAnswer;
-  }
 
-  const { error } = await supabase.from('questions').update(changes).eq('id', id);
+  const { data, error } = await supabase
+    .from('questions')
+    .update(changes)
+    .eq('id', id)
+    .select('id')
+    .maybeSingle();
 
   if (error) {
+    if (error.code === FK_VIOLATION) {
+      throw new ServiceError(400, 'Tipo de resposta inexistente');
+    }
     console.error('Erro ao atualizar pergunta:', error);
     throw new ServiceError(500, 'Não foi possível atualizar a pergunta');
+  }
+  if (!data) {
+    throw new ServiceError(404, 'Pergunta não encontrada');
   }
 
   return getQuestion(id);

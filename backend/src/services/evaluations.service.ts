@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { supabase } from '../lib/supabase';
 import {
+  AnsweredOption,
   EvaluationFilters,
   EvaluationListItem,
   EvaluationReport,
@@ -17,12 +18,7 @@ import { buildCsv } from '../utils/csv';
 import { addDays, todayInRuTimeZone } from '../utils/dates';
 import { dedupeKey, ipHashKey } from '../utils/dedupe';
 import { ServiceError } from '../utils/service-error';
-import {
-  buildReport,
-  filterEvaluations,
-  isNegativeAnswer,
-  validateSubmission,
-} from './evaluation-rules';
+import { buildReport, filterEvaluations, validateSubmission } from './evaluation-rules';
 import * as questionsService from './questions.service';
 
 // Código do Postgres para violação de unique — aqui, a mesma pessoa
@@ -261,11 +257,24 @@ function treatmentOf(row: EvaluationRow): ReportTreatment | null {
   };
 }
 
+// Opção escolhida, embutida pela FK option_id (a que valia quando a pessoa
+// respondeu). O cliente sem tipos gerados tipa o embed como lista; em
+// runtime é objeto — a lista é só defesa.
+type OptionEmbed = Omit<AnsweredOption, 'score'> & { score: number | string };
+type RawAnswer = Omit<EvaluationRow['evaluation_answers'][number], 'option'> & {
+  answer_options?: OptionEmbed | OptionEmbed[] | null;
+};
+
+function toAnsweredOption(embed: RawAnswer['answer_options']): AnsweredOption | null {
+  const option = Array.isArray(embed) ? embed[0] : embed;
+  return option ? { ...option, score: Number(option.score) } : null;
+}
+
 async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationRow[]> {
   let query = supabase
     .from('evaluations')
     .select(
-      `id, meal_date, meal, comment, comment_kind, created_at, ${TREATMENT_SELECT}, evaluation_attachments(id, storage_path, content_type), evaluation_answers(question_id, value, detail, evaluation_answer_reasons(reason_id))`
+      `id, meal_date, meal, comment, comment_kind, created_at, ${TREATMENT_SELECT}, evaluation_attachments(id, storage_path, content_type), evaluation_answers(question_id, option_id, detail, answer_options(id, value, label, score, negative), evaluation_answer_reasons(reason_id))`
     )
     .gte('meal_date', filters.from)
     .lte('meal_date', filters.to);
@@ -292,7 +301,18 @@ async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationR
   }
 
   // sem tipos gerados do banco, o cliente tipa o embed de profiles como lista
-  return filterEvaluations((data ?? []) as unknown as EvaluationRow[], filters);
+  const rows = (
+    (data ?? []) as unknown as (Omit<EvaluationRow, 'evaluation_answers'> & {
+      evaluation_answers: RawAnswer[];
+    })[]
+  ).map((row) => ({
+    ...row,
+    evaluation_answers: row.evaluation_answers.map(({ answer_options, ...answer }) => ({
+      ...answer,
+      option: toAnsweredOption(answer_options),
+    })),
+  }));
+  return filterEvaluations(rows, filters);
 }
 
 // RF10/RF16 — histórico filtrável (período, refeição, pergunta, motivo,
@@ -467,18 +487,9 @@ export async function getReport(filters: EvaluationFilters): Promise<EvaluationR
   return buildReport(rows, questions, filters, menu);
 }
 
-const VALUE_LABELS: Record<string, string> = {
-  otimo: 'Ótimo',
-  bom: 'Bom',
-  regular: 'Regular',
-  ruim: 'Ruim',
-  pessimo: 'Péssimo',
-  sim: 'Sim',
-  nao: 'Não',
-};
-
 // RF13 — CSV em formato "longo": uma linha por resposta, com os textos já
-// legíveis (pergunta, resposta, motivos), pronto para planilha.
+// legíveis (pergunta, resposta, motivos) e a pontuação da opção escolhida,
+// pronto para planilha.
 export async function exportCsv(filters: EvaluationFilters) {
   const [rows, questions] = await Promise.all([
     fetchEvaluations(filters),
@@ -499,8 +510,9 @@ export async function exportCsv(filters: EvaluationFilters) {
         refeicao: MEAL_LABELS[row.meal],
         indicador: question?.dimension ?? answer.question_id,
         pergunta: question?.prompt ?? '',
-        resposta: VALUE_LABELS[answer.value] ?? answer.value,
-        negativa: question && isNegativeAnswer(question, answer.value) ? 'sim' : 'não',
+        resposta: answer.option?.label ?? answer.option_id,
+        pontuacao: answer.option?.score ?? '',
+        negativa: answer.option?.negative ? 'sim' : 'não',
         motivos: answer.evaluation_answer_reasons
           .map((r) => reasonLabels.get(r.reason_id) ?? r.reason_id)
           .join('; '),
@@ -524,6 +536,7 @@ export async function exportCsv(filters: EvaluationFilters) {
     'indicador',
     'pergunta',
     'resposta',
+    'pontuacao',
     'negativa',
     'motivos',
     'detalhe',
