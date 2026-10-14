@@ -2965,6 +2965,173 @@ details > summary {
   width: 100%;
 }
 
+/* ----- Recortes do dashboard: refeição, dia da semana, pratos ----- */
+
+/* Card cujo "valor" é um nome (ponto de atenção), não um número */
+.stat-card__value--text {
+  font-size: var(--text-xl);
+  line-height: 1.15;
+}
+
+/* Resultado de um recorte: faixa de cor + número sempre escrito */
+.heat-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 4.25rem;
+  padding: 0.3rem 0.55rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-paper-strong);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.heat-cell strong {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.heat-cell small {
+  font-size: var(--text-xs);
+  color: var(--color-ink-soft);
+  white-space: nowrap;
+}
+
+.heat-cell--good {
+  background: var(--color-green-soft);
+}
+
+.heat-cell--warn {
+  background: var(--color-mustard-soft);
+}
+
+.heat-cell--bad {
+  background: var(--color-red-soft);
+}
+
+.heat-table th[scope='row'] {
+  font-family: var(--font-body);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.heat-table td {
+  text-align: center;
+}
+
+.heat-table thead th:not(:first-child) {
+  text-align: center;
+}
+
+/* Participação de cada refeição no total de avaliações */
+.share {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.share__bar {
+  flex: 1 1 60px;
+  height: 10px;
+  background: var(--color-paper-strong);
+  border-radius: 2px;
+}
+
+.share__bar span {
+  display: block;
+  height: 100%;
+  background: var(--color-ufsc-blue);
+  border-radius: 2px;
+}
+
+.dish-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-4);
+}
+
+.dish-list__title {
+  font-size: var(--text-md);
+  margin-bottom: var(--space-2);
+}
+
+.dish-list__items {
+  margin: 0;
+  padding: 0 0 0 1.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.dish-list__items li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-steel);
+}
+
+.dish-list__items li:last-child {
+  border-bottom: none;
+}
+
+.dish-list__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+/* Grade de valores nomeados (denúncias, participação) */
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3) var(--space-4);
+}
+
+.kv {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.kv__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: var(--text-xs);
+  color: var(--color-ink-soft);
+}
+
+.kv__value {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 500;
+  color: var(--color-charcoal);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.kv__value--text {
+  font-size: var(--text-md);
+}
+
+.kv__hint {
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+
 /* ----- Histórico de avaliações ----- */
 
 .evaluation-list {
