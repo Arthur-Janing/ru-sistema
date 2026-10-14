@@ -105,12 +105,74 @@ export const REPORT_TREATMENT_LABELS: Record<ReportTreatmentStatus, string> = {
   resolvida: 'Resolvida',
 };
 
+// RF08 — gestão da denúncia como chamado (sql/019): prioridade, categoria
+// e eventos da linha do tempo.
+export const REPORT_PRIORITIES = ['baixa', 'media', 'alta', 'urgente'] as const;
+export type ReportPriority = (typeof REPORT_PRIORITIES)[number];
+export const REPORT_PRIORITY_LABELS: Record<ReportPriority, string> = {
+  baixa: 'Baixa',
+  media: 'Média',
+  alta: 'Alta',
+  urgente: 'Urgente',
+};
+
+export const REPORT_CATEGORIES = [
+  'higiene',
+  'corpo_estranho',
+  'qualidade',
+  'quantidade',
+  'atendimento',
+  'estrutura',
+  'outro',
+] as const;
+export type ReportCategory = (typeof REPORT_CATEGORIES)[number];
+export const REPORT_CATEGORY_LABELS: Record<ReportCategory, string> = {
+  higiene: 'Higiene e limpeza',
+  corpo_estranho: 'Corpo estranho na comida',
+  qualidade: 'Qualidade da comida',
+  quantidade: 'Quantidade / porção',
+  atendimento: 'Atendimento',
+  estrutura: 'Estrutura e equipamentos',
+  outro: 'Outro',
+};
+
+export type ReportEventKind = 'situacao' | 'prioridade' | 'categoria' | 'responsavel' | 'anotacao';
+
+// Evento da linha do tempo de uma denúncia (GET /evaluations/:id/report-events).
+export interface ReportEvent {
+  id: string;
+  kind: ReportEventKind;
+  from: string | null;
+  to: string | null;
+  note: string | null;
+  actorName: string | null;
+  createdAt: string;
+}
+
 // Tratamento da denúncia como sai da API (null para quem não é denúncia).
 export interface ReportTreatment {
   status: ReportTreatmentStatus;
+  // última anotação registrada
   note: string | null;
   updatedAt: string | null;
   updatedByName: string | null;
+  // protocolo sequencial (DEN-0001) — null só antes da migration 019
+  number: number | null;
+  priority: ReportPriority;
+  category: ReportCategory | null;
+  assignee: { id: string; name: string } | null;
+  firstActionAt: string | null;
+  resolvedAt: string | null;
+}
+
+// Mudanças pedidas em PATCH /evaluations/:id/treatment. Campo ausente =
+// não mexer; category/assigneeId null = limpar.
+export interface ReportUpdate {
+  status?: ReportTreatmentStatus;
+  priority?: ReportPriority;
+  category?: ReportCategory | null;
+  assigneeId?: string | null;
+  note?: string | null;
 }
 
 // Linha de avaliação como vem do Supabase (select aninhado).
@@ -127,6 +189,13 @@ export interface EvaluationRow {
   // embed do profiles pela FK: objeto (to-one) — a lista é só defesa, o
   // cliente sem tipos gerados tipa todo embed como lista
   treatment_updated_by?: { name: string } | { name: string }[] | null;
+  report_number?: number | null;
+  report_priority?: ReportPriority | null;
+  report_category?: ReportCategory | null;
+  report_assignee_id?: string | null;
+  report_assignee?: { name: string } | { name: string }[] | null;
+  report_first_action_at?: string | null;
+  report_resolved_at?: string | null;
   evaluation_attachments?: { id: string; storage_path: string; content_type: string }[];
   evaluation_answers: {
     question_id: string;
@@ -160,6 +229,13 @@ export type EvaluationListItem = Omit<
   | 'treatment_note'
   | 'treatment_updated_at'
   | 'treatment_updated_by'
+  | 'report_number'
+  | 'report_priority'
+  | 'report_category'
+  | 'report_assignee_id'
+  | 'report_assignee'
+  | 'report_first_action_at'
+  | 'report_resolved_at'
 > & {
   attachments: { id: string; url: string | null; downloadUrl: string | null }[];
   treatment: ReportTreatment | null;

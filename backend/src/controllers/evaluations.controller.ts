@@ -2,8 +2,13 @@ import { Request, Response } from 'express';
 import * as evaluationsService from '../services/evaluations.service';
 import {
   EvaluationFilters,
+  REPORT_CATEGORIES,
+  REPORT_PRIORITIES,
   REPORT_TREATMENT_STATUSES,
+  ReportCategory,
+  ReportPriority,
   ReportTreatmentStatus,
+  ReportUpdate,
 } from '../types/evaluation';
 import { addDays, todayInRuTimeZone } from '../utils/dates';
 import { handleServiceError } from '../utils/service-error';
@@ -16,6 +21,62 @@ function isTreatmentStatus(value: unknown): value is ReportTreatmentStatus {
   return (
     typeof value === 'string' && (REPORT_TREATMENT_STATUSES as readonly string[]).includes(value)
   );
+}
+
+function isPriority(value: unknown): value is ReportPriority {
+  return typeof value === 'string' && (REPORT_PRIORITIES as readonly string[]).includes(value);
+}
+
+function isCategory(value: unknown): value is ReportCategory {
+  return typeof value === 'string' && (REPORT_CATEGORIES as readonly string[]).includes(value);
+}
+
+// id do admin responsável: uuid; se é admin mesmo, a RPC confere
+function isId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value);
+}
+
+// Lê o corpo do PATCH /evaluations/:id/treatment. Campo ausente = não mexer;
+// category/assigneeId null = limpar. Devolve a mensagem de erro (400) ou as
+// mudanças normalizadas.
+export function parseReportUpdate(body: unknown): ReportUpdate | string {
+  const { status, priority, category, assigneeId, note } = (body ?? {}) as Record<string, unknown>;
+  const update: ReportUpdate = {};
+
+  if (status !== undefined) {
+    if (!isTreatmentStatus(status)) {
+      return "status deve ser 'recebida', 'em_apuracao' ou 'resolvida'";
+    }
+    update.status = status;
+  }
+  if (priority !== undefined) {
+    if (!isPriority(priority)) return "priority deve ser 'baixa', 'media', 'alta' ou 'urgente'";
+    update.priority = priority;
+  }
+  if (category !== undefined) {
+    if (category !== null && !isCategory(category)) {
+      return `category deve ser null ou um de: ${REPORT_CATEGORIES.join(', ')}`;
+    }
+    update.category = category;
+  }
+  if (assigneeId !== undefined) {
+    if (assigneeId !== null && !isId(assigneeId)) {
+      return 'assigneeId deve ser null ou o id de um administrador';
+    }
+    update.assigneeId = assigneeId;
+  }
+  if (note !== undefined) {
+    const normalizedNote = optionalShortText(note, MAX_TREATMENT_NOTE);
+    if (normalizedNote === undefined) {
+      return `note deve ser um texto de até ${MAX_TREATMENT_NOTE} caracteres`;
+    }
+    if (normalizedNote !== null) update.note = normalizedNote;
+  }
+
+  if (Object.keys(update).length === 0) {
+    return 'Informe ao menos uma mudança: status, priority, category, assigneeId ou note';
+  }
+  return update;
 }
 
 // Período padrão dos relatórios quando o painel não informa from/to.
@@ -74,32 +135,28 @@ export function parseFilters(query: Request['query']): EvaluationFilters | strin
   return filters;
 }
 
-// RF08 — resposta à denúncia: situação + anotação. Só admin. Só avaliações
-// com comment_kind = 'denuncia' (404 para as demais).
+// RF08 — gestão da denúncia: situação, prioridade, categoria, responsável e
+// anotação (cada mudança vira um evento na linha do tempo). Só admin. Só
+// avaliações com comment_kind = 'denuncia' (404 para as demais).
 export async function updateTreatment(req: Request, res: Response) {
   const id = req.params.id as string;
-  const { status, note } = req.body ?? {};
-
-  if (!isTreatmentStatus(status)) {
-    return res
-      .status(400)
-      .json({ error: "status é obrigatório e deve ser 'recebida', 'em_apuracao' ou 'resolvida'" });
-  }
-
-  const normalizedNote = optionalShortText(note, MAX_TREATMENT_NOTE);
-  if (normalizedNote === undefined) {
-    return res
-      .status(400)
-      .json({ error: `note deve ser um texto de até ${MAX_TREATMENT_NOTE} caracteres` });
+  const update = parseReportUpdate(req.body);
+  if (typeof update === 'string') {
+    return res.status(400).json({ error: update });
   }
 
   try {
-    const treatment = await evaluationsService.updateTreatment(
-      id,
-      { status, note: normalizedNote },
-      req.user!
-    );
+    const treatment = await evaluationsService.updateTreatment(id, update, req.user!);
     return res.json(treatment);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF08/RF16 — linha do tempo de uma denúncia (quem fez o quê e quando). Só admin.
+export async function reportEvents(req: Request, res: Response) {
+  try {
+    return res.json(await evaluationsService.listReportEvents(req.params.id as string));
   } catch (err) {
     return handleServiceError(res, err);
   }

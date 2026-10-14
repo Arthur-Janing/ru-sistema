@@ -19,9 +19,18 @@ interface DialogProps {
   children: ReactNode;
   // botões do rodapé (o chamador decide rótulos, cores e estado de "ocupado")
   actions?: ReactNode;
+  // "drawer": gaveta lateral alta (detalhe de uma denúncia), tela cheia no celular
+  variant?: 'default' | 'drawer';
 }
 
-export function Dialog({ open, title, onClose, children, actions }: DialogProps) {
+export function Dialog({
+  open,
+  title,
+  onClose,
+  children,
+  actions,
+  variant = 'default',
+}: DialogProps) {
   const titleId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   // ref para o onClose não reexecutar o efeito de abertura a cada render do
@@ -75,10 +84,15 @@ export function Dialog({ open, title, onClose, children, actions }: DialogProps)
   if (!open) return null;
 
   return (
-    <div className="dialog-backdrop" onMouseDown={() => closeRef.current()}>
+    <div
+      className={
+        variant === 'drawer' ? 'dialog-backdrop dialog-backdrop--drawer' : 'dialog-backdrop'
+      }
+      onMouseDown={() => closeRef.current()}
+    >
       <div
         ref={boxRef}
-        className="dialog"
+        className={variant === 'drawer' ? 'dialog dialog--drawer' : 'dialog'}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
