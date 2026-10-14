@@ -601,6 +601,57 @@ melhora). Se a segunda consulta falhar, o dashboard segue sem o
 comparativo; não bloqueia nada. Sem endpoint novo: o backend já tinha
 tudo, era só uma segunda pergunta.
 
+## Indicadores do dashboard: o que entra e por quê
+
+O dashboard (RF09/RF11) mostra tudo que dá para medir com os dados que o
+sistema guarda — avaliação por dimensões, texto/denúncia, fotos, situação
+do tratamento e o cardápio cadastrado — sem nunca precisar de identidade
+(RF14). Tudo sai de um único `GET /evaluations/report` (`buildReport` em
+`evaluation-rules.ts`, função pura testada sem banco), com os mesmos
+filtros de período, refeição e indicador:
+
+| Bloco                                   | O que responde                                                                                                                                           | Fonte                                                                      |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Cards                                   | Avaliações; média da experiência geral; **% satisfeitos** (Ótimo + Bom); % de respostas negativas; denúncias (e quantas em aberto); **ponto de atenção** | `questions[]` (o ponto de atenção é o indicador com maior % de negativas)  |
+| Indicadores                             | Resultado, negativas e distribuição de cada pergunta, com o período anterior                                                                             | `questions[]`                                                              |
+| Por refeição                            | Café, almoço e jantar lado a lado: volume, resultado, negativas e participação de cada uma                                                               | `byMeal[]`                                                                 |
+| Dia da semana × refeição                | Se o problema é "o jantar de domingo" ou "toda segunda" — o RU abre os 7 dias                                                                            | `byWeekday[]` (`weekday` 0–6, com `meals`)                                 |
+| Pratos do cardápio                      | O que foi servido que foi melhor e pior recebido                                                                                                         | `dishes` — cruza `menu_entries` com as avaliações da mesma data + refeição |
+| O que aconteceu nas respostas negativas | Recorrência dos motivos por indicador (formato pedido pela CIAE)                                                                                         | `questions[].reasons`                                                      |
+| Tendência e volume diário               | Média diária do indicador escolhido e quantas respostas cada dia recebeu                                                                                 | `daily[]`                                                                  |
+| Denúncias — andamento                   | Recebida / em apuração / resolvida, tempo médio até resolver, quantas com foto                                                                           | `treatment`                                                                |
+| Participação                            | % com comentário/denúncia, fotos enviadas, % avaliadas no mesmo dia da refeição, perguntas respondidas por avaliação, pergunta mais pulada               | `participation` + `questions[].answered`                                   |
+
+**Pergunta "foco" dos recortes.** Por refeição, dia da semana e prato
+precisam resumir a avaliação num número só. Usamos a pergunta do filtro
+"Indicador"; sem filtro, a "experiência geral" (a única obrigatória no
+formulário, então a que todo mundo responde). Só o ranking de pratos foge
+disso: sem filtro ele usa a pergunta "comida", que é a que fala do prato —
+"experiência geral" misturaria fila e limpeza na nota da lasanha. O campo
+`focusQuestionId` (e `dishes.questionId`) diz ao painel qual foi usada, e
+o cabeçalho de cada bloco escreve isso.
+
+**Pratos.** O cruzamento é por (data, refeição): quem avaliou o almoço de
+terça avaliou o prato principal cadastrado para o almoço de terça. Pratos
+escritos com caixa/espaço diferentes ("Frango assado" / "frango assado ")
+são o mesmo prato. Um prato só entra no ranking com pelo menos 3 respostas
+— com menos, uma avaliação decide a posição. Sem cardápio cadastrado no
+período o bloco explica isso em vez de sumir. Se a consulta ao cardápio
+falhar, o relatório sai sem o ranking (o dashboard inteiro não cai por
+causa de um bloco).
+
+**Faixas de cor.** Nos recortes, o resultado ganha fundo verde (≥ 4 na
+escala, ou ≥ 75% sem problema em sim/não), amarelo (≥ 3) ou vermelho —
+as mesmas cores de sucesso/destaque/erro do projeto. O número vai sempre
+escrito dentro da célula e as tabelas têm descrição em texto, então nada
+depende só da cor (RNF Usabilidade). Dias da semana sem avaliação
+aparecem com "—", não somem: a ausência também é informação.
+
+**"Avaliadas no mesmo dia".** Compara `created_at` (convertido para o fuso
+do RU) com `meal_date`. Serve para a CIAE calibrar a janela retroativa
+(`janela_retroativa_dias`): se quase ninguém usa a janela, ela pode ser
+menor; se muita gente avalia no dia seguinte, não pode.
+
 ## Cadastro da semana inteira (`POST /menu/bulk`)
 
 A aba Cardápio tem dois modos: "Uma refeição" (formulário original, com
@@ -680,6 +731,20 @@ tem identidade para apontar.
 preenchidas pelo `update` da própria migration. O backend ainda trata
 `treatment_status = null` em denúncia como "recebida" (inclusive no filtro),
 para o caso de a migration rodar depois do deploy.
+
+**Aba "Denúncias" separada do Histórico (`AdminReports`).** O Histórico
+mistura avaliações, elogios/sugestões e denúncias — serve ao RF16, mas quem
+precisa _agir_ sobre uma denúncia não quer filtrar toda vez. A aba mostra só
+`comment_kind = 'denuncia'`, abre em "Em aberto" (recebida + em apuração),
+usa período padrão de 90 dias (denúncia fica pendente por mais tempo que os
+30 dias do painel) e baixa todas as denúncias do período de uma vez,
+filtrando a situação no cliente — assim os contadores por situação saem da
+mesma resposta e trocar de filtro não vai ao servidor. O tratamento
+(`TreatmentPanel`) e as imagens (`EvaluationAttachments`) são os mesmos
+componentes do Histórico, extraídos para arquivos próprios. A distinção
+comentário/denúncia continua sendo escolha de quem avalia, no fim do
+formulário (`FinalNote`); o admin não reclassifica — mudar isso exigiria
+auditoria e foge do RF08.
 
 ## Cardápio no formato do quadro do RU (fixo, carne, guarnição, saladas, lácteos/glúten)
 

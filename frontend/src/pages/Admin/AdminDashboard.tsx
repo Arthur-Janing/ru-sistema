@@ -13,15 +13,20 @@ import {
 import { Minus, Printer, TrendingDown, TrendingUp, TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr } from '../../lib/dates';
-import { SCALE_OPTIONS, YES_NO_OPTIONS } from '../../lib/evaluation';
-import { MEAL_LABELS } from '../../lib/meals';
+import { REPORT_TREATMENT_LABELS, SCALE_OPTIONS, YES_NO_OPTIONS } from '../../lib/evaluation';
+import { MEAL_LABELS, MEAL_SHORT_LABELS, MEALS } from '../../lib/meals';
 import { colors } from '../../styles/theme';
 import type {
   AnswerValue,
+  BreakdownStats,
+  DishReport,
   EvaluationFilters,
   EvaluationReport,
+  Meal,
   Question,
+  QuestionKind,
   QuestionReport,
+  ReportTreatmentStatus,
 } from '../../types';
 import { EvaluationFiltersBar } from './EvaluationFiltersBar';
 import { filtersQuery, previousPeriod } from './filters';
@@ -39,6 +44,30 @@ const ANSWER_COLORS: Record<AnswerValue, string> = {
   nao: colors.red,
 };
 
+// Situação da denúncia (RF08): mesmas cores dos badges do Histórico.
+const TREATMENT_COLORS: Record<ReportTreatmentStatus, string> = {
+  recebida: colors.red,
+  em_apuracao: colors.mustard,
+  resolvida: colors.green,
+};
+const TREATMENT_ORDER: ReportTreatmentStatus[] = ['recebida', 'em_apuracao', 'resolvida'];
+
+// Segunda a domingo (o RU de Araranguá abre todos os dias); getUTCDay: 0 = domingo.
+const WEEKDAYS: { day: number; label: string }[] = [
+  { day: 1, label: 'Segunda' },
+  { day: 2, label: 'Terça' },
+  { day: 3, label: 'Quarta' },
+  { day: 4, label: 'Quinta' },
+  { day: 5, label: 'Sexta' },
+  { day: 6, label: 'Sábado' },
+  { day: 0, label: 'Domingo' },
+];
+
+// Mínimo de respostas para um prato entrar no ranking — com menos que isso
+// uma única avaliação decide a posição.
+const DISH_MIN_ANSWERS = 3;
+const DISH_LIST_SIZE = 5;
+
 function shortDate(iso: string) {
   return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 }
@@ -54,12 +83,32 @@ function resultLabel(q: QuestionReport) {
     : `${Math.round(q.average * 100)}% sem problema`;
 }
 
+// Resultado da pergunta foco num recorte, curto (cabe numa célula).
+function focusValue(kind: QuestionKind, average: number | null) {
+  if (average === null) return '—';
+  return kind === 'escala' ? average.toFixed(2) : `${Math.round(average * 100)}%`;
+}
+
+// Faixa do resultado: bom / atenção / ruim — pelas mesmas cores de
+// sucesso / destaque / erro do projeto; o número vai sempre escrito junto.
+function tone(kind: QuestionKind, average: number | null): 'good' | 'warn' | 'bad' | null {
+  if (average === null) return null;
+  const score = kind === 'escala' ? average : 1 + average * 4; // fração 0–1 → 1–5
+  if (score >= 4) return 'good';
+  if (score >= 3) return 'warn';
+  return 'bad';
+}
+
 function negativeLabel(q: Pick<QuestionReport, 'kind'>) {
   return q.kind === 'escala' ? 'Ruim/Péssimo' : 'resposta negativa';
 }
 
 function periodLabel(filters: Pick<EvaluationFilters, 'from' | 'to'>) {
   return `${formatDatePtBr(filters.from)} a ${formatDatePtBr(filters.to)}`;
+}
+
+function plural(n: number, singular: string, pluralForm: string) {
+  return `${n} ${n === 1 ? singular : pluralForm}`;
 }
 
 interface Props {
@@ -75,9 +124,10 @@ interface Loaded {
 }
 
 // RF09 Dashboard Gerencial / RF11 Gráficos Estatísticos — indicadores por
-// dimensão, recorrência dos motivos das respostas negativas e tendência,
-// com filtros de período, refeição e indicador. RF10 — comparativo com o
-// período anterior e versão para impressão / PDF.
+// dimensão, recorrência dos motivos das respostas negativas, recortes por
+// refeição, dia da semana e prato do cardápio, tendência, andamento das
+// denúncias e participação, com filtros de período, refeição e indicador.
+// RF10 — comparativo com o período anterior e versão para impressão / PDF.
 export function AdminDashboard({ filters, onFiltersChange, questions }: Props) {
   // guarda a query que gerou o relatório, para saber se ele está desatualizado
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -228,12 +278,28 @@ function DashboardBody({
 
   const previousAnswered = previous?.questions.reduce((acc, q) => acc + q.answered, 0) ?? 0;
   const previousNegatives = previous?.questions.reduce((acc, q) => acc + q.negatives, 0) ?? 0;
-  const previousOverall = overall
-    ? previous?.questions.find((q) => q.code === overall.code)?.average
+  const previousOverallQuestion = overall
+    ? previous?.questions.find((q) => q.code === overall.code)
     : undefined;
+  const previousOverall = previousOverallQuestion?.average;
+
+  // "satisfeitos": Ótimo + Bom na experiência geral — o número que a CIAE
+  // consegue comunicar sem explicar a média
+  const satisfied = overall ? satisfiedPercent(overall) : null;
+  const previousSatisfied = previousOverallQuestion
+    ? satisfiedPercent(previousOverallQuestion)
+    : null;
+
+  // indicador com a maior proporção de respostas negativas
+  const attention = report.questions
+    .filter((q) => q.answered > 0 && q.negatives > 0)
+    .sort((a, b) => percent(b.negatives, b.answered) - percent(a.negatives, a.answered))[0];
 
   const trendQuestion =
     report.questions.find((q) => q.id === filters.questionId) ?? overall ?? report.questions[0];
+
+  const focus =
+    report.questions.find((q) => q.id === report.focusQuestionId) ?? trendQuestion ?? null;
 
   const withProblems = report.questions
     .filter((q) => q.negatives > 0)
@@ -267,6 +333,21 @@ function DashboardBody({
             />
           </div>
         )}
+        {overall && satisfied !== null && (
+          <div className="stat-card stat-card--good">
+            <span className="stat-card__label">Satisfeitos</span>
+            <span className="stat-card__value">{satisfied}%</span>
+            <span className="stat-card__hint">
+              Ótimo ou Bom em {overall.dimension.toLocaleLowerCase('pt-BR')} ·{' '}
+              {(overall.counts.otimo ?? 0) + (overall.counts.bom ?? 0)} de {overall.answered}
+            </span>
+            <Delta
+              current={satisfied}
+              previous={previous ? previousSatisfied : undefined}
+              format={(n) => `${Math.round(n)} p.p.`}
+            />
+          </div>
+        )}
         <div className="stat-card stat-card--warn">
           <span className="stat-card__label">Respostas negativas</span>
           <span className="stat-card__value">{percent(negatives, answered)}%</span>
@@ -294,7 +375,7 @@ function DashboardBody({
               ? 'nenhuma no período'
               : report.reportsOpen === 0
                 ? 'todas resolvidas'
-                : `${report.reportsOpen} em aberto · veja no Histórico, filtrando por “Só com denúncia”`}
+                : `${report.reportsOpen} em aberto · trate na aba “Denúncias”`}
           </span>
           <Delta
             current={report.reports}
@@ -303,9 +384,34 @@ function DashboardBody({
             higherIsBetter={false}
           />
         </div>
+        <div className="stat-card stat-card--warn">
+          <span className="stat-card__label">Ponto de atenção</span>
+          {attention ? (
+            <>
+              <span className="stat-card__value stat-card__value--text">{attention.dimension}</span>
+              <span className="stat-card__hint">
+                {percent(attention.negatives, attention.answered)}% {negativeLabel(attention)} ·{' '}
+                {attention.reasons[0]
+                  ? `principal motivo: ${attention.reasons[0].label.toLocaleLowerCase('pt-BR')}`
+                  : 'sem motivo informado'}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="stat-card__value stat-card__value--text">Nenhum</span>
+              <span className="stat-card__hint">nenhuma resposta negativa no período</span>
+            </>
+          )}
+        </div>
       </div>
 
       <IndicatorsPanel questions={report.questions} previous={previous} />
+
+      {focus && report.byMeal.length > 1 && <MealsPanel report={report} focus={focus} />}
+
+      {focus && <WeekdayPanel report={report} focus={focus} filters={filters} />}
+
+      <DishesPanel report={report} />
 
       <section className="panel stack" aria-labelledby="recorrencias-titulo">
         <div className="panel-head">
@@ -346,8 +452,17 @@ function DashboardBody({
           </ResponsiveContainer>
         </div>
       </section>
+
+      <TreatmentPanel report={report} />
+
+      <ParticipationPanel report={report} />
     </>
   );
+}
+
+function satisfiedPercent(q: QuestionReport): number | null {
+  if (q.kind !== 'escala' || q.answered === 0) return null;
+  return percent((q.counts.otimo ?? 0) + (q.counts.bom ?? 0), q.answered);
 }
 
 // Variação em relação ao período anterior. `previous` undefined = ainda não
@@ -484,6 +599,240 @@ function Distribution({ question }: { question: QuestionReport }) {
   );
 }
 
+// Resultado de um recorte com a faixa colorida e o número sempre escrito.
+function HeatCell({
+  kind,
+  stats,
+  hint,
+}: {
+  kind: QuestionKind;
+  stats: BreakdownStats | undefined;
+  hint?: string;
+}) {
+  if (!stats || stats.evaluations === 0) return <span className="muted">—</span>;
+  const t = tone(kind, stats.average);
+  return (
+    <span className={`heat-cell${t ? ` heat-cell--${t}` : ''}`}>
+      <strong>{focusValue(kind, stats.average)}</strong>
+      <small>{hint ?? plural(stats.answered, 'resposta', 'respostas')}</small>
+    </span>
+  );
+}
+
+function focusLegend(focus: QuestionReport) {
+  return focus.kind === 'escala'
+    ? `${focus.dimension} — média de 1 a 5`
+    : `${focus.dimension} — % sem problema`;
+}
+
+// Café, almoço e jantar lado a lado: qual refeição concentra as avaliações e
+// qual está pior (RF06/RF07 vistos pelo gestor).
+function MealsPanel({ report, focus }: { report: EvaluationReport; focus: QuestionReport }) {
+  return (
+    <section className="panel stack" aria-labelledby="refeicoes-titulo">
+      <div className="panel-head">
+        <h2 id="refeicoes-titulo">Por refeição</h2>
+        <span className="muted small">{focusLegend(focus)}</span>
+      </div>
+      <div className="table-wrap">
+        <table className="table table--stack">
+          <thead>
+            <tr>
+              <th>Refeição</th>
+              <th>Avaliações</th>
+              <th>Resultado</th>
+              <th>Negativas</th>
+              <th style={{ minWidth: 160 }}>Participação</th>
+            </tr>
+          </thead>
+          <tbody>
+            {report.byMeal.map((m) => {
+              const share = percent(m.evaluations, report.totalEvaluations);
+              return (
+                <tr key={m.meal}>
+                  <td data-label="Refeição" style={{ textAlign: 'left' }}>
+                    <strong>{MEAL_LABELS[m.meal]}</strong>
+                  </td>
+                  <td data-label="Avaliações">{m.evaluations}</td>
+                  <td data-label="Resultado">
+                    <HeatCell kind={focus.kind} stats={m} />
+                  </td>
+                  <td data-label="Negativas">
+                    {m.negatives} ({percent(m.negatives, m.answered)}%)
+                  </td>
+                  <td data-label="Participação">
+                    <span className="share">
+                      <span className="share__bar" aria-hidden="true">
+                        <span style={{ width: `${share}%` }} />
+                      </span>
+                      {share}% das avaliações
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+// Dia da semana × refeição: mostra se o problema é "o jantar de domingo"
+// ou "toda segunda-feira" — o RU abre os 7 dias.
+function WeekdayPanel({
+  report,
+  focus,
+  filters,
+}: {
+  report: EvaluationReport;
+  focus: QuestionReport;
+  filters: EvaluationFilters;
+}) {
+  const meals: Meal[] = filters.meal
+    ? [filters.meal]
+    : MEALS.filter((meal) => report.byMeal.some((m) => m.meal === meal));
+  const byDay = new Map(report.byWeekday.map((d) => [d.weekday, d]));
+  const showTotal = meals.length > 1;
+
+  const description = WEEKDAYS.map(({ day, label }) => {
+    const d = byDay.get(day);
+    return `${label}: ${d ? `${focusValue(focus.kind, d.average)} (${d.evaluations} avaliações)` : 'sem avaliações'}`;
+  }).join('; ');
+
+  return (
+    <section className="panel stack" aria-labelledby="semana-titulo">
+      <div className="panel-head">
+        <h2 id="semana-titulo">Dia da semana e refeição</h2>
+        <span className="muted small">{focusLegend(focus)}</span>
+      </div>
+      <div className="table-wrap">
+        <table className="table heat-table">
+          <thead>
+            <tr>
+              <th>Dia</th>
+              {meals.map((meal) => (
+                <th key={meal}>{MEAL_SHORT_LABELS[meal]}</th>
+              ))}
+              {showTotal && <th>Todas</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {WEEKDAYS.map(({ day, label }) => {
+              const d = byDay.get(day);
+              return (
+                <tr key={day}>
+                  <th scope="row">{label}</th>
+                  {meals.map((meal) => (
+                    <td key={meal}>
+                      <HeatCell kind={focus.kind} stats={d?.meals[meal]} />
+                    </td>
+                  ))}
+                  {showTotal && (
+                    <td>
+                      <HeatCell kind={focus.kind} stats={d} />
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="visually-hidden">{description}</p>
+      <p className="muted small">
+        Verde: resultado bom · Amarelo: atenção · Vermelho: ruim. Dias sem avaliação aparecem com
+        “—”.
+      </p>
+    </section>
+  );
+}
+
+// Pratos do cardápio cruzados com as avaliações da mesma data e refeição:
+// o que o RU serviu que foi melhor e pior recebido (RF01/RF03 ↔ RF09).
+function DishesPanel({ report }: { report: EvaluationReport }) {
+  const question = report.questions.find((q) => q.id === report.dishes.questionId);
+  const kind: QuestionKind = question?.kind ?? 'escala';
+  const items = report.dishes.items;
+  const ranked = items.filter((d) => d.answered >= DISH_MIN_ANSWERS);
+
+  const legend = question
+    ? `${question.dimension} — ${kind === 'escala' ? 'média de 1 a 5' : '% sem problema'} · pelo menos ${DISH_MIN_ANSWERS} respostas`
+    : '';
+
+  let body: React.ReactNode;
+  if (items.length === 0) {
+    body = (
+      <p className="muted">
+        Nenhum prato cadastrado no cardápio deste período com avaliação. Cadastre o cardápio na aba
+        Cardápio para cruzar os pratos com as avaliações.
+      </p>
+    );
+  } else if (ranked.length === 0) {
+    body = (
+      <p className="muted">
+        {plural(items.length, 'prato avaliado', 'pratos avaliados')}, mas nenhum com pelo menos{' '}
+        {DISH_MIN_ANSWERS} respostas — ainda não dá para ordenar.
+      </p>
+    );
+  } else if (ranked.length <= DISH_LIST_SIZE + 1) {
+    body = <DishList title="Pratos avaliados" items={ranked} kind={kind} />;
+  } else {
+    body = (
+      <div className="dish-columns">
+        <DishList title="Melhor avaliados" items={ranked.slice(0, DISH_LIST_SIZE)} kind={kind} />
+        <DishList
+          title="Pior avaliados"
+          // nunca repete um prato da lista de melhores (com 9 pratos, 5 + 4)
+          items={ranked.slice(Math.max(DISH_LIST_SIZE, ranked.length - DISH_LIST_SIZE)).reverse()}
+          kind={kind}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <section className="panel stack" aria-labelledby="pratos-titulo">
+      <div className="panel-head">
+        <h2 id="pratos-titulo">Pratos do cardápio</h2>
+        <span className="muted small">{legend}</span>
+      </div>
+      {body}
+    </section>
+  );
+}
+
+function DishList({
+  title,
+  items,
+  kind,
+}: {
+  title: string;
+  items: DishReport[];
+  kind: QuestionKind;
+}) {
+  return (
+    <div className="dish-list">
+      <h3 className="dish-list__title">{title}</h3>
+      <ol className="dish-list__items">
+        {items.map((d) => (
+          <li key={d.mainDish}>
+            <div className="dish-list__text">
+              <strong>{d.mainDish}</strong>
+              <span className="muted small">
+                {plural(d.servings, 'vez no cardápio', 'vezes no cardápio')} ·{' '}
+                {plural(d.answered, 'resposta', 'respostas')} · {percent(d.negatives, d.answered)}%
+                negativas
+              </span>
+            </div>
+            <HeatCell kind={kind} stats={d} hint={kind === 'escala' ? 'de 5' : 'sem problema'} />
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 // "Comida — 37 avaliações Ruim/Péssimo: 20 temperatura, 9 sabor..." — o
 // formato pedido pela CIAE para ver qual problema se repete.
 function Recurrence({ question }: { question: QuestionReport }) {
@@ -562,6 +911,135 @@ function TrendPanel({ report, question }: { report: EvaluationReport; question: 
         </ResponsiveContainer>
       </div>
       <p className="visually-hidden">{data.map((d) => `${d.label}: ${d.value}`).join('; ')}</p>
+    </section>
+  );
+}
+
+// RF08 — andamento do tratamento das denúncias: quantas em cada situação,
+// tempo médio até resolver e quantas vieram com foto.
+function TreatmentPanel({ report }: { report: EvaluationReport }) {
+  const { treatment } = report;
+  const description = TREATMENT_ORDER.map(
+    (s) => `${REPORT_TREATMENT_LABELS[s]}: ${treatment[s]}`
+  ).join(', ');
+
+  return (
+    <section className="panel stack" aria-labelledby="denuncias-titulo">
+      <div className="panel-head">
+        <h2 id="denuncias-titulo">Denúncias — andamento</h2>
+        <span className="muted small">
+          {plural(report.reports, 'denúncia no período', 'denúncias no período')}
+        </span>
+      </div>
+      {report.reports === 0 ? (
+        <p className="muted">Nenhuma denúncia no período.</p>
+      ) : (
+        <>
+          <div className="distribution" role="img" aria-label={description} title={description}>
+            {TREATMENT_ORDER.map((s) =>
+              treatment[s] === 0 ? null : (
+                <span key={s} style={{ flexGrow: treatment[s], background: TREATMENT_COLORS[s] }} />
+              )
+            )}
+          </div>
+          <div className="kv-grid">
+            {TREATMENT_ORDER.map((s) => (
+              <div className="kv" key={s}>
+                <span className="kv__label">
+                  <span className="chip-dot" style={{ background: TREATMENT_COLORS[s] }} />
+                  {REPORT_TREATMENT_LABELS[s]}
+                </span>
+                <span className="kv__value">{treatment[s]}</span>
+                <span className="kv__hint">{percent(treatment[s], report.reports)}%</span>
+              </div>
+            ))}
+            <div className="kv">
+              <span className="kv__label">Tempo até resolver</span>
+              <span className="kv__value">
+                {treatment.averageResolutionDays === null
+                  ? '—'
+                  : `${treatment.averageResolutionDays.toLocaleString('pt-BR')} d`}
+              </span>
+              <span className="kv__hint">
+                {treatment.averageResolutionDays === null
+                  ? 'nenhuma resolvida ainda'
+                  : 'média das resolvidas, em dias'}
+              </span>
+            </div>
+            <div className="kv">
+              <span className="kv__label">Com foto</span>
+              <span className="kv__value">{treatment.withAttachments}</span>
+              <span className="kv__hint">
+                {percent(treatment.withAttachments, report.reports)}% das denúncias
+              </span>
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+// Participação: o que dá para medir do uso do canal sem identificar ninguém
+// (RF14) — ajuda a calibrar o formulário e a janela retroativa.
+function ParticipationPanel({ report }: { report: EvaluationReport }) {
+  const { participation, totalEvaluations } = report;
+  const active = report.questions.filter((q) => q.active);
+  const skipped = active
+    .filter((q) => q.answered < totalEvaluations)
+    .sort((a, b) => a.answered - b.answered)[0];
+
+  return (
+    <section className="panel stack" aria-labelledby="participacao-titulo">
+      <div className="panel-head">
+        <h2 id="participacao-titulo">Participação</h2>
+        <span className="muted small">como o canal está sendo usado</span>
+      </div>
+      <div className="kv-grid">
+        <div className="kv">
+          <span className="kv__label">Com comentário ou denúncia</span>
+          <span className="kv__value">{percent(report.withComment, totalEvaluations)}%</span>
+          <span className="kv__hint">
+            {report.withComment} de {totalEvaluations} avaliações
+          </span>
+        </div>
+        <div className="kv">
+          <span className="kv__label">Com foto</span>
+          <span className="kv__value">{participation.withAttachments}</span>
+          <span className="kv__hint">
+            {plural(participation.attachments, 'imagem enviada', 'imagens enviadas')}
+          </span>
+        </div>
+        <div className="kv">
+          <span className="kv__label">Avaliadas no mesmo dia</span>
+          <span className="kv__value">{percent(participation.sameDay, totalEvaluations)}%</span>
+          <span className="kv__hint">
+            {totalEvaluations - participation.sameDay} usaram a janela retroativa
+          </span>
+        </div>
+        <div className="kv">
+          <span className="kv__label">Perguntas por avaliação</span>
+          <span className="kv__value">
+            {participation.answersPerEvaluation === null
+              ? '—'
+              : participation.answersPerEvaluation.toLocaleString('pt-BR', {
+                  maximumFractionDigits: 1,
+                })}
+          </span>
+          <span className="kv__hint">de {active.length} ativas no formulário</span>
+        </div>
+        <div className="kv">
+          <span className="kv__label">Mais pulada</span>
+          <span className="kv__value kv__value--text">
+            {skipped ? skipped.dimension : 'Nenhuma'}
+          </span>
+          <span className="kv__hint">
+            {skipped
+              ? `respondida em ${percent(skipped.answered, totalEvaluations)}% das avaliações`
+              : 'todas as perguntas foram respondidas'}
+          </span>
+        </div>
+      </div>
     </section>
   );
 }
