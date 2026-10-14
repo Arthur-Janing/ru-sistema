@@ -8,9 +8,13 @@ import {
   EvaluationRow,
   MenuDish,
   Question,
+  REPORT_CATEGORY_LABELS,
+  REPORT_PRIORITY_LABELS,
   REPORT_TREATMENT_LABELS,
+  ReportEvent,
+  ReportEventKind,
   ReportTreatment,
-  ReportTreatmentStatus,
+  ReportUpdate,
 } from '../types/evaluation';
 import { ParsedAttachment } from '../utils/attachments';
 import { MEAL_LABELS } from '../types/menu';
@@ -239,21 +243,35 @@ export async function submitEvaluation(body: unknown, userId: string | null, ip:
   return { id: data as string };
 }
 
-// Campos do tratamento da denúncia (sql/014). O nome de quem tratou vem do
-// profiles pela FK treatment_updated_by_id — é um admin, não quem denunciou.
+// Campos do tratamento da denúncia (sql/014 + sql/019). Os nomes de quem
+// tratou e do responsável vêm do profiles pelas FKs — são admins, nunca quem
+// denunciou (RF14).
 const TREATMENT_SELECT =
-  'treatment_status, treatment_note, treatment_updated_at, treatment_updated_by:profiles!evaluations_treatment_updated_by_id_fkey(name)';
+  'treatment_status, treatment_note, treatment_updated_at, treatment_updated_by:profiles!evaluations_treatment_updated_by_id_fkey(name), report_number, report_priority, report_category, report_assignee_id, report_assignee:profiles!evaluations_report_assignee_id_fkey(name), report_first_action_at, report_resolved_at';
+
+// embed to-one do profiles: objeto em runtime, lista só nos tipos do cliente
+function embeddedName(embed: { name: string } | { name: string }[] | null | undefined) {
+  return (Array.isArray(embed) ? embed[0]?.name : embed?.name) ?? null;
+}
 
 // Situação efetiva: denúncia sem situação gravada (anterior à migration 014,
-// ou gatilho ausente) conta como "recebida".
+// ou gatilho ausente) conta como "recebida"; sem prioridade, "média".
 function treatmentOf(row: EvaluationRow): ReportTreatment | null {
   if (row.comment_kind !== 'denuncia') return null;
-  const by = row.treatment_updated_by;
+  const assigneeName = embeddedName(row.report_assignee);
   return {
     status: row.treatment_status ?? 'recebida',
     note: row.treatment_note ?? null,
     updatedAt: row.treatment_updated_at ?? null,
-    updatedByName: (Array.isArray(by) ? by[0]?.name : by?.name) ?? null,
+    updatedByName: embeddedName(row.treatment_updated_by),
+    number: row.report_number ?? null,
+    priority: row.report_priority ?? 'media',
+    category: row.report_category ?? null,
+    assignee: row.report_assignee_id
+      ? { id: row.report_assignee_id, name: assigneeName ?? 'Admin removido' }
+      : null,
+    firstActionAt: row.report_first_action_at ?? null,
+    resolvedAt: row.report_resolved_at ?? null,
   };
 }
 
@@ -366,42 +384,97 @@ export async function listEvaluations(filters: EvaluationFilters): Promise<Evalu
   }));
 }
 
-// RF08 — registra a situação e a anotação do tratamento de uma denúncia.
-// Guarda quem tratou (admin logado) e quando; nunca toca na avaliação em si.
+// Código do Postgres das exceções da RPC update_report (sql/019).
+const REPORT_NOT_FOUND = 'P0002';
+const INVALID_ASSIGNEE = '22023';
+// id que nem é uuid (invalid_text_representation): também "não encontrada"
+const INVALID_UUID = '22P02';
+
+// RF08 — gestão da denúncia: situação, prioridade, categoria, responsável e
+// anotação. A RPC aplica só o que mudou e grava um evento na linha do tempo
+// para cada mudança, na mesma transação; quem fez é o admin logado.
 export async function updateTreatment(
   id: string,
-  input: { status: ReportTreatmentStatus; note: string | null },
+  input: ReportUpdate,
   admin: { id: string; name: string }
 ): Promise<ReportTreatment> {
-  const updatedAt = new Date().toISOString();
-  const { data, error } = await supabase
-    .from('evaluations')
-    .update({
-      treatment_status: input.status,
-      treatment_note: input.note,
-      treatment_updated_by_id: admin.id,
-      treatment_updated_at: updatedAt,
-    })
-    .eq('id', id)
-    .eq('comment_kind', 'denuncia')
-    .select('id')
-    .maybeSingle();
+  const { error } = await supabase.rpc('update_report', {
+    p_evaluation_id: id,
+    p_actor_id: admin.id,
+    p_status: input.status ?? null,
+    p_priority: input.priority ?? null,
+    p_set_category: input.category !== undefined,
+    p_category: input.category ?? null,
+    p_set_assignee: input.assigneeId !== undefined,
+    p_assignee_id: input.assigneeId ?? null,
+    p_note: input.note ?? null,
+  });
 
   if (error) {
+    if (error.code === REPORT_NOT_FOUND || error.code === INVALID_UUID) {
+      throw new ServiceError(404, 'Denúncia não encontrada');
+    }
+    if (error.code === INVALID_ASSIGNEE) {
+      throw new ServiceError(400, 'O responsável precisa ser um administrador');
+    }
     console.error('Erro ao registrar tratamento da denúncia:', error);
     throw new ServiceError(500, 'Não foi possível registrar o tratamento da denúncia');
   }
 
-  if (!data) {
-    throw new ServiceError(404, 'Denúncia não encontrada');
+  const { data, error: readError } = await supabase
+    .from('evaluations')
+    .select(`id, comment_kind, ${TREATMENT_SELECT}`)
+    .eq('id', id)
+    .maybeSingle();
+
+  if (readError || !data) {
+    console.error('Erro ao reler a denúncia tratada:', readError);
+    throw new ServiceError(
+      500,
+      'Tratamento registrado, mas não foi possível recarregar a denúncia'
+    );
   }
 
-  return {
-    status: input.status,
-    note: input.note,
-    updatedAt,
-    updatedByName: admin.name,
+  return treatmentOf(data as unknown as EvaluationRow) as ReportTreatment;
+}
+
+// RF08/RF16 — linha do tempo de uma denúncia, da mais antiga para a mais
+// recente. O nome de quem agiu vem do profiles (admin).
+export async function listReportEvents(id: string): Promise<ReportEvent[]> {
+  const { data, error } = await supabase
+    .from('report_events')
+    .select(
+      'id, kind, from_value, to_value, note, created_at, actor:profiles!report_events_actor_id_fkey(name)'
+    )
+    .eq('evaluation_id', id)
+    .order('created_at', { ascending: true })
+    .limit(500);
+
+  if (error) {
+    if (error.code === INVALID_UUID) throw new ServiceError(404, 'Denúncia não encontrada');
+    console.error('Erro ao consultar a linha do tempo da denúncia:', error);
+    throw new ServiceError(500, 'Não foi possível carregar o histórico da denúncia');
+  }
+
+  type RawEvent = {
+    id: string;
+    kind: ReportEventKind;
+    from_value: string | null;
+    to_value: string | null;
+    note: string | null;
+    created_at: string;
+    actor: { name: string } | { name: string }[] | null;
   };
+
+  return ((data ?? []) as unknown as RawEvent[]).map((e) => ({
+    id: e.id,
+    kind: e.kind,
+    from: e.from_value,
+    to: e.to_value,
+    note: e.note,
+    actorName: embeddedName(e.actor),
+    createdAt: e.created_at,
+  }));
 }
 
 // RF08/LGPD — remove do Storage e do banco as fotos com mais de
@@ -491,6 +564,11 @@ export async function getReport(filters: EvaluationFilters): Promise<EvaluationR
 // RF13 — CSV em formato "longo": uma linha por resposta, com os textos já
 // legíveis (pergunta, resposta, motivos) e a pontuação da opção escolhida,
 // pronto para planilha.
+// Protocolo exibido: DEN-0042 (mesmo formato do painel).
+function reportProtocol(number: number) {
+  return `DEN-${String(number).padStart(4, '0')}`;
+}
+
 export async function exportCsv(filters: EvaluationFilters) {
   const [rows, questions] = await Promise.all([
     fetchEvaluations(filters),
@@ -521,10 +599,15 @@ export async function exportCsv(filters: EvaluationFilters) {
         tipo_texto: row.comment_kind === 'denuncia' ? 'denúncia' : row.comment ? 'comentário' : '',
         comentario_geral: row.comment,
         imagens_anexadas: row.evaluation_attachments?.length ?? 0,
+        protocolo_denuncia: treatment?.number ? reportProtocol(treatment.number) : '',
         situacao_denuncia: treatment ? REPORT_TREATMENT_LABELS[treatment.status] : '',
+        prioridade_denuncia: treatment ? REPORT_PRIORITY_LABELS[treatment.priority] : '',
+        categoria_denuncia: treatment?.category ? REPORT_CATEGORY_LABELS[treatment.category] : '',
+        responsavel_denuncia: treatment?.assignee?.name ?? '',
         tratamento_denuncia: treatment?.note ?? '',
         tratada_por: treatment?.updatedByName ?? '',
         tratada_em: treatment?.updatedAt ?? '',
+        resolvida_em: treatment?.resolvedAt ?? '',
       };
     });
   });
@@ -544,10 +627,15 @@ export async function exportCsv(filters: EvaluationFilters) {
     'tipo_texto',
     'comentario_geral',
     'imagens_anexadas',
+    'protocolo_denuncia',
     'situacao_denuncia',
+    'prioridade_denuncia',
+    'categoria_denuncia',
+    'responsavel_denuncia',
     'tratamento_denuncia',
     'tratada_por',
     'tratada_em',
+    'resolvida_em',
   ];
 
   return {

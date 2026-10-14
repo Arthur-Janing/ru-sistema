@@ -164,6 +164,7 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
     body: { status: 'resolvida', note: 'Limpeza reforçada no dia seguinte.' },
     okStatus: 200,
   },
+  { method: 'get', path: '/evaluations/ev-1/report-events', okStatus: 200 },
   { method: 'get', path: '/questions', okStatus: 200 },
   {
     method: 'post',
@@ -1066,41 +1067,191 @@ describe('usuário logado com papel "admin"', () => {
   describe('tratamento de denúncia', () => {
     const auth = (req: request.Test) => req.set('Authorization', 'Bearer token-valido');
 
-    it('PATCH /evaluations/:id/treatment grava situação, anotação, quem e quando', async () => {
+    // linha da denúncia relida depois da RPC (select do TREATMENT_SELECT)
+    const reportRow = {
+      id: 'ev-1',
+      comment_kind: 'denuncia',
+      treatment_status: 'em_apuracao',
+      treatment_note: 'Falamos com a equipe da cozinha.',
+      treatment_updated_at: '2026-10-14T12:00:00Z',
+      treatment_updated_by: { name: 'Fulano' },
+      report_number: 42,
+      report_priority: 'alta',
+      report_category: 'higiene',
+      report_assignee_id: '11111111-1111-4111-8111-111111111111',
+      report_assignee: { name: 'Ana' },
+      report_first_action_at: '2026-10-14T12:00:00Z',
+      report_resolved_at: null,
+    };
+
+    it('PATCH /evaluations/:id/treatment manda as mudanças à RPC e devolve a denúncia relida', async () => {
+      // 1ª chamada a single(): perfil do requireAuth; 2ª: a denúncia relida
+      mocks.single
+        .mockResolvedValueOnce({ data: { name: 'Fulano', role: 'admin' }, error: null })
+        .mockResolvedValueOnce({ data: reportRow, error: null });
+
       const res = await auth(call('patch', '/evaluations/ev-1/treatment')).send({
         status: 'em_apuracao',
+        priority: 'alta',
+        category: 'higiene',
+        assigneeId: '11111111-1111-4111-8111-111111111111',
         note: '  Falamos com a equipe da cozinha.  ',
       });
 
       expect(res.status).toBe(200);
-      expect(res.body).toMatchObject({
+      expect(mocks.rpc).toHaveBeenCalledWith('update_report', {
+        p_evaluation_id: 'ev-1',
+        p_actor_id: 'user-1',
+        p_status: 'em_apuracao',
+        p_priority: 'alta',
+        p_set_category: true,
+        p_category: 'higiene',
+        p_set_assignee: true,
+        p_assignee_id: '11111111-1111-4111-8111-111111111111',
+        p_note: 'Falamos com a equipe da cozinha.',
+      });
+      expect(res.body).toEqual({
         status: 'em_apuracao',
         note: 'Falamos com a equipe da cozinha.',
+        updatedAt: '2026-10-14T12:00:00Z',
         updatedByName: 'Fulano',
+        number: 42,
+        priority: 'alta',
+        category: 'higiene',
+        assignee: { id: '11111111-1111-4111-8111-111111111111', name: 'Ana' },
+        firstActionAt: '2026-10-14T12:00:00Z',
+        resolvedAt: null,
       });
-      expect(res.body.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    });
+
+    it('campo ausente não mexe; null limpa categoria e responsável', async () => {
+      mocks.single
+        .mockResolvedValueOnce({ data: { name: 'Fulano', role: 'admin' }, error: null })
+        .mockResolvedValueOnce({ data: reportRow, error: null });
+
+      const res = await auth(call('patch', '/evaluations/ev-1/treatment')).send({
+        category: null,
+        assigneeId: null,
+      });
+
+      expect(res.status).toBe(200);
+      expect(mocks.rpc).toHaveBeenCalledWith(
+        'update_report',
+        expect.objectContaining({
+          p_status: null,
+          p_priority: null,
+          p_set_category: true,
+          p_category: null,
+          p_set_assignee: true,
+          p_assignee_id: null,
+          p_note: null,
+        })
+      );
+    });
+
+    it('só uma anotação também é uma atualização válida', async () => {
+      mocks.single
+        .mockResolvedValueOnce({ data: { name: 'Fulano', role: 'admin' }, error: null })
+        .mockResolvedValueOnce({ data: reportRow, error: null });
+
+      const res = await auth(call('patch', '/evaluations/ev-1/treatment')).send({
+        note: 'Liguei para a empresa terceirizada.',
+      });
+
+      expect(res.status).toBe(200);
+      expect(mocks.rpc).toHaveBeenCalledWith(
+        'update_report',
+        expect.objectContaining({ p_set_category: false, p_set_assignee: false })
+      );
     });
 
     it.each([
       ['status inválido', { status: 'arquivada' }],
-      ['sem status', { note: 'x' }],
+      ['nenhuma mudança', {}],
+      ['só anotação em branco', { note: '   ' }],
+      ['prioridade inválida', { priority: 'altissima' }],
+      ['categoria inválida', { category: 'barulho' }],
+      ['responsável que não é id', { assigneeId: 'ana' }],
       ['anotação longa demais', { status: 'resolvida', note: 'x'.repeat(1001) }],
       ['anotação que não é texto', { status: 'resolvida', note: 42 }],
     ])('%s devolve 400', async (_label, body) => {
       const res = await auth(call('patch', '/evaluations/ev-1/treatment')).send(body);
       expect(res.status).toBe(400);
+      expect(mocks.rpc).not.toHaveBeenCalledWith('update_report', expect.anything());
     });
 
     it('avaliação que não é denúncia (ou não existe) devolve 404', async () => {
-      // 1ª chamada a single(): perfil do requireAuth; 2ª: o update sem linha
-      mocks.single
-        .mockResolvedValueOnce({ data: { name: 'Fulano', role: 'admin' }, error: null })
-        .mockResolvedValueOnce({ data: null, error: null });
+      mocks.rpc.mockResolvedValueOnce({
+        data: null,
+        error: { code: 'P0002', message: 'report_not_found' },
+      });
 
       const res = await auth(call('patch', '/evaluations/ev-x/treatment')).send({
         status: 'resolvida',
       });
       expect(res.status).toBe(404);
+    });
+
+    it('responsável que não é admin devolve 400', async () => {
+      mocks.rpc.mockResolvedValueOnce({
+        data: null,
+        error: { code: '22023', message: 'invalid_assignee' },
+      });
+
+      const res = await auth(call('patch', '/evaluations/ev-1/treatment')).send({
+        assigneeId: '22222222-2222-4222-8222-222222222222',
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/administrador/);
+    });
+
+    it('GET /evaluations/:id/report-events devolve a linha do tempo com o nome de quem agiu', async () => {
+      mocks.list.mockReturnValue({
+        data: [
+          {
+            id: 'evt-1',
+            kind: 'situacao',
+            from_value: 'recebida',
+            to_value: 'em_apuracao',
+            note: 'Verificando',
+            created_at: '2026-10-14T12:00:00Z',
+            actor: { name: 'Fulano' },
+          },
+          {
+            id: 'evt-2',
+            kind: 'responsavel',
+            from_value: null,
+            to_value: 'Ana',
+            note: null,
+            created_at: '2026-10-14T12:05:00Z',
+            actor: null,
+          },
+        ],
+        error: null,
+      });
+
+      const res = await auth(call('get', '/evaluations/ev-1/report-events'));
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([
+        {
+          id: 'evt-1',
+          kind: 'situacao',
+          from: 'recebida',
+          to: 'em_apuracao',
+          note: 'Verificando',
+          actorName: 'Fulano',
+          createdAt: '2026-10-14T12:00:00Z',
+        },
+        {
+          id: 'evt-2',
+          kind: 'responsavel',
+          from: null,
+          to: 'Ana',
+          note: null,
+          actorName: null,
+          createdAt: '2026-10-14T12:05:00Z',
+        },
+      ]);
     });
 
     it('GET /evaluations devolve o tratamento das denúncias (sem situação gravada = recebida)', async () => {
@@ -1142,9 +1293,16 @@ describe('usuário logado com papel "admin"', () => {
         note: null,
         updatedAt: null,
         updatedByName: null,
+        number: null,
+        priority: 'media',
+        category: null,
+        assignee: null,
+        firstActionAt: null,
+        resolvedAt: null,
       });
       expect(res.body[1].treatment).toBeNull();
       expect(JSON.stringify(res.body)).not.toContain('treatment_status');
+      expect(JSON.stringify(res.body)).not.toContain('report_assignee');
     });
 
     it('GET /evaluations recusa treatmentStatus inválido (400)', async () => {
