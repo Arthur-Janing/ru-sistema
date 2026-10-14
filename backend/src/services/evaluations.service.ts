@@ -46,11 +46,29 @@ const ATTACHMENTS_RETENTION_DAYS = 90;
 // seguinte, então não precisa dar conta do acervo inteiro de uma vez.
 const CLEANUP_BATCH_SIZE = 500;
 
-// RF14 + LGPD — limite de avaliações por IP por dia (decisão do projeto,
-// 10/2026), complementar à deduplicação por aparelho/conta. Quem está numa
-// mesma rede (Wi-Fi do próprio RU, por exemplo) compartilha o limite — é a
-// natureza de um limite por IP; documentado em decisoes-tecnicas.md.
-const EVALUATIONS_PER_IP_PER_DAY = 3;
+// RF14 + LGPD — limites diários de avaliação (decisão do projeto, 10/2026),
+// complementares à deduplicação por refeição (dedupe_key):
+// - por APARELHO (ou conta, se logado): 3 por dia — é o limite que vale pro
+//   uso normal; a chave é o mesmo HMAC do dedupe_key, nada em texto puro;
+// - por IP (rede): teto bem maior, só pra cortar spam saindo de um ponto só.
+//   Todo mundo no mesmo Wi-Fi (o do campus) divide um IP público, então um
+//   limite por IP apertado barrava gente de verdade — por isso ele é frouxo.
+// Os dois ajustáveis por variável de ambiente (ver .env.example e
+// decisoes-tecnicas.md); sql/017.
+const EVALUATIONS_PER_DEVICE_PER_DAY = limitFromEnv('EVALUATIONS_PER_DEVICE_PER_DAY', 3);
+const EVALUATIONS_PER_IP_PER_DAY = limitFromEnv('EVALUATIONS_PER_IP_PER_DAY', 30);
+
+// Inteiro positivo da variável de ambiente, ou o padrão se ausente/inválida.
+function limitFromEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    console.warn(`${name}="${raw}" inválido; usando o padrão ${fallback}.`);
+    return fallback;
+  }
+  return value;
+}
 
 // Sobe as imagens antes de gravar a avaliação e devolve os caminhos. Se uma
 // falhar, apaga as que já subiram — nada de arquivo órfão sem avaliação.
@@ -119,18 +137,40 @@ export async function resolveUserIdFromToken(
   }
 }
 
-// Devolve a vaga do limite diário por IP quando a avaliação não foi gravada
+// Incrementa o contador diário da chave (aparelho/conta ou IP) e diz se ainda
+// está dentro do limite — na mesma operação, pra duas requisições ao mesmo
+// tempo não passarem as duas (sql/017, check_and_increment_daily_limit).
+async function consumeDailyLimit(key: string, day: string, limit: number): Promise<boolean> {
+  const { data, error } = await supabase.rpc('check_and_increment_daily_limit', {
+    p_key: key,
+    p_day: day,
+    p_limit: limit,
+  });
+
+  if (error) {
+    console.error('Erro ao checar limite diário de avaliações:', error);
+    throw new ServiceError(500, 'Não foi possível registrar a avaliação');
+  }
+
+  return data === true;
+}
+
+// Devolve as vagas dos limites diários quando a avaliação não foi gravada
 // (refeição já avaliada, upload que falhou, erro do banco). Sem isso, duas
 // tentativas repetidas da mesma refeição — comum num refresh depois de um
 // erro de rede — consumiam a cota do dia e a pessoa não conseguia mais
-// avaliar a terceira refeição (sql/013_release_ip_limit.sql).
-async function releaseIpLimit(ipHash: string, day: string) {
-  const { error } = await supabase.rpc('release_ip_limit', { p_ip_hash: ipHash, p_day: day });
-  if (error) console.error('Erro ao devolver a vaga do limite por IP:', error);
+// avaliar a terceira refeição (sql/017, release_daily_limit).
+async function releaseDailyLimits(keys: string[], day: string) {
+  await Promise.all(
+    keys.map(async (key) => {
+      const { error } = await supabase.rpc('release_daily_limit', { p_key: key, p_day: day });
+      if (error) console.error('Erro ao devolver a vaga do limite diário:', error);
+    })
+  );
 }
 
 // RF05–RF08, RF14 — valida e grava uma avaliação (anônima por construção).
-// ip: usado só pro limite de 3 por dia (hash, nunca gravado em texto puro) —
+// ip: usado só pro teto diário por rede (hash, nunca gravado em texto puro) —
 // nunca pra identificar quem avaliou.
 export async function submitEvaluation(body: unknown, userId: string | null, ip: string) {
   const form = await getForm();
@@ -144,33 +184,36 @@ export async function submitEvaluation(body: unknown, userId: string | null, ip:
     throw new ServiceError(400, result.error);
   }
 
+  const { mealDate, meal, comment, commentKind, attachments, deviceId, answers } = result.value;
+  // mesma chave da deduplicação por refeição: aparelho, ou conta se logado
+  const key = dedupeKey(userId ? { userId } : { deviceId });
   const ipHash = ipHashKey(ip);
-  const { data: allowed, error: limitError } = await supabase.rpc('check_and_increment_ip_limit', {
-    p_ip_hash: ipHash,
-    p_day: form.today,
-    p_limit: EVALUATIONS_PER_IP_PER_DAY,
-  });
 
-  if (limitError) {
-    console.error('Erro ao checar limite de avaliações por IP:', limitError);
-    throw new ServiceError(500, 'Não foi possível registrar a avaliação');
-  }
-
-  if (!allowed) {
+  // Limites checados antes de subir qualquer foto, pra não gastar upload numa
+  // avaliação que vai ser recusada. Primeiro o do aparelho (o que vale no uso
+  // normal), depois o teto da rede.
+  if (!(await consumeDailyLimit(key, form.today, EVALUATIONS_PER_DEVICE_PER_DAY))) {
     throw new ServiceError(
       429,
-      `Limite de ${EVALUATIONS_PER_IP_PER_DAY} avaliações por dia atingido para esta rede. Tente novamente amanhã.`
+      `Limite de ${EVALUATIONS_PER_DEVICE_PER_DAY} avaliações por dia atingido neste aparelho. Tente novamente amanhã.`
     );
   }
 
-  const { mealDate, meal, comment, commentKind, attachments, deviceId, answers } = result.value;
-  const key = dedupeKey(userId ? { userId } : { deviceId });
+  if (!(await consumeDailyLimit(ipHash, form.today, EVALUATIONS_PER_IP_PER_DAY))) {
+    await releaseDailyLimits([key], form.today);
+    throw new ServiceError(
+      429,
+      'Limite de avaliações por dia atingido para esta rede. Tente de novo em outra rede ou amanhã.'
+    );
+  }
+
+  const limitKeys = [key, ipHash];
 
   let uploaded: Awaited<ReturnType<typeof uploadAttachments>>;
   try {
     uploaded = await uploadAttachments(mealDate, attachments);
   } catch (err) {
-    await releaseIpLimit(ipHash, form.today);
+    await releaseDailyLimits(limitKeys, form.today);
     throw err;
   }
 
@@ -187,7 +230,7 @@ export async function submitEvaluation(body: unknown, userId: string | null, ip:
   if (error) {
     await Promise.all([
       removeAttachments(uploaded.map((u) => u.storage_path)),
-      releaseIpLimit(ipHash, form.today),
+      releaseDailyLimits(limitKeys, form.today),
     ]);
     if (error.code === UNIQUE_VIOLATION) {
       throw new ServiceError(409, 'Você já avaliou esta refeição. Obrigado!');

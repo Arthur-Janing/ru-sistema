@@ -24,11 +24,11 @@ export function dedupeKey(source: { userId: string } | { deviceId: string }): st
   return `${prefix}:${digest}`;
 }
 
-// Limite de avaliações por IP por dia (RF14 + LGPD): mesma lógica do
+// Teto de avaliações por rede por dia (RF14 + LGPD): mesma lógica do
 // dedupeKey acima, mas pro endereço IP — nunca gravado em texto puro, só
-// este HMAC. Complementa o dedupeKey (1 avaliação por refeição por
-// aparelho/conta): o limite por IP é por dia, independente da refeição, e
-// cobre o caso de alguém limpar o navegador ou trocar de aparelho.
+// este HMAC. O limite diário que vale pro uso normal é por aparelho/conta
+// (chave = dedupeKey, sql/017); o por IP é bem mais frouxo e só corta spam
+// saindo de um ponto só, já que todo mundo no mesmo Wi-Fi divide um IP.
 export function ipHashKey(ip: string): string {
   const digest = createHmac('sha256', secret()).update(`ip:${ip}`).digest('base64url');
   return `ip:${digest}`;

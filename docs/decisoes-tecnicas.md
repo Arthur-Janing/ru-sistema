@@ -323,10 +323,10 @@ na terça e lembrei na quarta" e o fim de semana, sem deixar a percepção ficar
 distante demais da refeição.
 
 **Anonimato e avaliações repetidas — decidido com o projeto (10/2026):
-totalmente anônima, com limite de 3 avaliações por IP por dia.**
-O documento deixava em aberto entre "completamente anônima" e
-"autenticação sem vincular identidade"; ficou a primeira. Duas camadas,
-nenhuma delas grava quem avaliou:
+totalmente anônima, com limite de 3 avaliações por dia por aparelho e um
+teto por rede.** O documento deixava em aberto entre "completamente
+anônima" e "autenticação sem vincular identidade"; ficou a primeira. Três
+camadas, nenhuma delas grava quem avaliou:
 
 - **Nada que identifique a pessoa é gravado** na avaliação — nem `user_id`,
   nem IP em texto puro, nem o id do aparelho. Isso atende o princípio do
@@ -339,40 +339,55 @@ nenhuma delas grava quem avaliou:
   servidor) e o banco tem `unique (dedupe_key, meal_date, meal)` — uma
   avaliação por refeição por aparelho. Se a pessoa estiver logada, a chave
   é derivada da conta, o que é mais forte (não muda ao limpar o navegador).
-- **Barreira por dia, por IP:** `evaluation_ip_limits` (sql/012) guarda
-  `(hash do IP, dia, contador)` — nunca o IP em texto puro, mesmo esquema
-  do `dedupe_key` (`utils/dedupe.ts`, `ipHashKey`) — e
-  `check_and_increment_ip_limit` incrementa e checa o limite (3/dia) numa
-  única operação atômica, pra duas requisições do mesmo IP ao mesmo tempo
-  não passarem as duas pelo limite. Checado logo depois da validação de
-  input e antes de subir qualquer foto, pra não desperdiçar upload numa
-  avaliação que vai ser recusada. Complementa, sem substituir, o rate
-  limit genérico de 20/hora (`middleware/rateLimit.ts`) que continua na
-  rota: esse é em memória e barato (não toca o banco), primeira barreira
-  contra um script disparando requisições; o limite por IP é o que importa
-  de verdade pro uso normal (3/dia é bem mais estrito que 20/hora).
+- **Barreira por dia, por aparelho (ou conta):** 3 avaliações por dia,
+  independente da refeição. `evaluation_daily_limits` (sql/017) guarda
+  `(chave hasheada, dia, contador)`; a chave é o mesmo HMAC do
+  `dedupe_key` (`d:…` aparelho, `u:…` conta), então nada em texto puro.
+  `check_and_increment_daily_limit` incrementa e checa numa única operação
+  atômica, pra duas requisições da mesma chave ao mesmo tempo não passarem
+  as duas. Checado logo depois da validação de input e antes de subir
+  qualquer foto, pra não desperdiçar upload numa avaliação que vai ser
+  recusada.
+- **Teto por dia, por rede (IP):** mesma tabela e função, com a chave
+  `ip:…` (`utils/dedupe.ts`, `ipHashKey` — o IP nunca é gravado em texto
+  puro) e um limite bem maior (padrão 30/dia). Só serve pra cortar spam
+  saindo de um ponto só; não é o limite do uso normal. Complementa, sem
+  substituir, o rate limit genérico de 20/hora (`middleware/rateLimit.ts`)
+  que continua na rota: esse é em memória e barato (não toca o banco),
+  primeira barreira contra um script disparando requisições.
 
   Quando a avaliação **não** é gravada depois do incremento (refeição já
-  avaliada → 409, upload de foto ou RPC que falhou), `release_ip_limit`
-  (sql/013) devolve a vaga. Sem isso, dois reenvios da mesma refeição —
-  o caso típico de um refresh depois de erro de rede — gastavam a cota do
-  dia e a pessoa não conseguia mais avaliar a terceira refeição. Mantém o
+  avaliada → 409, upload de foto ou RPC que falhou, ou a rede no teto
+  depois do aparelho já ter consumido a vaga), `release_daily_limit`
+  devolve a(s) vaga(s). Sem isso, dois reenvios da mesma refeição — o caso
+  típico de um refresh depois de erro de rede — gastavam a cota do dia e a
+  pessoa não conseguia mais avaliar a terceira refeição. Mantém o
   incremento-antes-de-gravar (atômico, sem janela de corrida) e só desfaz
   nos caminhos de falha.
 
-Limitação honesta e assumida: um limite por IP é compartilhado por quem
-está na mesma rede. No Wi-Fi do próprio RU, várias pessoas de verdade podem
-esbarrar no limite de 3 no mesmo dia — é o trade-off de não exigir login
-pra identificar quem avalia. Pelo lado contrário, quem troca de rede (dados
-móveis, outro Wi-Fi) ganha outro contador. Login obrigatório resolveria os
-dois lados, mas depende de integração com a conta institucional da UFSC,
-autorizada pela área de TI (fora do alcance deste projeto); a estrutura já
-comporta — bastaria exigir token em `POST /evaluations`.
+Histórico: a primeira versão (sql/012 e 013, 10/2026) tinha **só** o limite
+por IP, de 3/dia. Na prática isso limitava a rede, não a pessoa: todo mundo
+no Wi-Fi do campus sai pra internet com um único IP público, então três
+pessoas avaliavam e a quarta era barrada "para esta rede" — o servidor não
+tem como ver o IP interno de cada aparelho. A 017 move o limite de 3 pro id
+do aparelho (que o navegador já mandava pra deduplicação por refeição) e
+deixa o IP só como teto frouxo. Os dois números são ajustáveis por variável
+de ambiente (`EVALUATIONS_PER_DEVICE_PER_DAY`, `EVALUATIONS_PER_IP_PER_DAY`
+— ver `backend/.env.example`), sem redeploy de código.
+
+Limitação honesta e assumida: o id do aparelho vive no navegador. Limpar os
+dados do site, usar aba anônima ou outro navegador gera um id novo e, com
+ele, outra cota de 3 — quem quiser burlar consegue; o teto por rede e o
+rate limit por hora só limitam o volume disso. Login obrigatório resolveria,
+mas depende de integração com a conta institucional da UFSC, autorizada pela
+área de TI (fora do alcance deste projeto); a estrutura já comporta —
+bastaria exigir token em `POST /evaluations`, e a cota passa a ser por conta
+(`u:…`) automaticamente.
 
 Segredo do HMAC: `EVALUATION_HASH_SECRET` (opcional, usado pelos dois
 hashes — aparelho/conta e IP). Sem ele, o backend deriva um segredo da
 service role key, para o deploy não exigir variável nova. Trocar o segredo
-"zera" a deduplicação e o limite por IP acumulado — não expõe nada.
+"zera" a deduplicação e os limites diários acumulados — não expõe nada.
 
 **Prazo de guarda — a decidir.** O documento pede definir "tempo de
 armazenamento das informações". Como as avaliações não têm dado pessoal, o

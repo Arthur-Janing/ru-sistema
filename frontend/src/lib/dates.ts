@@ -59,3 +59,14 @@ export function formatDatePtBr(iso: string): string {
   const date = fromISO(iso);
   return date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
+
+// "05/10 às 12:30" — data e hora de um instante ISO (quando a avaliação foi
+// respondida, quando o tratamento da denúncia foi registrado).
+export function formatDateTimePtBr(iso: string): string {
+  return new Date(iso).toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
