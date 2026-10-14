@@ -156,6 +156,31 @@ export interface QuestionReport {
   reasons: { id: string; label: string; count: number }[];
 }
 
+// Resultado de uma pergunta "foco" dentro de um recorte (refeição, dia da
+// semana, prato): quantas avaliações o recorte tem, quantas responderam a
+// pergunta, a média (escala 1–5 ou fração 0–1 em sim_nao) e as negativas.
+export interface BreakdownStats {
+  evaluations: number;
+  answered: number;
+  average: number | null;
+  negatives: number;
+}
+
+// Prato do cardápio (menu_entries) cruzado com as avaliações da mesma
+// data + refeição — como o RU avalia o que serviu.
+export interface DishReport extends BreakdownStats {
+  mainDish: string;
+  servings: number; // vezes que o prato entrou no cardápio no período
+}
+
+// Prato servido numa refeição, como vem de menu_entries (só o necessário
+// para o cruzamento do relatório).
+export interface MenuDish {
+  date: string;
+  meal: Meal;
+  main_dish: string;
+}
+
 export interface EvaluationReport {
   filters: EvaluationFilters;
   totalEvaluations: number;
@@ -165,4 +190,31 @@ export interface EvaluationReport {
   questions: QuestionReport[];
   // por data da refeição: nº de avaliações e média de cada pergunta no dia
   daily: { date: string; evaluations: number; averages: Record<string, number> }[];
+  // pergunta usada nos recortes abaixo: a do filtro de indicador, senão a
+  // experiência geral (null quando não há pergunta de escala cadastrada)
+  focusQuestionId: string | null;
+  byMeal: ({ meal: Meal } & BreakdownStats)[];
+  // 0 = domingo … 6 = sábado (getUTCDay da data da refeição)
+  byWeekday: ({ weekday: number; meals: Partial<Record<Meal, BreakdownStats>> } & BreakdownStats)[];
+  // ranking dos pratos: usa a pergunta "comida" quando existe e nenhum
+  // indicador foi filtrado (senão, a pergunta foco)
+  dishes: { questionId: string | null; items: DishReport[] };
+  // RF08 — andamento do tratamento das denúncias do período
+  treatment: {
+    recebida: number;
+    em_apuracao: number;
+    resolvida: number;
+    // dias entre a denúncia e a resolução, média das resolvidas
+    averageResolutionDays: number | null;
+    withAttachments: number;
+  };
+  // engajamento com o canal: o que dá para medir sem identificar ninguém
+  participation: {
+    withAttachments: number;
+    attachments: number;
+    // avaliadas no mesmo dia da refeição (fuso do RU) — ajuda a calibrar a
+    // janela retroativa
+    sameDay: number;
+    answersPerEvaluation: number | null;
+  };
 }

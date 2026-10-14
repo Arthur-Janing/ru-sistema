@@ -5,6 +5,7 @@ import {
   EvaluationListItem,
   EvaluationReport,
   EvaluationRow,
+  MenuDish,
   Question,
   REPORT_TREATMENT_LABELS,
   ReportTreatment,
@@ -392,14 +393,35 @@ export async function cleanupOldAttachments(): Promise<{ removed: number }> {
   return { removed: rows.length };
 }
 
-// RF09/RF11 — indicadores, recorrências de motivos e série diária.
+// Pratos do cardápio no período, para o ranking "pratos melhor e pior
+// avaliados" (RF09 cruzando RF01/RF03). Se a consulta falhar, o relatório
+// sai sem o ranking em vez de derrubar o dashboard inteiro.
+async function fetchMenuDishes(filters: EvaluationFilters): Promise<MenuDish[]> {
+  let query = supabase
+    .from('menu_entries')
+    .select('date, meal, main_dish')
+    .gte('date', filters.from)
+    .lte('date', filters.to);
+  if (filters.meal) query = query.eq('meal', filters.meal);
+
+  const { data, error } = await query.limit(MAX_ROWS);
+  if (error) {
+    console.error('Erro ao consultar o cardápio para o relatório:', error);
+    return [];
+  }
+  return (data ?? []) as MenuDish[];
+}
+
+// RF09/RF11 — indicadores, recorrências de motivos, série diária e os
+// recortes por refeição, dia da semana e prato do cardápio.
 export async function getReport(filters: EvaluationFilters): Promise<EvaluationReport> {
-  const [rows, questions] = await Promise.all([
+  const [rows, questions, menu] = await Promise.all([
     fetchEvaluations(filters),
     questionsService.listQuestions(false),
+    fetchMenuDishes(filters),
   ]);
 
-  return buildReport(rows, questions, filters);
+  return buildReport(rows, questions, filters, menu);
 }
 
 const VALUE_LABELS: Record<string, string> = {
