@@ -160,7 +160,12 @@ export interface QuestionReport {
   answered: number;
   counts: Partial<Record<AnswerValue, number>>;
   average: number | null; // escala: 1–5; sim_nao: fração 0–1 de respostas não negativas
+  score: number | null; // a mesma média de 0 a 100, comparável entre dimensões e com a meta
+  positives: number; // Ótimo + Bom (escala) ou resposta não negativa (sim_nao)
   negatives: number;
+  // correlação (−1 a 1) com a experiência geral na mesma avaliação; null com
+  // menos de 10 pares ou sem variação
+  importance: number | null;
   reasons: { id: string; label: string; count: number }[];
 }
 
@@ -170,6 +175,17 @@ export interface BreakdownStats {
   answered: number;
   average: number | null; // escala: 1–5; sim_nao: fração 0–1
   negatives: number;
+  index: number | null; // índice de satisfação (0–100) das avaliações do recorte
+}
+
+// Refeição (data + tipo) com índice baixo no período
+export interface MealSlotReport {
+  date: string;
+  meal: Meal;
+  evaluations: number;
+  index: number | null;
+  topReason: { label: string; count: number } | null;
+  mainDish: string | null;
 }
 
 export interface DishReport extends BreakdownStats {
@@ -185,7 +201,21 @@ export interface EvaluationReport {
   reports: number;
   reportsOpen: number; // denúncias ainda não resolvidas
   questions: QuestionReport[];
-  daily: { date: string; evaluations: number; averages: Record<string, number> }[];
+  // índice de satisfação do período (0–100) e a meta definida pelo admin
+  index: { score: number | null; target: number; sampleSize: number };
+  daily: {
+    date: string;
+    evaluations: number;
+    index: number | null;
+    averages: Record<string, number>;
+  }[];
+  weekly: {
+    weekStart: string; // segunda-feira
+    evaluations: number;
+    index: number | null;
+    averages: Record<string, number>;
+  }[];
+  criticalMeals: MealSlotReport[];
   // pergunta dos recortes: a do filtro de indicador, senão a experiência geral
   focusQuestionId: string | null;
   byMeal: ({ meal: Meal } & BreakdownStats)[];
@@ -198,6 +228,9 @@ export interface EvaluationReport {
     em_apuracao: number;
     resolvida: number;
     averageResolutionDays: number | null;
+    resolvedWithin7Days: number;
+    openOver7Days: number;
+    oldestOpenDays: number | null;
     withAttachments: number;
   };
   participation: {
