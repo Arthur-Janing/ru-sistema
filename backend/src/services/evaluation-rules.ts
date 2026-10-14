@@ -535,10 +535,12 @@ export function buildReport(
       treatment[status] += 1;
       if (attachmentCount > 0) treatment.withAttachments += 1;
       if (status === 'resolvida') {
-        if (row.treatment_updated_at) {
+        // report_resolved_at (sql/019) é a hora em que virou "resolvida";
+        // treatment_updated_at muda se alguém anotar algo depois
+        const resolvedAt = row.report_resolved_at ?? row.treatment_updated_at;
+        if (resolvedAt) {
           const elapsedDays =
-            (new Date(row.treatment_updated_at).getTime() - new Date(row.created_at).getTime()) /
-            86_400_000;
+            (new Date(resolvedAt).getTime() - new Date(row.created_at).getTime()) / 86_400_000;
           if (Number.isFinite(elapsedDays) && elapsedDays >= 0) {
             resolutionDaysSum += elapsedDays;
             resolutionCount += 1;

@@ -37,9 +37,12 @@ export function TreatmentPanel({
     setSaving(true);
     setError(null);
     try {
+      // a anotação vira um evento na linha do tempo (sql/019): só manda se
+      // mudou, para salvar só a situação não repetir a mesma anotação
+      const trimmed = note.trim();
       const saved = await api.patch<ReportTreatment>(`/evaluations/${evaluationId}/treatment`, {
         status,
-        note: note.trim() || null,
+        ...(trimmed && trimmed !== (treatment.note ?? '') ? { note: trimmed } : {}),
       });
       onSaved(saved);
       setEditing(false);

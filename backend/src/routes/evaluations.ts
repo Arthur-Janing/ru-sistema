@@ -16,13 +16,20 @@ evaluationsRouter.post('/', evaluationsLimiter, evaluationsController.create);
 evaluationsRouter.get('/', requireAuth, requireAdmin, evaluationsController.list);
 evaluationsRouter.get('/report', requireAuth, requireAdmin, evaluationsController.report);
 evaluationsRouter.get('/export', requireAuth, requireAdmin, evaluationsController.exportCsv);
-// RF08 — resposta à denúncia: situação (recebida/em apuração/resolvida) e
-// anotação do que foi feito. Só admin.
+// RF08 — gestão da denúncia: situação (recebida/em apuração/resolvida),
+// prioridade, categoria, responsável e anotação do que foi feito, com a
+// linha do tempo de cada mudança. Só admin.
 evaluationsRouter.patch(
   '/:id/treatment',
   requireAuth,
   requireAdmin,
   evaluationsController.updateTreatment
+);
+evaluationsRouter.get(
+  '/:id/report-events',
+  requireAuth,
+  requireAdmin,
+  evaluationsController.reportEvents
 );
 
 // RF08/LGPD — limpeza diária das fotos com mais de 90 dias. Chamada pelo

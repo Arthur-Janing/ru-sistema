@@ -35,7 +35,7 @@ const STANDALONE_TABS: AdminTab[] = ['cardapio', 'avisos', 'usuarios'];
 const TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'historico', label: 'Histórico', icon: History },
-  // RF08 — só as denúncias, com o tratamento de cada uma
+  // RF08 — gestão das denúncias (CRM: quadro, responsável, prazo, histórico)
   { id: 'denuncias', label: 'Denúncias', icon: ShieldAlert },
   { id: 'perguntas', label: 'Perguntas', icon: ListChecks },
   { id: 'cardapio', label: 'Cardápio', icon: UtensilsCrossed },
@@ -187,7 +187,9 @@ export function AdminPage() {
           questions={questions}
         />
       )}
-      {questions && tab === 'denuncias' && <AdminReports questions={questions} />}
+      {questions && tab === 'denuncias' && (
+        <AdminReports questions={questions} currentUser={{ id: user.id, name: user.name }} />
+      )}
       {questions && answerTypes && tab === 'perguntas' && (
         <AdminQuestions
           questions={questions}

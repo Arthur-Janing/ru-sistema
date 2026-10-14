@@ -147,11 +147,45 @@ export interface EvaluationForm {
 // RF08 — situação do tratamento de uma denúncia pelo admin
 export type ReportTreatmentStatus = 'recebida' | 'em_apuracao' | 'resolvida';
 
+// RF08 — gestão da denúncia como chamado (sql/019)
+export type ReportPriority = 'baixa' | 'media' | 'alta' | 'urgente';
+export type ReportCategory =
+  'higiene' | 'corpo_estranho' | 'qualidade' | 'quantidade' | 'atendimento' | 'estrutura' | 'outro';
+
 export interface ReportTreatment {
   status: ReportTreatmentStatus;
+  // última anotação registrada
   note: string | null;
   updatedAt: string | null;
   updatedByName: string | null;
+  // protocolo sequencial (DEN-0042); null só antes da migration 019
+  number: number | null;
+  priority: ReportPriority;
+  category: ReportCategory | null;
+  assignee: { id: string; name: string } | null;
+  firstActionAt: string | null;
+  resolvedAt: string | null;
+}
+
+// Corpo de PATCH /evaluations/:id/treatment: ausente = não mexer, null = limpar
+export interface ReportUpdate {
+  status?: ReportTreatmentStatus;
+  priority?: ReportPriority;
+  category?: ReportCategory | null;
+  assigneeId?: string | null;
+  note?: string;
+}
+
+// Evento da linha do tempo (GET /evaluations/:id/report-events). Em
+// "responsavel", from/to são nomes; nos demais, códigos.
+export interface ReportEvent {
+  id: string;
+  kind: 'situacao' | 'prioridade' | 'categoria' | 'responsavel' | 'anotacao';
+  from: string | null;
+  to: string | null;
+  note: string | null;
+  actorName: string | null;
+  createdAt: string;
 }
 
 // Linha de GET /evaluations (histórico)
