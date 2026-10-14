@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowDown, ArrowUp, Pencil, Plus, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Pencil, Plus, TriangleAlert, X } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
-import type { Question, QuestionKind, YesNoValue } from '../../types';
+import type { Question, QuestionKind, QuestionReason, YesNoValue } from '../../types';
 
 // Perguntas, indicadores e motivos editáveis pelo painel — a metodologia
 // pode mudar (contrato do RU, necessidades da CIAE) sem alterar código.
@@ -253,11 +253,17 @@ function QuestionCard({
     }
   }
 
-  async function toggleReason(reasonId: string, active: boolean) {
+  // devolve true se salvou (a linha só sai do modo de edição nesse caso)
+  async function patchReason(
+    reasonId: string,
+    changes: { active?: boolean; label?: string }
+  ): Promise<boolean> {
     try {
-      onReasonsChange(await api.patch<Question>(`/questions/reasons/${reasonId}`, { active }));
+      onReasonsChange(await api.patch<Question>(`/questions/reasons/${reasonId}`, changes));
+      return true;
     } catch (err) {
       onError(errorMessage(err, 'Não foi possível alterar o motivo.'));
+      return false;
     }
   }
 
@@ -379,18 +385,7 @@ function QuestionCard({
         </summary>
         <ul className="stack--tight" style={{ listStyle: 'none', padding: 0, margin: '0.5rem 0' }}>
           {q.reasons.map((reason) => (
-            <li key={reason.id}>
-              <label className="checkbox-field">
-                <input
-                  type="checkbox"
-                  checked={reason.active}
-                  onChange={(e) => toggleReason(reason.id, e.target.checked)}
-                />
-                <span style={reason.active ? undefined : { textDecoration: 'line-through' }}>
-                  {reason.label}
-                </span>
-              </label>
-            </li>
+            <ReasonRow key={reason.id} reason={reason} onPatch={patchReason} />
           ))}
         </ul>
         <form className="row" onSubmit={addReason}>
@@ -410,6 +405,103 @@ function QuestionCard({
           </button>
         </form>
       </details>
+    </li>
+  );
+}
+
+// Um motivo da lista: ativa/desativa pela caixa e, pelo lápis, edita o texto
+// no lugar (as respostas antigas continuam apontando para o mesmo motivo —
+// só o rótulo muda, então serve para corrigir um erro de digitação ou
+// deixar o texto mais claro, não para trocar o sentido).
+function ReasonRow({
+  reason,
+  onPatch,
+}: {
+  reason: QuestionReason;
+  onPatch: (reasonId: string, changes: { active?: boolean; label?: string }) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [label, setLabel] = useState(reason.label);
+  const [saving, setSaving] = useState(false);
+
+  function startEditing() {
+    setLabel(reason.label);
+    setEditing(true);
+  }
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = label.trim();
+    if (!trimmed) return;
+    if (trimmed === reason.label) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    const ok = await onPatch(reason.id, { label: trimmed });
+    setSaving(false);
+    if (ok) setEditing(false);
+  }
+
+  if (editing) {
+    return (
+      <li>
+        <form className="row" onSubmit={save}>
+          <label htmlFor={`motivo-${reason.id}`} className="visually-hidden">
+            Texto do motivo
+          </label>
+          <input
+            id={`motivo-${reason.id}`}
+            className="input"
+            maxLength={80}
+            value={label}
+            autoFocus
+            onChange={(e) => setLabel(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setEditing(false);
+            }}
+          />
+          <button
+            type="submit"
+            className="btn btn-primary btn-sm"
+            aria-label={`Salvar motivo "${reason.label}"`}
+            disabled={saving}
+          >
+            <Check size={16} />
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label="Cancelar edição do motivo"
+            onClick={() => setEditing(false)}
+          >
+            <X size={16} />
+          </button>
+        </form>
+      </li>
+    );
+  }
+
+  return (
+    <li className="row row--between">
+      <label className="checkbox-field">
+        <input
+          type="checkbox"
+          checked={reason.active}
+          onChange={(e) => onPatch(reason.id, { active: e.target.checked })}
+        />
+        <span style={reason.active ? undefined : { textDecoration: 'line-through' }}>
+          {reason.label}
+        </span>
+      </label>
+      <button
+        type="button"
+        className="btn btn-sm"
+        aria-label={`Editar motivo "${reason.label}"`}
+        onClick={startEditing}
+      >
+        <Pencil size={14} />
+      </button>
     </li>
   );
 }

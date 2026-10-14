@@ -20,12 +20,14 @@ import { AdminMenuManager } from './AdminMenuManager';
 import { AdminDashboard } from './AdminDashboard';
 import { AdminEvaluationsHistory } from './AdminEvaluationsHistory';
 import { AdminQuestions } from './AdminQuestions';
+import { AdminReports } from './AdminReports';
 import { AdminUsers } from './AdminUsers';
 import { AdminNotifications } from './AdminNotifications';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { defaultFilters } from './filters';
 
-type AdminTab = 'dashboard' | 'historico' | 'perguntas' | 'cardapio' | 'avisos' | 'usuarios';
+type AdminTab =
+  'dashboard' | 'historico' | 'denuncias' | 'perguntas' | 'cardapio' | 'avisos' | 'usuarios';
 
 // abas que não dependem das perguntas da avaliação (não esperam carregá-las)
 const STANDALONE_TABS: AdminTab[] = ['cardapio', 'avisos', 'usuarios'];
@@ -33,6 +35,8 @@ const STANDALONE_TABS: AdminTab[] = ['cardapio', 'avisos', 'usuarios'];
 const TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'historico', label: 'Histórico', icon: History },
+  // RF08 — só as denúncias, com o tratamento de cada uma
+  { id: 'denuncias', label: 'Denúncias', icon: ShieldAlert },
   { id: 'perguntas', label: 'Perguntas', icon: ListChecks },
   { id: 'cardapio', label: 'Cardápio', icon: UtensilsCrossed },
   { id: 'avisos', label: 'Avisos', icon: Bell },
@@ -179,6 +183,7 @@ export function AdminPage() {
           questions={questions}
         />
       )}
+      {questions && tab === 'denuncias' && <AdminReports questions={questions} />}
       {questions && tab === 'perguntas' && (
         <AdminQuestions questions={questions} onQuestionsChange={setQuestions} />
       )}

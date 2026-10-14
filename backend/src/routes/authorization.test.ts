@@ -210,10 +210,11 @@ beforeEach(() => {
   mocks.list.mockReset();
   mocks.list.mockReturnValue({ data: [], error: null });
   mocks.rpc.mockReset();
-  // nome diferente por chamada: check_and_increment_ip_limit (RF14, limite
-  // por IP) decide passo a passo antes de submit_evaluation_v2 (a gravação).
+  // nome diferente por chamada: check_and_increment_daily_limit (RF14, limite
+  // diário por aparelho e teto por IP) decide passo a passo antes de
+  // submit_evaluation_v2 (a gravação).
   mocks.rpc.mockImplementation((fn: string) =>
-    fn === 'check_and_increment_ip_limit'
+    fn === 'check_and_increment_daily_limit'
       ? Promise.resolve({ data: true, error: null })
       : Promise.resolve({ data: 'avaliacao-1', error: null })
   );
@@ -395,9 +396,9 @@ describe('rotas públicas (não exigem login)', () => {
 
   it('POST /evaluations repetida para a mesma refeição devolve 409', async () => {
     mocks.list.mockReturnValue({ data: [comida], error: null });
-    // só submit_evaluation_v2 falha com duplicidade; o limite por IP segue liberando
+    // só submit_evaluation_v2 falha com duplicidade; os limites diários seguem liberando
     mocks.rpc.mockImplementation((fn: string) =>
-      fn === 'check_and_increment_ip_limit'
+      fn === 'check_and_increment_daily_limit'
         ? Promise.resolve({ data: true, error: null })
         : Promise.resolve({ data: null, error: { code: '23505', message: 'duplicate' } })
     );
@@ -405,32 +406,37 @@ describe('rotas públicas (não exigem login)', () => {
     expect(res.status).toBe(409);
   });
 
-  it('POST /evaluations repetida (409) devolve a vaga do limite por IP', async () => {
+  it('POST /evaluations repetida (409) devolve as vagas do aparelho e da rede', async () => {
     mocks.list.mockReturnValue({ data: [comida], error: null });
     mocks.rpc.mockImplementation((fn: string) => {
-      if (fn === 'check_and_increment_ip_limit')
+      if (fn === 'check_and_increment_daily_limit')
         return Promise.resolve({ data: true, error: null });
-      if (fn === 'release_ip_limit') return Promise.resolve({ data: null, error: null });
+      if (fn === 'release_daily_limit') return Promise.resolve({ data: null, error: null });
       return Promise.resolve({ data: null, error: { code: '23505', message: 'duplicate' } });
     });
 
     const res = await call('post', '/evaluations').send(evaluation());
 
     expect(res.status).toBe(409);
-    const release = mocks.rpc.mock.calls.find(([fn]) => fn === 'release_ip_limit');
-    expect(release?.[1]).toEqual({
-      p_ip_hash: expect.stringMatching(/^ip:/),
-      p_day: todayInRuTimeZone(),
-    });
+    const released = mocks.rpc.mock.calls
+      .filter(([fn]) => fn === 'release_daily_limit')
+      .map(([, args]) => args);
+    expect(released).toEqual(
+      expect.arrayContaining([
+        { p_key: expect.stringMatching(/^d:/), p_day: todayInRuTimeZone() },
+        { p_key: expect.stringMatching(/^ip:/), p_day: todayInRuTimeZone() },
+      ])
+    );
+    expect(released).toHaveLength(2);
   });
 
-  it('POST /evaluations bem-sucedida NÃO devolve a vaga do limite por IP', async () => {
+  it('POST /evaluations bem-sucedida NÃO devolve vaga de limite diário', async () => {
     mocks.list.mockReturnValue({ data: [comida], error: null });
 
     const res = await call('post', '/evaluations').send(evaluation());
 
     expect(res.status).toBe(201);
-    expect(mocks.rpc).not.toHaveBeenCalledWith('release_ip_limit', expect.anything());
+    expect(mocks.rpc).not.toHaveBeenCalledWith('release_daily_limit', expect.anything());
   });
 
   it('POST /evaluations com data inexistente no calendário devolve 400, não 500', async () => {
@@ -440,34 +446,73 @@ describe('rotas públicas (não exigem login)', () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it('POST /evaluations devolve 429 quando o IP já atingiu o limite diário', async () => {
+  it('POST /evaluations devolve 429 quando o APARELHO já atingiu o limite diário', async () => {
     mocks.list.mockReturnValue({ data: [comida], error: null });
-    mocks.rpc.mockImplementation((fn: string) =>
-      fn === 'check_and_increment_ip_limit'
-        ? Promise.resolve({ data: false, error: null }) // já no limite
+    mocks.rpc.mockImplementation((fn: string, args: { p_key?: string }) =>
+      fn === 'check_and_increment_daily_limit'
+        ? Promise.resolve({ data: !args.p_key?.startsWith('d:'), error: null }) // aparelho no limite
         : Promise.resolve({ data: 'avaliacao-1', error: null })
     );
 
     const res = await call('post', '/evaluations').send(evaluation());
 
     expect(res.status).toBe(429);
-    expect(res.body.error).toMatch(/limite/i);
-    // não chega a subir nada nem a gravar a avaliação
+    expect(res.body.error).toMatch(/neste aparelho/i);
+    // não chega a subir nada, a gravar a avaliação, nem a gastar a cota da rede
     expect(mocks.upload).not.toHaveBeenCalled();
     expect(mocks.rpc).not.toHaveBeenCalledWith('submit_evaluation_v2', expect.anything());
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
   });
 
-  it('POST /evaluations dentro do limite chama check_and_increment_ip_limit com o hash do IP e o dia de hoje', async () => {
+  it('POST /evaluations devolve 429 quando a REDE já atingiu o teto diário e devolve a vaga do aparelho', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+    mocks.rpc.mockImplementation((fn: string, args: { p_key?: string }) => {
+      if (fn === 'check_and_increment_daily_limit')
+        return Promise.resolve({ data: !args.p_key?.startsWith('ip:'), error: null }); // rede no teto
+      return Promise.resolve({ data: null, error: null });
+    });
+
+    const res = await call('post', '/evaluations').send(evaluation());
+
+    expect(res.status).toBe(429);
+    expect(res.body.error).toMatch(/esta rede/i);
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalledWith('submit_evaluation_v2', expect.anything());
+    // a vaga do aparelho, já consumida, é devolvida
+    const released = mocks.rpc.mock.calls
+      .filter(([fn]) => fn === 'release_daily_limit')
+      .map(([, args]) => args);
+    expect(released).toEqual([{ p_key: expect.stringMatching(/^d:/), p_day: todayInRuTimeZone() }]);
+  });
+
+  it('POST /evaluations dentro do limite consome primeiro a cota do aparelho (3) e depois a da rede (30), com o dia de hoje', async () => {
     mocks.list.mockReturnValue({ data: [comida], error: null });
 
     const res = await call('post', '/evaluations').send(evaluation());
 
     expect(res.status).toBe(201);
-    const [fnName, args] = mocks.rpc.mock.calls[0];
-    expect(fnName).toBe('check_and_increment_ip_limit');
-    expect(args.p_ip_hash).toMatch(/^ip:/);
-    expect(args.p_day).toBe(todayInRuTimeZone());
-    expect(args.p_limit).toBe(3);
+    const [[deviceFn, deviceArgs], [ipFn, ipArgs]] = mocks.rpc.mock.calls;
+    expect(deviceFn).toBe('check_and_increment_daily_limit');
+    expect(deviceArgs.p_key).toMatch(/^d:/);
+    expect(deviceArgs.p_day).toBe(todayInRuTimeZone());
+    expect(deviceArgs.p_limit).toBe(3);
+    expect(ipFn).toBe('check_and_increment_daily_limit');
+    expect(ipArgs.p_key).toMatch(/^ip:/);
+    expect(ipArgs.p_day).toBe(todayInRuTimeZone());
+    expect(ipArgs.p_limit).toBe(30);
+  });
+
+  it('POST /evaluations com login consome a cota diária da CONTA ("u:"), não do aparelho', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+    mocks.getUser.mockResolvedValue({ data: { user: { id: 'conta-1' } }, error: null });
+
+    const res = await call('post', '/evaluations')
+      .set('Authorization', 'Bearer token-valido')
+      .send(evaluation());
+
+    expect(res.status).toBe(201);
+    const [[, deviceArgs]] = mocks.rpc.mock.calls;
+    expect(deviceArgs.p_key).toMatch(/^u:/);
   });
 
   it('POST /evaluations com denúncia e imagem sobe no bucket privado e grava o caminho', async () => {
@@ -498,7 +543,7 @@ describe('rotas públicas (não exigem login)', () => {
   it('se a gravação falhar depois do upload, apaga as imagens (sem arquivo órfão)', async () => {
     mocks.list.mockReturnValue({ data: [comida], error: null });
     mocks.rpc.mockImplementation((fn: string) =>
-      fn === 'check_and_increment_ip_limit'
+      fn === 'check_and_increment_daily_limit'
         ? Promise.resolve({ data: true, error: null })
         : Promise.resolve({ data: null, error: { code: '23505', message: 'duplicate' } })
     );

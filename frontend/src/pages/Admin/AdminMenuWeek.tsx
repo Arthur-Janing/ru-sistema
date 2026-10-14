@@ -86,23 +86,20 @@ function sameDraft(a: Draft, b: Draft) {
   );
 }
 
-// Preferência do painel: jantar repete o almoço (o normal no RU)
-const MIRROR_KEY = 'ru_sistema_admin_jantar_igual_almoco';
+// "Jantar igual ao almoço" por dia (`date` -> ligado?). No RU o jantar costuma
+// repetir o almoço, então começa ligado — menos no dia que já tem um jantar
+// cadastrado diferente do almoço, para não esconder (nem sobrescrever) esse
+// jantar sem o admin ver.
+type MirrorMap = Record<string, boolean>;
 
-function loadMirrorPreference(): boolean {
-  try {
-    return localStorage.getItem(MIRROR_KEY) !== 'nao';
-  } catch {
-    return true;
-  }
-}
-
-function saveMirrorPreference(value: boolean) {
-  try {
-    localStorage.setItem(MIRROR_KEY, value ? 'sim' : 'nao');
-  } catch {
-    // sem localStorage: só não lembra
-  }
+function mirrorFromDrafts(days: string[], map: DraftMap): MirrorMap {
+  return Object.fromEntries(
+    days.map((date) => {
+      const dinner = map[keyOf(date, 'jantar')] ?? EMPTY;
+      const lunch = map[keyOf(date, 'almoco')] ?? EMPTY;
+      return [date, dinner.mainDish.trim() === '' || sameDraft(dinner, lunch)];
+    })
+  );
 }
 
 interface Props {
@@ -127,8 +124,8 @@ export function AdminMenuWeek({ onSaved }: Props) {
   const [copying, setCopying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  // jantar igual ao almoço: esconde a linha do jantar e grava a cópia do almoço
-  const [dinnerSameAsLunch, setDinnerSameAsLunch] = useState(loadMirrorPreference);
+  // por dia: jantar igual ao almoço esconde a linha do jantar e grava a cópia do almoço
+  const [mirror, setMirror] = useState<MirrorMap>({});
   // lista padrão de itens fixos ("Configurações"), base do "Ajustar itens fixos"
   const [defaultFixedItems, setDefaultFixedItems] = useState<string[]>([]);
 
@@ -157,8 +154,11 @@ export function AdminMenuWeek({ onSaved }: Props) {
       .get<MenuEntry[]>(`/menu?from=${from}&to=${to}`)
       .then((data) => {
         if (cancelled) return;
+        const weekDays = weekRange(from).days;
+        const loadedDrafts = draftsFromEntries(weekDays, data);
         setEntries(data);
-        setDraft(draftsFromEntries(weekRange(from).days, data));
+        setDraft(loadedDrafts);
+        setMirror(mirrorFromDrafts(weekDays, loadedDrafts));
       })
       .catch((err) => {
         if (!cancelled) {
@@ -179,15 +179,15 @@ export function AdminMenuWeek({ onSaved }: Props) {
   // conseguia preservar junto com o rascunho efetivo abaixo)
   const loaded = draftsFromEntries(weekRange(from).days, entries);
 
-  // com "jantar igual ao almoço", o rascunho do jantar é o do almoço
-  const effectiveDraft: DraftMap = dinnerSameAsLunch
-    ? {
-        ...draft,
-        ...Object.fromEntries(
-          days.map((date) => [keyOf(date, 'jantar'), draft[keyOf(date, 'almoco')] ?? EMPTY])
-        ),
-      }
-    : draft;
+  // nos dias com "jantar igual ao almoço", o rascunho do jantar é o do almoço
+  const effectiveDraft: DraftMap = {
+    ...draft,
+    ...Object.fromEntries(
+      days
+        .filter((date) => mirror[date] ?? true)
+        .map((date) => [keyOf(date, 'jantar'), draft[keyOf(date, 'almoco')] ?? EMPTY])
+    ),
+  };
 
   const changed = Object.entries(effectiveDraft).filter(
     ([k, d]) => !sameDraft(d, loaded[k] ?? EMPTY)
@@ -269,6 +269,13 @@ export function AdminMenuWeek({ onSaved }: Props) {
       }
 
       setDraft(next);
+      // dia que veio com jantar diferente do almoço aparece com o jantar à mostra
+      setMirror((current) => {
+        const fromCopy = mirrorFromDrafts(days, next);
+        return Object.fromEntries(
+          days.map((date) => [date, (current[date] ?? true) && fromCopy[date]])
+        );
+      });
       setSuccess(
         filled > 0
           ? `${filled} ${filled === 1 ? 'refeição preenchida' : 'refeições preenchidas'} com a semana anterior. Revise e salve.`
@@ -319,24 +326,13 @@ export function AdminMenuWeek({ onSaved }: Props) {
         </button>
       </div>
 
-      <label className="checkbox-field" htmlFor="week-mirror-dinner">
-        <input
-          id="week-mirror-dinner"
-          type="checkbox"
-          checked={dinnerSameAsLunch}
-          onChange={(e) => {
-            setDinnerSameAsLunch(e.target.checked);
-            saveMirrorPreference(e.target.checked);
-          }}
-        />
-        Jantar com o mesmo cardápio do almoço
-      </label>
-
       <p className="muted">
         Preencha o prato principal de cada refeição e marque lácteos, glúten e origem animal como no
-        quadro do RU (guarnição, saladas e sobremesa são opcionais). Só o que você alterar é
-        enviado. Os itens fixos de todo dia ficam em “Configurações” — use “Ajustar itens fixos”
-        quando uma refeição tiver lista diferente; a informação nutricional fica em “Uma refeição”.
+        quadro do RU (guarnição, saladas e sobremesa são opcionais). Em cada dia, “Jantar igual ao
+        almoço” grava o jantar como cópia do almoço — desligue no dia em que o jantar for diferente.
+        Só o que você alterar é enviado. Os itens fixos de todo dia ficam em “Configurações” — use
+        “Ajustar itens fixos” quando uma refeição tiver lista diferente; a informação nutricional
+        fica em “Uma refeição”.
       </p>
 
       {loading ? (
@@ -346,101 +342,124 @@ export function AdminMenuWeek({ onSaved }: Props) {
         </div>
       ) : (
         <div className="week-editor">
-          {days.map((date) => (
-            <section
-              key={date}
-              className={`panel week-day${date === today ? ' week-day--today' : ''}`}
-              aria-labelledby={`week-day-${date}`}
-            >
-              <h3 id={`week-day-${date}`} className="week-day__title">
-                {formatWeekdayLong(date)}{' '}
-                <span className="muted" style={{ textTransform: 'none' }}>
-                  · {formatDatePtBr(date)}
-                  {date === today ? ' · hoje' : ''}
-                </span>
-              </h3>
-              <div className="week-day__meals">
-                {MEALS.filter((meal) => !(dinnerSameAsLunch && meal === 'jantar')).map((meal) => {
-                  const k = keyOf(date, meal);
-                  const d = draft[k] ?? EMPTY;
-                  const label = `${MEAL_LABELS[meal]} de ${formatDatePtBr(date)}`;
-                  const idPrefix = `week-${date}-${meal}`;
-                  return (
-                    <div key={meal} className="week-meal">
-                      <span className={`week-meal__name meal-tone--${meal}`}>
-                        <MealIcon meal={meal} size={16} />
-                        {MEAL_LABELS[meal]}
-                      </span>
-                      <div className="week-meal__cell">
+          {days.map((date) => {
+            const dinnerSameAsLunch = mirror[date] ?? true;
+            return (
+              <section
+                key={date}
+                className={`panel week-day${date === today ? ' week-day--today' : ''}`}
+                aria-labelledby={`week-day-${date}`}
+              >
+                <div className="week-day__head">
+                  <h3 id={`week-day-${date}`} className="week-day__title">
+                    {formatWeekdayLong(date)}{' '}
+                    <span className="muted" style={{ textTransform: 'none' }}>
+                      · {formatDatePtBr(date)}
+                      {date === today ? ' · hoje' : ''}
+                    </span>
+                  </h3>
+                  <label
+                    className="checkbox-field week-day__mirror"
+                    htmlFor={`week-mirror-${date}`}
+                  >
+                    <input
+                      id={`week-mirror-${date}`}
+                      type="checkbox"
+                      aria-label={`Jantar igual ao almoço — ${formatDatePtBr(date)}`}
+                      checked={dinnerSameAsLunch}
+                      onChange={(e) => {
+                        setSuccess(null);
+                        setMirror((current) => ({ ...current, [date]: e.target.checked }));
+                      }}
+                    />
+                    Jantar igual ao almoço
+                  </label>
+                </div>
+                <div className="week-day__meals">
+                  {MEALS.filter((meal) => !(dinnerSameAsLunch && meal === 'jantar')).map((meal) => {
+                    const k = keyOf(date, meal);
+                    const d = draft[k] ?? EMPTY;
+                    const label = `${MEAL_LABELS[meal]} de ${formatDatePtBr(date)}`;
+                    const idPrefix = `week-${date}-${meal}`;
+                    return (
+                      <div key={meal} className="week-meal">
+                        <span className={`week-meal__name meal-tone--${meal}`}>
+                          <MealIcon meal={meal} size={16} />
+                          {MEAL_LABELS[meal]}
+                        </span>
+                        <div className="week-meal__cell">
+                          <input
+                            className="input"
+                            aria-label={`Prato principal — ${label}`}
+                            placeholder="Prato principal"
+                            maxLength={200}
+                            value={d.mainDish}
+                            onChange={(e) => update(k, { mainDish: e.target.value })}
+                          />
+                          {d.mainDish.trim() !== '' && (
+                            <FlagFields
+                              idPrefix={`${idPrefix}-main`}
+                              flags={d.mainFlags}
+                              onChange={(flags) => update(k, { mainFlags: flags as DishFlags })}
+                            />
+                          )}
+                        </div>
+                        <div className="week-meal__cell">
+                          <input
+                            className="input"
+                            aria-label={`Guarnição — ${label}`}
+                            placeholder="Guarnição"
+                            maxLength={200}
+                            value={d.garnish}
+                            onChange={(e) => update(k, { garnish: e.target.value })}
+                          />
+                          {d.garnish.trim() !== '' && (
+                            <FlagFields
+                              idPrefix={`${idPrefix}-garnish`}
+                              flags={d.garnishFlags}
+                              withAnimalOrigin
+                              onChange={(flags) =>
+                                update(k, { garnishFlags: flags as GarnishFlags })
+                              }
+                            />
+                          )}
+                        </div>
                         <input
                           className="input"
-                          aria-label={`Prato principal — ${label}`}
-                          placeholder="Prato principal"
+                          aria-label={`Saladas — ${label}`}
+                          placeholder="Saladas"
                           maxLength={200}
-                          value={d.mainDish}
-                          onChange={(e) => update(k, { mainDish: e.target.value })}
+                          value={d.salads}
+                          onChange={(e) => update(k, { salads: e.target.value })}
+                        />
+                        <input
+                          className="input"
+                          aria-label={`Sobremesa — ${label}`}
+                          placeholder="Sobremesa"
+                          maxLength={200}
+                          value={d.dessert}
+                          onChange={(e) => update(k, { dessert: e.target.value })}
                         />
                         {d.mainDish.trim() !== '' && (
-                          <FlagFields
-                            idPrefix={`${idPrefix}-main`}
-                            flags={d.mainFlags}
-                            onChange={(flags) => update(k, { mainFlags: flags as DishFlags })}
+                          <FixedItemsField
+                            id={`${idPrefix}-fixed-items`}
+                            label={label}
+                            value={d.fixedItems}
+                            defaultItems={defaultFixedItems}
+                            compact
+                            onChange={(fixedItems) => update(k, { fixedItems })}
                           />
                         )}
                       </div>
-                      <div className="week-meal__cell">
-                        <input
-                          className="input"
-                          aria-label={`Guarnição — ${label}`}
-                          placeholder="Guarnição"
-                          maxLength={200}
-                          value={d.garnish}
-                          onChange={(e) => update(k, { garnish: e.target.value })}
-                        />
-                        {d.garnish.trim() !== '' && (
-                          <FlagFields
-                            idPrefix={`${idPrefix}-garnish`}
-                            flags={d.garnishFlags}
-                            withAnimalOrigin
-                            onChange={(flags) => update(k, { garnishFlags: flags as GarnishFlags })}
-                          />
-                        )}
-                      </div>
-                      <input
-                        className="input"
-                        aria-label={`Saladas — ${label}`}
-                        placeholder="Saladas"
-                        maxLength={200}
-                        value={d.salads}
-                        onChange={(e) => update(k, { salads: e.target.value })}
-                      />
-                      <input
-                        className="input"
-                        aria-label={`Sobremesa — ${label}`}
-                        placeholder="Sobremesa"
-                        maxLength={200}
-                        value={d.dessert}
-                        onChange={(e) => update(k, { dessert: e.target.value })}
-                      />
-                      {d.mainDish.trim() !== '' && (
-                        <FixedItemsField
-                          id={`${idPrefix}-fixed-items`}
-                          label={label}
-                          value={d.fixedItems}
-                          defaultItems={defaultFixedItems}
-                          compact
-                          onChange={(fixedItems) => update(k, { fixedItems })}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-                {dinnerSameAsLunch && (
-                  <p className="muted small">Jantar: mesmo cardápio do almoço.</p>
-                )}
-              </div>
-            </section>
-          ))}
+                    );
+                  })}
+                  {dinnerSameAsLunch && (
+                    <p className="muted small">Jantar: mesmo cardápio do almoço.</p>
+                  )}
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
 

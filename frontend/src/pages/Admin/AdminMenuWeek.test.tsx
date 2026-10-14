@@ -25,6 +25,8 @@ vi.mock('../../lib/api', async (importOriginal) => ({
 const week = weekRange(todayISO());
 const monday = week.days[0];
 const mondayLabel = formatDatePtBr(monday);
+// toggle "jantar igual ao almoço" de um dia
+const mirrorOf = (date: string) => `Jantar igual ao almoço — ${formatDatePtBr(date)}`;
 
 function entry(overrides: Partial<MenuEntry>): MenuEntry {
   return {
@@ -51,7 +53,6 @@ function entry(overrides: Partial<MenuEntry>): MenuEntry {
 describe('AdminMenuWeek', () => {
   beforeEach(() => {
     get.mockReset();
-    localStorage.clear(); // preferência "jantar igual ao almoço" não vaza entre testes
     post.mockReset();
     get.mockResolvedValue([]);
   });
@@ -62,23 +63,53 @@ describe('AdminMenuWeek', () => {
 
     expect(await screen.findByText(`${formatDatePtBr(week.from)} a ${formatDatePtBr(week.to)}`));
     expect(get).toHaveBeenCalledWith(`/menu?from=${week.from}&to=${week.to}`);
-    // jantar igual ao almoço (padrão): 7 dias × café + almoço
+    // jantar igual ao almoço (padrão em cada dia): 7 dias × café + almoço
     expect(screen.getAllByPlaceholderText('Prato principal')).toHaveLength(14);
     expect(screen.getAllByText('Jantar: mesmo cardápio do almoço.')).toHaveLength(7);
+    for (const date of week.days) {
+      expect((screen.getByLabelText(mirrorOf(date)) as HTMLInputElement).checked).toBe(true);
+    }
     expect(
       (screen.getByRole('button', { name: 'Salvar semana' }) as HTMLButtonElement).disabled
     ).toBe(true);
   });
 
-  it('desligando "jantar igual ao almoço" aparecem as 21 refeições', async () => {
+  it('desligando "jantar igual ao almoço" em um dia aparece só o jantar daquele dia', async () => {
     const user = userEvent.setup();
     render(<AdminMenuWeek />);
     await screen.findAllByPlaceholderText('Prato principal');
 
-    await user.click(screen.getByLabelText('Jantar com o mesmo cardápio do almoço'));
+    await user.click(screen.getByLabelText(mirrorOf(monday)));
 
-    expect(screen.getAllByPlaceholderText('Prato principal')).toHaveLength(21);
-    expect(screen.queryByText('Jantar: mesmo cardápio do almoço.')).toBeNull();
+    expect(screen.getAllByPlaceholderText('Prato principal')).toHaveLength(15);
+    expect(screen.getByLabelText(`Prato principal — Jantar de ${mondayLabel}`)).toBeTruthy();
+    expect(screen.getAllByText('Jantar: mesmo cardápio do almoço.')).toHaveLength(6);
+
+    // religando, o jantar volta a seguir o almoço
+    await user.click(screen.getByLabelText(mirrorOf(monday)));
+    expect(screen.getAllByPlaceholderText('Prato principal')).toHaveLength(14);
+  });
+
+  it('dia com jantar cadastrado diferente do almoço já começa com o toggle desligado', async () => {
+    const tuesday = week.days[1];
+    get.mockResolvedValue([
+      entry({ meal: 'almoco', main_dish: 'Frango' }),
+      entry({ id: 'e2', meal: 'jantar', main_dish: 'Sopa', garnish: null }),
+      // terça: jantar igual ao almoço -> toggle ligado
+      entry({ id: 'e3', date: tuesday, meal: 'almoco', main_dish: 'Peixe' }),
+      entry({ id: 'e4', date: tuesday, meal: 'jantar', main_dish: 'Peixe' }),
+    ]);
+    render(<AdminMenuWeek />);
+    await screen.findByDisplayValue('Frango');
+
+    expect((screen.getByLabelText(mirrorOf(monday)) as HTMLInputElement).checked).toBe(false);
+    expect(
+      (screen.getByLabelText(`Prato principal — Jantar de ${mondayLabel}`) as HTMLInputElement)
+        .value
+    ).toBe('Sopa');
+    expect((screen.getByLabelText(mirrorOf(tuesday)) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getAllByText('Jantar: mesmo cardápio do almoço.')).toHaveLength(6);
+    expect(screen.getByText('Nenhuma alteração para salvar.')).toBeTruthy();
   });
 
   it('envia só as refeições alteradas, em lote, com as marcações e o jantar igual ao almoço', async () => {
@@ -177,7 +208,7 @@ describe('AdminMenuWeek', () => {
     const user = userEvent.setup();
     render(<AdminMenuWeek />);
     await screen.findAllByPlaceholderText('Prato principal');
-    await user.click(screen.getByLabelText('Jantar com o mesmo cardápio do almoço'));
+    await user.click(screen.getByLabelText(mirrorOf(monday)));
 
     const label = `Almoço de ${mondayLabel}`;
     // o botão só aparece com prato preenchido
@@ -211,7 +242,7 @@ describe('AdminMenuWeek', () => {
     const field = (await screen.findByLabelText(`Itens fixos — ${label}`)) as HTMLTextAreaElement;
     expect(field.value).toBe('Feijão preto');
     // com "jantar igual ao almoço" o jantar (não cadastrado) já contaria como alterado
-    await user.click(screen.getByLabelText('Jantar com o mesmo cardápio do almoço'));
+    await user.click(screen.getByLabelText(mirrorOf(monday)));
     expect(screen.getByText('Nenhuma alteração para salvar.')).toBeTruthy();
 
     await user.click(
