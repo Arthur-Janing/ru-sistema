@@ -293,6 +293,203 @@ describe('buildReport', () => {
     const r = buildReport(rows, [comida, inativa], { from: '2026-09-01', to: '2026-09-30' });
     expect(r.questions.map((q) => q.id)).toEqual(['comida']);
   });
+
+  // ---------- Recortes do dashboard (RF09/RF11) ----------
+
+  // sem "experiencia_geral" respondida nas linhas, o foco cai na primeira
+  // pergunta de escala ativa (comida)
+  it('recorte por refeição com a pergunta foco', () => {
+    const geralAtiva = question({ id: 'geral', code: 'experiencia_geral' });
+    const r = buildReport(
+      [
+        row({ id: 'a', meal: 'cafe', evaluation_answers: [answer('geral', 'bom')] }),
+        row({ id: 'b', meal: 'almoco', evaluation_answers: [answer('geral', 'pessimo')] }),
+        row({ id: 'c', meal: 'almoco', evaluation_answers: [answer('comida', 'otimo')] }),
+      ],
+      [comida, geralAtiva],
+      { from: '2026-09-01', to: '2026-09-30' }
+    );
+    expect(r.focusQuestionId).toBe('geral');
+    expect(r.byMeal).toEqual([
+      { meal: 'cafe', evaluations: 1, answered: 1, average: 4, negatives: 0 },
+      { meal: 'almoco', evaluations: 2, answered: 1, average: 1, negatives: 1 },
+    ]);
+  });
+
+  it('o filtro de indicador vira a pergunta foco dos recortes', () => {
+    const r = buildReport(rows, [comida, cardapio, geral], {
+      from: '2026-09-01',
+      to: '2026-09-30',
+      questionId: 'cardapio',
+    });
+    expect(r.focusQuestionId).toBe('cardapio');
+    expect(r.byMeal).toEqual([
+      { meal: 'almoco', evaluations: 3, answered: 2, average: 0.5, negatives: 1 },
+    ]);
+  });
+
+  it('recorte por dia da semana, com o detalhe por refeição', () => {
+    // 10/09/2026 é quinta (4); 13/09/2026 é domingo (0)
+    const r = buildReport(
+      [
+        row({ id: 'a', meal_date: '2026-09-10', evaluation_answers: [answer('comida', 'bom')] }),
+        row({
+          id: 'b',
+          meal_date: '2026-09-10',
+          meal: 'jantar',
+          evaluation_answers: [answer('comida', 'ruim')],
+        }),
+        row({ id: 'c', meal_date: '2026-09-13', evaluation_answers: [answer('comida', 'otimo')] }),
+      ],
+      [comida],
+      { from: '2026-09-01', to: '2026-09-30' }
+    );
+    expect(r.byWeekday).toEqual([
+      {
+        weekday: 0,
+        evaluations: 1,
+        answered: 1,
+        average: 5,
+        negatives: 0,
+        meals: { almoco: { evaluations: 1, answered: 1, average: 5, negatives: 0 } },
+      },
+      {
+        weekday: 4,
+        evaluations: 2,
+        answered: 2,
+        average: 3,
+        negatives: 1,
+        meals: {
+          almoco: { evaluations: 1, answered: 1, average: 4, negatives: 0 },
+          jantar: { evaluations: 1, answered: 1, average: 2, negatives: 1 },
+        },
+      },
+    ]);
+  });
+
+  it('cruza as avaliações com o prato servido na mesma data e refeição', () => {
+    const menu = [
+      { date: '2026-09-10', meal: 'almoco' as const, main_dish: 'Frango assado' },
+      { date: '2026-09-11', meal: 'almoco' as const, main_dish: '  frango assado ' },
+      { date: '2026-09-12', meal: 'almoco' as const, main_dish: 'Feijoada' },
+      { date: '2026-09-10', meal: 'jantar' as const, main_dish: 'Lasanha' },
+    ];
+    const r = buildReport(
+      rows,
+      [comida, cardapio, geral],
+      { from: '2026-09-01', to: '2026-09-30' },
+      menu
+    );
+
+    // pratos iguais com caixa/espaço diferentes são o mesmo prato; a
+    // feijoada foi servida mas ninguém avaliou, então não entra
+    expect(r.dishes.questionId).toBe('comida');
+    expect(r.dishes.items).toEqual([
+      {
+        mainDish: 'Frango assado',
+        servings: 2,
+        evaluations: 3,
+        answered: 3,
+        average: 2.67,
+        negatives: 2,
+      },
+    ]);
+  });
+
+  it('o filtro de refeição deixa de fora os pratos das outras refeições', () => {
+    const menu = [
+      { date: '2026-09-10', meal: 'jantar' as const, main_dish: 'Lasanha' },
+      { date: '2026-09-10', meal: 'almoco' as const, main_dish: 'Frango' },
+    ];
+    const r = buildReport(
+      rows,
+      [comida],
+      { from: '2026-09-01', to: '2026-09-30', meal: 'jantar' },
+      menu
+    );
+    expect(r.dishes.items).toEqual([]);
+  });
+
+  it('andamento das denúncias e tempo médio de resolução', () => {
+    const r = buildReport(
+      [
+        row({ id: 'a', comment: 'x', comment_kind: 'denuncia' }),
+        row({
+          id: 'b',
+          comment: 'y',
+          comment_kind: 'denuncia',
+          treatment_status: 'em_apuracao',
+          evaluation_attachments: [{ id: 'f', storage_path: 'p', content_type: 'image/jpeg' }],
+        }),
+        row({
+          id: 'c',
+          comment: 'z',
+          comment_kind: 'denuncia',
+          treatment_status: 'resolvida',
+          created_at: '2026-09-10T12:00:00Z',
+          treatment_updated_at: '2026-09-13T00:00:00Z',
+        }),
+        row({ id: 'd', comment: 'elogio', comment_kind: 'comentario' }),
+      ],
+      [comida],
+      { from: '2026-09-01', to: '2026-09-30' }
+    );
+    expect(r.treatment).toEqual({
+      recebida: 1,
+      em_apuracao: 1,
+      resolvida: 1,
+      averageResolutionDays: 2.5,
+      withAttachments: 1,
+    });
+    expect(r.reports).toBe(3);
+    expect(r.reportsOpen).toBe(2);
+  });
+
+  it('participação: fotos, resposta no mesmo dia e perguntas por avaliação', () => {
+    const r = buildReport(
+      [
+        row({
+          id: 'a',
+          meal_date: '2026-09-10',
+          created_at: '2026-09-10T15:00:00Z', // 12h em Araranguá, mesmo dia
+          evaluation_answers: [answer('comida', 'bom'), answer('geral', 'bom')],
+          evaluation_attachments: [
+            { id: 'f1', storage_path: 'p1', content_type: 'image/jpeg' },
+            { id: 'f2', storage_path: 'p2', content_type: 'image/jpeg' },
+          ],
+        }),
+        row({
+          id: 'b',
+          meal_date: '2026-09-10',
+          created_at: '2026-09-11T02:30:00Z', // 23h30 do dia 10 em Araranguá
+          evaluation_answers: [answer('geral', 'bom')],
+        }),
+        row({
+          id: 'c',
+          meal_date: '2026-09-10',
+          created_at: '2026-09-11T12:00:00Z', // dia seguinte
+          evaluation_answers: [answer('geral', 'bom')],
+        }),
+      ],
+      [comida, geral],
+      { from: '2026-09-01', to: '2026-09-30' }
+    );
+    expect(r.participation).toEqual({
+      withAttachments: 1,
+      attachments: 2,
+      sameDay: 2,
+      answersPerEvaluation: 1.33,
+    });
+  });
+
+  it('sem avaliações, os recortes saem vazios e as médias nulas', () => {
+    const r = buildReport([], [comida], { from: '2026-09-01', to: '2026-09-30' });
+    expect(r.byMeal).toEqual([]);
+    expect(r.byWeekday).toEqual([]);
+    expect(r.dishes.items).toEqual([]);
+    expect(r.treatment.averageResolutionDays).toBeNull();
+    expect(r.participation.answersPerEvaluation).toBeNull();
+  });
 });
 
 describe('filterEvaluations', () => {
