@@ -1,4 +1,4 @@
-import { ClipboardList, Star, ShieldCheck } from 'lucide-react';
+import { ClipboardList, CreditCard, Star, ShieldCheck } from 'lucide-react';
 import type { Tab } from '../App';
 
 interface NavBarProps {
@@ -18,6 +18,12 @@ const ITEMS: { id: Tab; label: string; hint: string; icon: typeof ClipboardList 
     label: 'Avaliar / Denunciar',
     hint: 'Anônimo, em menos de um minuto',
     icon: Star,
+  },
+  {
+    id: 'recarga',
+    label: 'Recarga',
+    hint: 'Créditos do cartão, no app.ufsc.br',
+    icon: CreditCard,
   },
   { id: 'admin', label: 'Admin', hint: 'Painel da gestão do RU', icon: ShieldCheck },
 ];
