@@ -52,7 +52,11 @@ export function useMenuNotifications() {
 
   const dismiss = useCallback(() => {
     if (latestUpdate) {
-      localStorage.setItem(STORAGE_KEY, latestUpdate);
+      try {
+        localStorage.setItem(STORAGE_KEY, latestUpdate);
+      } catch {
+        // sem storage: o aviso some agora e pode voltar no próximo polling
+      }
     }
     setHasNewMenu(false);
   }, [latestUpdate]);

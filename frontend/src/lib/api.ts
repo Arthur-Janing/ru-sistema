@@ -211,5 +211,7 @@ export async function downloadAuthenticated(path: string, filename: string) {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  // revogar no mesmo instante do clique cancela o download em alguns
+  // navegadores (Safari/iOS, Firefox antigo): libera a memória depois
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

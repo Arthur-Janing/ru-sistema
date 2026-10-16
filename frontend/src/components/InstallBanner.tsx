@@ -4,6 +4,7 @@ import {
   Ellipsis,
   EllipsisVertical,
   Menu,
+  MonitorDown,
   Share,
   Smartphone,
   SquarePlus,
@@ -30,11 +31,18 @@ export function InstallBanner({ mode, guide, onInstall, onDismiss }: InstallBann
   return (
     <div role="region" aria-label="Instalar o aplicativo" className="banner banner--install">
       <div className="banner__text">
-        <Smartphone size={18} aria-hidden="true" />
+        {guide ? (
+          <Smartphone size={18} aria-hidden="true" />
+        ) : (
+          <MonitorDown size={18} aria-hidden="true" />
+        )}
         <span>
           {guide === 'in-app'
             ? 'Abra no navegador para instalar o RU Sistema'
-            : 'Instale o RU Sistema na tela inicial do celular'}
+            : guide
+              ? 'Instale o RU Sistema na tela inicial do celular'
+              : // sem guia = computador (Chrome/Edge oferecem instalar como app)
+                'Instale o RU Sistema como aplicativo neste computador'}
         </span>
       </div>
 

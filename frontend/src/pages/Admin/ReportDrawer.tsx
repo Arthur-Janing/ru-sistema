@@ -142,11 +142,14 @@ export function ReportDrawer({
     try {
       const result = await api.patch<ReportTreatment>(`/evaluations/${row.id}/treatment`, update);
       onSaved(row.id, result);
-      setStatus(result.status);
-      setPriority(result.priority);
-      setCategory(result.category ?? '');
-      setAssigneeId(result.assignee?.id ?? '');
-      setNote('');
+      // só o que foi enviado volta ao que o servidor gravou: antes, "Assumir"
+      // apagava a anotação já digitada (e desfazia prioridade/categoria
+      // escolhidas) sem salvar nada disso
+      if (update.status !== undefined) setStatus(result.status);
+      if (update.priority !== undefined) setPriority(result.priority);
+      if (update.category !== undefined) setCategory(result.category ?? '');
+      if (update.assigneeId !== undefined) setAssigneeId(result.assignee?.id ?? '');
+      if (update.note !== undefined) setNote('');
       setSaved(true);
       setEventsVersion((v) => v + 1);
     } catch (err) {

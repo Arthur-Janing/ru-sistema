@@ -117,4 +117,36 @@ describe('AdminNotifications', () => {
     expect(del).toHaveBeenCalledWith('/notifications/n1');
     expect(screen.queryByRole('button', { name: 'Remover aviso "RU fechado"' })).toBeNull();
   });
+
+  it('"Em vigor" segue o sino do app: sem data, só os últimos 30 dias', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-16T12:00:00Z'));
+    try {
+      get.mockResolvedValue({
+        notifications: [
+          { ...enviado, id: 'a', title: 'Sem data, recente', createdAt: '2026-10-10T12:00:00Z' },
+          { ...enviado, id: 'b', title: 'Sem data, antigo', createdAt: '2026-08-01T12:00:00Z' },
+          {
+            ...enviado,
+            id: 'c',
+            title: 'Com data longa',
+            createdAt: '2026-08-01T12:00:00Z',
+            expiresAt: '2026-12-01T02:59:59Z',
+          },
+        ],
+        push: { enabled: false, subscribers: 0 },
+      });
+      render(<AdminNotifications />);
+
+      const badge = async (title: string) =>
+        (await screen.findByText(title)).closest('li')?.querySelector('.badge:last-of-type')
+          ?.textContent;
+      expect(await badge('Sem data, recente')).toBe('Em vigor');
+      // antes: "Em vigor" para sempre, mesmo já fora do sino
+      expect(await badge('Sem data, antigo')).toBe('Vencido');
+      expect(await badge('Com data longa')).toBe('Em vigor');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

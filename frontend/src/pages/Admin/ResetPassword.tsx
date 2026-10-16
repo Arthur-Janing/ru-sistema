@@ -117,3 +117,36 @@ export function ResetPassword({ accessToken, onDone }: ResetPasswordProps) {
     </div>
   );
 }
+
+// RF12 — link de redefinição que o Supabase recusou (vencido ou já usado):
+// ele volta para o app com #error_code=... no lugar do token. Antes a pessoa
+// caía no cardápio sem nenhuma explicação.
+export function ResetLinkInvalid({ onDone }: { onDone: () => void }) {
+  return (
+    <div className="auth">
+      <header className="auth__head">
+        <span className="brand-mark brand-mark--lg" aria-hidden="true">
+          RU
+        </span>
+        <span className="eyebrow eyebrow--blue">RU Sistema · Painel</span>
+        <h1>Link expirado</h1>
+        <p className="muted">Este link de redefinição de senha não vale mais.</p>
+      </header>
+
+      <div className="panel panel--accent stack">
+        <p className="notice notice--error">
+          <TriangleAlert size={18} />O link vale por pouco tempo e só pode ser usado uma vez — às
+          vezes o próprio serviço de e-mail abre o link para checar se é seguro, e isso já conta
+          como uso.
+        </p>
+        <p>
+          Peça um novo em <strong>Esqueci minha senha</strong>, na tela de login do painel, e abra o
+          link assim que ele chegar.
+        </p>
+        <button type="button" className="btn btn-primary btn-block" onClick={onDone}>
+          Ir para o login
+        </button>
+      </div>
+    </div>
+  );
+}

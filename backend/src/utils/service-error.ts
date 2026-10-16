@@ -13,6 +13,11 @@ export class ServiceError extends Error {
   }
 }
 
+// Código do Postgres (invalid_text_representation) quando o id da URL nem é
+// um uuid ("abc" em DELETE /menu/abc): para quem chamou, é um registro que
+// não existe (404) — não uma falha do servidor (500 com log de erro).
+export const INVALID_ID = '22P02';
+
 // Handler padrão usado nos controllers: devolve o status/mensagem de um
 // ServiceError, ou 500 genérico para qualquer erro inesperado (logado no
 // console para investigação).

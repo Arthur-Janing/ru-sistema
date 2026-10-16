@@ -1,6 +1,6 @@
 import { createUserAuthClient, supabase } from '../lib/supabase';
 import { UserRole } from '../types/profile';
-import { ServiceError } from '../utils/service-error';
+import { INVALID_ID, ServiceError } from '../utils/service-error';
 
 export interface SignupInput {
   email: string;
@@ -181,6 +181,25 @@ export async function forgotPassword(email: string): Promise<void> {
   }
 }
 
+// Métodos de autenticação da sessão (claim "amr" do JWT do Supabase Auth:
+// [{ method: 'password' | 'otp' | ... }]). Só lido depois de getUser() ter
+// validado o token no Supabase; token que não decodifica devolve [].
+export function sessionAuthMethods(accessToken: string): string[] {
+  try {
+    const payload = JSON.parse(
+      Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8')
+    ) as { amr?: unknown };
+    if (!Array.isArray(payload.amr)) return [];
+    return payload.amr
+      .map((entry: unknown) =>
+        typeof entry === 'string' ? entry : (entry as { method?: unknown } | null)?.method
+      )
+      .filter((method): method is string => typeof method === 'string');
+  } catch {
+    return [];
+  }
+}
+
 // RF12 — troca a senha a partir do access_token de recuperação que o
 // Supabase manda no link do e-mail (ver forgotPassword acima). O frontend
 // nunca fala com o Supabase direto: ele só extrai o token da URL de retorno
@@ -190,6 +209,15 @@ export async function resetPassword(accessToken: string, newPassword: string): P
   const { data, error } = await supabase.auth.getUser(accessToken);
 
   if (error || !data?.user) {
+    throw new ServiceError(401, 'Link de redefinição inválido ou expirado');
+  }
+
+  // O link do e-mail abre uma sessão "otp"; a sessão do painel (login por
+  // senha, renovada sozinha pelo refresh_token) é "password". Sem esta
+  // checagem, qualquer access_token do painel servia aqui e trocava a senha
+  // sem a senha atual — justamente o que POST /auth/change-password exige
+  // para um aparelho destravado não virar troca de senha.
+  if (sessionAuthMethods(accessToken).includes('password')) {
     throw new ServiceError(401, 'Link de redefinição inválido ou expirado');
   }
 
@@ -336,6 +364,7 @@ export async function updateUserRole(id: string, role: UserRole): Promise<UserWi
     .maybeSingle();
 
   if (error) {
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Usuário não encontrado');
     console.error('Erro ao atualizar papel do usuário:', error);
     throw new ServiceError(500, 'Não foi possível atualizar o papel do usuário');
   }

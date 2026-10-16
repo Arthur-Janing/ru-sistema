@@ -81,6 +81,23 @@ describe('App — link de recuperação de senha', () => {
     expect(screen.getByText('RU Sistema')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Painel administrativo' })).toBeTruthy();
   });
+
+  it('link vencido (#error_code=otp_expired) explica o que houve e leva ao login', async () => {
+    // formato do redirecionamento de erro do Supabase Auth no fluxo implícito
+    window.location.hash =
+      '#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired';
+    const user = userEvent.setup();
+    render(<App />);
+
+    // antes: caía no cardápio, sem nenhuma explicação
+    expect(screen.getByRole('heading', { name: 'Link expirado' })).toBeTruthy();
+    expect(screen.queryByText('RU Sistema')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Ir para o login' }));
+
+    expect(window.location.hash).toBe('');
+    expect(screen.getByRole('heading', { name: 'Painel administrativo' })).toBeTruthy();
+  });
 });
 
 describe('App — abrir numa aba pela URL (RF15, clique na notificação push)', () => {

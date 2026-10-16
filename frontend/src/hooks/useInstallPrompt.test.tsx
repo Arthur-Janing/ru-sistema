@@ -146,6 +146,13 @@ describe('InstallBanner', () => {
     expect(onInstall).toHaveBeenCalled();
   });
 
+  it('no computador (sem guia) não fala em "celular"', () => {
+    render(<InstallBanner mode="prompt" guide={null} onInstall={vi.fn()} onDismiss={vi.fn()} />);
+
+    expect(screen.getByText('Instale o RU Sistema como aplicativo neste computador')).toBeTruthy();
+    expect(screen.queryByText(/celular/)).toBeNull();
+  });
+
   it('modo manual: "Como instalar" abre o passo a passo do navegador', async () => {
     render(
       <InstallBanner mode="manual" guide="ios-firefox" onInstall={vi.fn()} onDismiss={vi.fn()} />

@@ -20,7 +20,9 @@ import { AdminMenuWeek } from './AdminMenuWeek';
 import { FixedItemsField } from './FixedItemsField';
 
 const emptyForm = {
-  date: todayISO(),
+  // preenchida ao abrir a tela (todayISO() aqui seria o dia em que o módulo
+  // carregou — num PWA aberto desde ontem, o formulário começava em ontem)
+  date: '',
   meal: 'almoco' as Meal,
   mainDish: '',
   mainFlags: EMPTY_DISH_FLAGS,
@@ -99,7 +101,7 @@ export function AdminMenuManager() {
   const [mode, setMode] = useState<Mode>('uma');
   const [entries, setEntries] = useState<MenuEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [form, setForm] = useState(emptyForm);
+  const [form, setForm] = useState(() => ({ ...emptyForm, date: todayISO() }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);

@@ -50,7 +50,11 @@ export function useNotifications() {
     if (notifications.length === 0) return;
     // guarda só os ids ainda em vigor, para a lista não crescer para sempre
     const ids = notifications.map((n) => n.id);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
+    } catch {
+      // sem storage (aba anônima, bloqueio): vale só enquanto a página estiver aberta
+    }
     setReadIds(ids);
   }, [notifications]);
 
