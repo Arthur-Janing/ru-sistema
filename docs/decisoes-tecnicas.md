@@ -28,6 +28,16 @@ indevida naquele cenário. Custa pouco (algumas linhas de SQL por tabela) e
 reduz o dano de um erro de configuração futuro — em vez de depender só de
 "o backend está certo hoje" como única camada de proteção.
 
+**Policy filtra linha, não coluna (correção de 10/2026, `sql/020`).** A
+policy "usuário atualiza o próprio perfil" (`sql/001`) foi escrita para o
+usuário mudar só o próprio nome, mas o Supabase dá a `anon`/`authenticated`
+UPDATE em todas as colunas: qualquer conta criada em "Criar conta" podia
+mandar `{"role": "admin"}` para a própria linha de `profiles` direto no
+PostgREST (chave anônima + o próprio token) e virar admin. A `020` tira o
+UPDATE da tabela e devolve só `UPDATE (name)`. Regra para policies novas de
+escrita: conferir também o privilégio por coluna, não só a condição da
+policy.
+
 ## `unique(date, meal)` + upsert, em vez de checar existência antes de gravar
 
 `menu_entries` tem uma constraint `unique (date, meal)`, e
@@ -329,6 +339,15 @@ Vêm de fábrica: Ótimo a Péssimo, Sim/Não nas duas polaridades, Nota de 1 a
   faixas de pontuação forem diferentes, a média do período mistura as duas.
 - **Opção com resposta não se apaga, se desativa**; tipo em uso por alguma
   pergunta não se apaga (`on delete restrict`). Mesma regra das perguntas.
+- **Todo tipo mantém pelo menos 2 opções ativas e não repete texto**
+  (10/2026). Desativar/apagar a penúltima ativa deixava a pergunta com uma
+  opção só — ou nenhuma, e uma pergunta obrigatória desse tipo travava o
+  envio de qualquer avaliação; o backend recusa (400), e texto igual ao de
+  outra opção do tipo é 409. Como o painel salva cada mudança numa chamada
+  e o servidor confere as regras a cada uma, o editor ordena as chamadas:
+  primeiro o que não muda as contagens, depois inclusões e exclusões
+  intercaladas (antes as exclusões iam primeiro e trocar uma opção de um
+  Sim/Não era recusado), por último as desativações.
 - **Como ler a média vem da faixa do tipo**, não de um `kind`: faixa de até
   1 ponto (Sim/Não, 0–1) vira "% sem problema"; maior (1–5) vira "média de
   1 a 5". A faixa bom/atenção/ruim usa o mesmo corte proporcional (≥ 75 %
@@ -584,7 +603,10 @@ faz nada, o painel explica como instalar. A central de avisos funciona
 normalmente no Safari.
 
 **Validade e remoção.** O admin pode definir "exibir até" (fim do dia no
-horário de Brasília); sem data, o aviso fica no sino por 30 dias. Remover
+horário de Brasília); sem data, o aviso fica no sino por 30 dias. Com data,
+vale até ela mesmo depois de 30 dias (até 10/2026 o corte de 30 dias valia
+para todos e cortava antes da data escolhida); o "Em vigor" do painel usa o
+mesmo critério. Remover
 um aviso tira da central, mas **não apaga** a notificação que já chegou nos
 aparelhos — o painel avisa isso na confirmação.
 
@@ -637,6 +659,16 @@ recortes. Tudo sai de um único `GET /evaluations/report` (`buildReport` em
 `evaluation-rules.ts`, função pura testada sem banco), com os mesmos
 filtros de período, refeição e indicador. Nada precisa de identidade
 (RF14).
+
+**Consultas em páginas de 1000 (correção de 10/2026).** O PostgREST do
+Supabase devolve no máximo 1000 linhas por requisição ("Max rows" do
+projeto), mesmo com `.limit(5000)`. Com 1601 avaliações nos últimos 90
+dias, o dashboard desse período mostrava 1000 avaliações e índice 73,0 — o
+certo era 1601 e 72,1 —, e o histórico e o CSV também paravam em 1000, sem
+aviso. `evaluations.service.ts` (`fetchAllPages`) agora busca em páginas de
+1000, com a ordem desempatada por `id`, até o teto de 5000 avaliações por
+consulta. Se o "Max rows" do projeto for reduzido no painel do Supabase,
+`PAGE_SIZE` precisa acompanhar.
 
 **Tela principal x análises detalhadas.** A tela principal mostra só o
 que pede decisão, nesta ordem: 4 números (índice com meta, avaliações,
@@ -732,6 +764,19 @@ sabe a senha de hoje. A conferência usa o cliente descartável do login
 sobre o vazamento de sessão); a troca usa `auth.admin.updateUserById`, como
 na redefinição por e-mail. Passa pelo `authLimiter` (10 tentativas / 15
 min) porque confere senha, igual ao login.
+
+**A redefinição por e-mail só aceita o token do link (correção de
+10/2026).** `POST /auth/reset-password` aceitava qualquer access_token
+válido — inclusive o da sessão do painel, guardado no navegador —, o que
+derrubava a proteção acima: com o aparelho destravado, dava para trocar a
+senha sem a senha atual. O link do e-mail abre uma sessão cujo claim `amr`
+do Supabase Auth é `otp`; a do painel é `password` (e continua `password`
+depois de cada refresh). A rota agora recusa sessão `password` com o mesmo
+"link inválido ou expirado" (`sessionAuthMethods` em `auth.service.ts`).
+Quando o link vence ou já foi usado (alguns serviços de e-mail abrem o link
+para checar segurança, o que conta como uso), o Supabase volta para o app
+com `#error_code=otp_expired`; o app mostra "Link expirado" e leva ao login
+em vez de cair no cardápio sem explicação.
 
 ## Diálogos de confirmação próprios em vez de `confirm()`
 
