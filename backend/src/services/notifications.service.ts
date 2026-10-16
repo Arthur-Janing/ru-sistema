@@ -6,7 +6,7 @@ import {
   PublicNotification,
   PushSubscriptionInput,
 } from '../types/notification';
-import { ServiceError } from '../utils/service-error';
+import { INVALID_ID, ServiceError } from '../utils/service-error';
 
 // RF15 Notificações — o admin escreve um aviso; ele aparece na central de
 // avisos do app (GET /notifications, polling do frontend) e é disparado como
@@ -69,11 +69,15 @@ export async function listActiveNotifications(
 ): Promise<PublicNotification[]> {
   const since = new Date(now.getTime() - PUBLIC_WINDOW_DAYS * 24 * 60 * 60 * 1000);
 
+  // Com "exibir até", vale até essa data (mesmo depois de 30 dias); sem data,
+  // os últimos PUBLIC_WINDOW_DAYS. Antes o corte de 30 dias valia para todos e
+  // um aviso com validade mais longa sumia do sino antes da data escolhida.
   const { data, error } = await supabase
     .from('notifications')
     .select(NOTIFICATION_COLUMNS)
-    .gte('created_at', since.toISOString())
-    .or(`expires_at.is.null,expires_at.gt.${now.toISOString()}`)
+    .or(
+      `expires_at.gt.${now.toISOString()},and(expires_at.is.null,created_at.gte.${since.toISOString()})`
+    )
     .order('created_at', { ascending: false })
     .limit(PUBLIC_LIMIT);
 
@@ -262,6 +266,7 @@ export async function deleteNotification(id: string): Promise<void> {
     .maybeSingle();
 
   if (error) {
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Aviso não encontrado');
     console.error('Erro ao remover aviso:', error);
     throw new ServiceError(500, 'Não foi possível remover o aviso');
   }

@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { CreateMenuEntryInput, MenuEntry, MenuSettings } from '../types/menu';
-import { ServiceError } from '../utils/service-error';
+import { INVALID_ID, ServiceError } from '../utils/service-error';
 
 // Chaves em app_settings (sql/015) das configurações do cardápio.
 const SETTING_KEYS = {
@@ -180,6 +180,7 @@ export async function deleteMenuEntry(id: string): Promise<MenuEntry | null> {
     .maybeSingle();
 
   if (error) {
+    if (error.code === INVALID_ID) return null;
     console.error('Erro ao remover entrada de cardápio:', error);
     throw new ServiceError(500, 'Não foi possível remover a entrada de cardápio');
   }

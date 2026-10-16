@@ -3,7 +3,7 @@ import { Pencil, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import { ConfirmDialog } from '../../components/Dialog';
 import { api, ApiError } from '../../lib/api';
 import { formatScore } from '../../lib/evaluation';
-import type { AnswerType, Question } from '../../types';
+import type { AnswerOption, AnswerType, Question } from '../../types';
 
 // RF05/RF12 — tipos de resposta (escalas) editáveis pelo painel. Cada tipo
 // é um conjunto de opções com pontuação (para as médias) e a marcação
@@ -70,7 +70,24 @@ function validateDrafts(drafts: OptionDraft[]): string | null {
     if (labels.has(key)) return `Opção repetida: "${label}".`;
     labels.add(key);
   }
+  // com menos de 2 ativas a pergunta aparece no formulário com uma opção só
+  // (ou nenhuma, e uma pergunta obrigatória trava o envio) — o backend recusa
+  if (drafts.filter((d) => d.active).length < MIN_OPTIONS) {
+    return `Deixe pelo menos ${MIN_OPTIONS} opções ativas.`;
+  }
   return null;
+}
+
+// O que mudou numa opção que já existe (texto, pontuação, indica problema, ativa).
+function optionChanges(current: AnswerOption | undefined, draft: OptionDraft) {
+  const score = parseScore(draft.score) as number;
+  const label = draft.label.trim();
+  const changes: { label?: string; score?: number; negative?: boolean; active?: boolean } = {};
+  if (!current || current.label !== label) changes.label = label;
+  if (!current || current.score !== score) changes.score = score;
+  if (!current || current.negative !== draft.negative) changes.negative = draft.negative;
+  if (!current || current.active !== draft.active) changes.active = draft.active;
+  return changes;
 }
 
 interface Props {
@@ -216,9 +233,14 @@ function TypeCard({
     if (draft.id) setRemoved((list) => [...list, draft.id as string]);
   }
 
-  // Salva as diferenças em relação ao tipo atual: nome, opções alteradas,
-  // novas e removidas — cada uma na sua rota; o resultado da última chamada
-  // é o tipo completo.
+  // Salva as diferenças em relação ao tipo atual — nome, opções alteradas,
+  // novas e removidas —, cada uma na sua rota; o resultado da última chamada
+  // é o tipo completo. O servidor confere as regras a cada chamada (de 2 a 10
+  // opções, pelo menos 2 ativas), então a ordem importa: antes, as exclusões
+  // iam primeiro e trocar uma opção de um Sim/Não (excluir uma, incluir
+  // outra) era recusado, mesmo com o resultado final válido. Agora: primeiro
+  // o que não mexe nas contagens, depois inclusões e exclusões intercaladas e,
+  // por último, as desativações.
   async function save(e: FormEvent) {
     e.preventDefault();
     const validation = validateDrafts(drafts);
@@ -230,40 +252,81 @@ function TypeCard({
     setSaving(true);
 
     let latest = type;
+    // o que já foi feito, para "Salvar" de novo depois de uma falha no meio
+    // não recriar (duplicar) nem tentar excluir de novo
+    const createdIds = new Map<string, string>();
+    const removedIds = new Set<string>();
     try {
       const trimmedName = name.trim();
       if (trimmedName && trimmedName !== type.name) {
         latest = await api.patch<AnswerType>(`/answer-types/${type.id}`, { name: trimmedName });
       }
-      for (const id of removed) {
-        latest = await api.delete<AnswerType>(`/answer-types/options/${id}`);
-      }
+
+      const deactivations: { id: string; changes: ReturnType<typeof optionChanges> }[] = [];
       for (const draft of drafts) {
-        const score = parseScore(draft.score) as number;
-        const label = draft.label.trim();
-        if (!draft.id) {
-          latest = await api.post<AnswerType>(`/answer-types/${type.id}/options`, {
-            label,
-            score,
-            negative: draft.negative,
-          });
+        if (!draft.id) continue;
+        const changes = optionChanges(
+          type.options.find((o) => o.id === draft.id),
+          draft
+        );
+        if (Object.keys(changes).length === 0) continue;
+        if (changes.active === false) {
+          deactivations.push({ id: draft.id, changes });
           continue;
         }
-        const current = type.options.find((o) => o.id === draft.id);
-        const changes: Record<string, unknown> = {};
-        if (!current || current.label !== label) changes.label = label;
-        if (!current || current.score !== score) changes.score = score;
-        if (!current || current.negative !== draft.negative) changes.negative = draft.negative;
-        if (!current || current.active !== draft.active) changes.active = draft.active;
-        if (Object.keys(changes).length > 0) {
-          latest = await api.patch<AnswerType>(`/answer-types/options/${draft.id}`, changes);
+        latest = await api.patch<AnswerType>(`/answer-types/options/${draft.id}`, changes);
+      }
+
+      let total = latest.options.length;
+      let active = latest.options.filter((o) => o.active).length;
+      const toRemove = removed
+        .map((id) => ({ id, active: latest.options.find((o) => o.id === id)?.active ?? true }))
+        // inativas primeiro: tirá-las não mexe no mínimo de ativas
+        .sort((a, b) => Number(a.active) - Number(b.active));
+      const toAdd = drafts.filter((d) => !d.id);
+
+      while (toRemove.length > 0 || toAdd.length > 0) {
+        const next = toRemove[0];
+        const removeFirst =
+          next !== undefined &&
+          total > MIN_OPTIONS &&
+          (!next.active || ((toAdd.length === 0 || total >= MAX_OPTIONS) && active > MIN_OPTIONS));
+
+        if (!removeFirst && toAdd.length > 0) {
+          const draft = toAdd.shift() as OptionDraft;
+          const before = new Set(latest.options.map((o) => o.id));
+          latest = await api.post<AnswerType>(`/answer-types/${type.id}/options`, {
+            label: draft.label.trim(),
+            score: parseScore(draft.score),
+            negative: draft.negative,
+          });
+          const created = latest.options.find((o) => !before.has(o.id));
+          if (created) createdIds.set(draft.key, created.id);
+          total += 1;
+          active += 1;
+        } else {
+          const option = toRemove.shift() as { id: string; active: boolean };
+          latest = await api.delete<AnswerType>(`/answer-types/options/${option.id}`);
+          removedIds.add(option.id);
+          total -= 1;
+          if (option.active) active -= 1;
         }
       }
+
+      for (const { id, changes } of deactivations) {
+        latest = await api.patch<AnswerType>(`/answer-types/options/${id}`, changes);
+      }
+
       onSaved(latest);
       setEditing(false);
     } catch (err) {
-      // o que já foi salvo fica; o erro aparece e a edição continua aberta
+      // o que já foi salvo fica; o erro aparece e a edição continua aberta,
+      // com o rascunho apontando para o que já existe no servidor
       if (latest !== type) onSaved(latest);
+      setRemoved((list) => list.filter((id) => !removedIds.has(id)));
+      setDrafts((list) =>
+        list.map((d) => (createdIds.has(d.key) ? { ...d, id: createdIds.get(d.key) } : d))
+      );
       setFormError(errorMessage(err, 'Não foi possível salvar o tipo de resposta.'));
     } finally {
       setSaving(false);
@@ -409,10 +472,17 @@ function OptionEditor({
             />
             Indica problema
           </label>
-          <label className="checkbox-field">
+          {/* opção nova nasce ativa (o backend não cria opção desativada) —
+              desativar é para a que já existe; a caixa fica travada em vez
+              de sumir, para a linha não desalinhar das outras */}
+          <label
+            className="checkbox-field"
+            title={d.id ? undefined : 'Opção nova nasce ativa; desative depois de salvar'}
+          >
             <input
               type="checkbox"
-              checked={d.active}
+              checked={d.id ? d.active : true}
+              disabled={!d.id}
               onChange={(e) => onUpdate(d.key, { active: e.target.checked })}
             />
             Ativa

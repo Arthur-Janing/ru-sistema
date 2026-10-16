@@ -44,10 +44,17 @@ export function MealPicker({ today, retroDays, value, onChange, error }: MealPic
 
   const earliest = addDays(today, -retroDays);
 
+  // "Outra refeição" só vale com a refeição escolhida e a data dentro do prazo
+  function otherOption(date: string, meal: Meal | undefined): MealOption | null {
+    return meal && date >= earliest && date <= today ? { date, meal } : null;
+  }
+
   function pick(next: string) {
     setChoice(next);
     if (next === OTHER) {
-      onChange(otherMeal ? { date: otherDate, meal: otherMeal } : null);
+      // voltar para "Outra" reaproveita a data digitada antes — que também
+      // precisa estar no prazo (antes ia para o envio e voltava como erro 400)
+      onChange(otherOption(otherDate, otherMeal));
     } else {
       const [date, meal] = next.split('|');
       onChange({ date, meal: meal as Meal });
@@ -57,7 +64,7 @@ export function MealPicker({ today, retroDays, value, onChange, error }: MealPic
   function updateOther(date: string, meal: Meal | undefined) {
     setOtherDate(date);
     setOtherMeal(meal);
-    onChange(meal && date >= earliest && date <= today ? { date, meal } : null);
+    onChange(otherOption(date, meal));
   }
 
   return (
