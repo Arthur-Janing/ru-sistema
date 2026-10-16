@@ -32,6 +32,32 @@ const UNIQUE_VIOLATION = '23505';
 // Limite de linhas por consulta de relatório/histórico — protege a função
 // serverless de carregar a base inteira; o painel filtra por período.
 const MAX_ROWS = 5000;
+// O PostgREST do Supabase devolve no máximo 1000 linhas por requisição ("Max
+// rows" do projeto, padrão 1000), mesmo com .limit() maior: sem paginar, um
+// período com mais de 1000 avaliações saía no dashboard, no histórico e no
+// CSV calculado só sobre as 1000 mais recentes, sem aviso. As consultas
+// abaixo buscam em páginas deste tamanho — se o "Max rows" do projeto for
+// reduzido no painel do Supabase, reduzir aqui também.
+const PAGE_SIZE = 1000;
+
+type PageResult = PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>;
+
+// Junta as páginas de uma consulta (montada de novo a cada página com o
+// intervalo .range(from, to)) até a última ou até MAX_ROWS.
+async function fetchAllPages(
+  page: (from: number, to: number) => PageResult
+): Promise<{ data: unknown[]; error: { message: string } | null }> {
+  const rows: unknown[] = [];
+  for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE) {
+    const to = Math.min(from + PAGE_SIZE, MAX_ROWS) - 1;
+    const { data, error } = await page(from, to);
+    if (error) return { data: rows, error };
+    const items = data ?? [];
+    rows.push(...items);
+    if (items.length < to - from + 1) break;
+  }
+  return { data: rows, error: null };
+}
 
 // Bucket PRIVADO do Supabase Storage (sql/009): imagens só saem por URL
 // assinada, gerada aqui para o admin, válida por SIGNED_URL_SECONDS.
@@ -289,29 +315,34 @@ function toAnsweredOption(embed: RawAnswer['answer_options']): AnsweredOption | 
 }
 
 async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationRow[]> {
-  let query = supabase
-    .from('evaluations')
-    .select(
-      `id, meal_date, meal, comment, comment_kind, created_at, ${TREATMENT_SELECT}, evaluation_attachments(id, storage_path, content_type), evaluation_answers(question_id, option_id, detail, answer_options(id, value, label, score, negative), evaluation_answer_reasons(reason_id))`
-    )
-    .gte('meal_date', filters.from)
-    .lte('meal_date', filters.to);
+  const { data, error } = await fetchAllPages((from, to) => {
+    let query = supabase
+      .from('evaluations')
+      .select(
+        `id, meal_date, meal, comment, comment_kind, created_at, ${TREATMENT_SELECT}, evaluation_attachments(id, storage_path, content_type), evaluation_answers(question_id, option_id, detail, answer_options(id, value, label, score, negative), evaluation_answer_reasons(reason_id))`
+      )
+      .gte('meal_date', filters.from)
+      .lte('meal_date', filters.to);
 
-  if (filters.meal) query = query.eq('meal', filters.meal);
-  if (filters.commentKind) query = query.eq('comment_kind', filters.commentKind);
-  if (filters.treatmentStatus) {
-    query = query.eq('comment_kind', 'denuncia');
-    // "recebida" inclui denúncias sem situação gravada (ver treatmentOf)
-    query =
-      filters.treatmentStatus === 'recebida'
-        ? query.or('treatment_status.eq.recebida,treatment_status.is.null')
-        : query.eq('treatment_status', filters.treatmentStatus);
-  }
+    if (filters.meal) query = query.eq('meal', filters.meal);
+    if (filters.commentKind) query = query.eq('comment_kind', filters.commentKind);
+    if (filters.treatmentStatus) {
+      query = query.eq('comment_kind', 'denuncia');
+      // "recebida" inclui denúncias sem situação gravada (ver treatmentOf)
+      query =
+        filters.treatmentStatus === 'recebida'
+          ? query.or('treatment_status.eq.recebida,treatment_status.is.null')
+          : query.eq('treatment_status', filters.treatmentStatus);
+    }
 
-  const { data, error } = await query
-    .order('meal_date', { ascending: false })
-    .order('created_at', { ascending: false })
-    .limit(MAX_ROWS);
+    // id desempata a ordem: sem ele, avaliações com o mesmo meal_date e
+    // created_at podiam trocar de página entre uma requisição e a outra
+    return query
+      .order('meal_date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to);
+  });
 
   if (error) {
     console.error('Erro ao consultar avaliações:', error);
@@ -320,7 +351,7 @@ async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationR
 
   // sem tipos gerados do banco, o cliente tipa o embed de profiles como lista
   const rows = (
-    (data ?? []) as unknown as (Omit<EvaluationRow, 'evaluation_answers'> & {
+    data as (Omit<EvaluationRow, 'evaluation_answers'> & {
       evaluation_answers: RawAnswer[];
     })[]
   ).map((row) => ({
@@ -533,19 +564,21 @@ export async function cleanupOldAttachments(): Promise<{ removed: number }> {
 // avaliados" (RF09 cruzando RF01/RF03). Se a consulta falhar, o relatório
 // sai sem o ranking em vez de derrubar o dashboard inteiro.
 async function fetchMenuDishes(filters: EvaluationFilters): Promise<MenuDish[]> {
-  let query = supabase
-    .from('menu_entries')
-    .select('date, meal, main_dish')
-    .gte('date', filters.from)
-    .lte('date', filters.to);
-  if (filters.meal) query = query.eq('meal', filters.meal);
-
-  const { data, error } = await query.limit(MAX_ROWS);
+  // até 366 dias × 3 refeições: passa de uma página do PostgREST
+  const { data, error } = await fetchAllPages((from, to) => {
+    let query = supabase
+      .from('menu_entries')
+      .select('date, meal, main_dish')
+      .gte('date', filters.from)
+      .lte('date', filters.to);
+    if (filters.meal) query = query.eq('meal', filters.meal);
+    return query.order('date', { ascending: true }).order('meal').range(from, to);
+  });
   if (error) {
     console.error('Erro ao consultar o cardápio para o relatório:', error);
     return [];
   }
-  return (data ?? []) as MenuDish[];
+  return data as MenuDish[];
 }
 
 // RF09/RF11 — indicadores, recorrências de motivos, série diária e os
