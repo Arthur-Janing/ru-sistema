@@ -30,6 +30,9 @@ export function ChangePasswordDialog({ open, onClose }: Props) {
   }
 
   function close() {
+    // Esc/clique fora durante o envio: o resultado chegaria com o diálogo
+    // fechado (e a próxima abertura já viria "Senha alterada" ou com erro)
+    if (saving) return;
     reset();
     onClose();
   }
