@@ -324,39 +324,6 @@ export function computeReportKpis(rows: EvaluationRow[], now: Date): ReportKpis 
   return kpis;
 }
 
-// Envelhecimento das abertas — onde está o acúmulo.
-export function agingBuckets(rows: EvaluationRow[], now: Date) {
-  const buckets = [
-    { id: 'novas', label: 'Até 2 dias', count: 0 },
-    { id: 'semana', label: '3 a 7 dias', count: 0 },
-    { id: 'atrasadas', label: 'Mais de 7 dias', count: 0 },
-  ];
-  for (const row of rows) {
-    if (!isOpen(treatmentOf(row).status)) continue;
-    const age = (now.getTime() - new Date(row.created_at).getTime()) / DAY_MS;
-    if (age > REPORT_SLA_DAYS) buckets[2].count += 1;
-    else if (age > DUE_SOON_DAYS) buckets[1].count += 1;
-    else buckets[0].count += 1;
-  }
-  return buckets;
-}
-
-// Denúncias por categoria (todas do período), da mais frequente para a menos;
-// null = ainda sem categoria.
-export function categoryBreakdown(rows: EvaluationRow[]) {
-  const counts = new Map<ReportCategory | null, { total: number; open: number }>();
-  for (const row of rows) {
-    const t = treatmentOf(row);
-    const entry = counts.get(t.category) ?? { total: 0, open: 0 };
-    entry.total += 1;
-    if (isOpen(t.status)) entry.open += 1;
-    counts.set(t.category, entry);
-  }
-  return [...counts.entries()]
-    .map(([category, c]) => ({ category, ...c }))
-    .sort((a, b) => b.total - a.total || Number(a.category === null) - Number(b.category === null));
-}
-
 // "2,5 dias" / "18 h" — tempos médios legíveis.
 export function formatDays(days: number | null) {
   if (days === null) return '—';

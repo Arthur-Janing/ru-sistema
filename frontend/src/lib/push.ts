@@ -78,12 +78,15 @@ export async function getPushState(): Promise<PushState> {
 }
 
 export async function subscribeToPush(): Promise<PushState> {
-  const config = await loadConfig();
-  if (!config.enabled || !config.publicKey) return 'unavailable';
-
-  // precisa vir de um clique: os navegadores bloqueiam o pedido automático
+  // precisa vir de um clique: os navegadores bloqueiam o pedido automático.
+  // Pedido antes de qualquer await — o Safari do iPhone pode perder o vínculo
+  // com o toque se a permissão for pedida depois de esperar a rede. Quem chama
+  // só oferece o botão com o push disponível (getPushState).
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'unsubscribed';
+
+  const config = await loadConfig();
+  if (!config.enabled || !config.publicKey) return 'unavailable';
 
   const registration = await navigator.serviceWorker.ready;
   const subscription =

@@ -3176,15 +3176,177 @@ details > summary {
   line-height: 1.15;
 }
 
-/* Resumo executivo: frases curtas, uma por linha */
-.summary-list {
+/* KPIs do dashboard: 2 por linha no celular, 4 no desktop */
+.dash-kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 900px) {
+  .dash-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.dash-kpis .btn-link {
+  align-self: flex-start;
+  margin-top: var(--space-1);
+}
+
+/* "O que precisa de atenção": um alerta por linha, faixa da cor da urgência */
+.attention-list {
+  list-style: none;
   margin: 0;
-  padding-left: 1.2rem;
+  padding: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+.attention-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-steel);
+  border-left: 4px solid var(--color-steel-strong);
+  border-radius: var(--radius-sm);
+}
+
+.attention-item--bad {
+  border-left-color: var(--color-red);
+}
+
+.attention-item--warn {
+  border-left-color: var(--color-mustard);
+}
+
+.attention-item--good {
+  border-left-color: var(--color-green);
+}
+
+.attention-item__icon {
+  flex-shrink: 0;
+}
+
+.attention-item--bad .attention-item__icon {
+  color: var(--color-red);
+}
+
+.attention-item--warn .attention-item__icon {
+  color: var(--color-mustard-ink);
+}
+
+.attention-item--good .attention-item__icon {
+  color: var(--color-green);
+}
+
+.attention-item__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.attention-item__text strong {
   font-size: var(--text-md);
-  line-height: 1.45;
+  line-height: 1.3;
+}
+
+@media (max-width: 559px) {
+  .attention-item {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .attention-item .btn {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
+/* Café / almoço / jantar lado a lado */
+.meal-strip {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+}
+
+.meal-strip__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-steel);
+  border-radius: var(--radius-sm);
+}
+
+.meal-strip__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.meal-strip__name {
+  font-family: var(--font-display);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Abre/fecha as análises detalhadas do dashboard */
+.dash-details-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-4);
+  background: var(--color-panel);
+  border: 1px dashed var(--color-steel-strong);
+  border-radius: var(--radius-md);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease);
+}
+
+.dash-details-toggle:hover {
+  border-color: var(--color-ufsc-blue);
+}
+
+.dash-details-toggle svg {
+  flex-shrink: 0;
+  color: var(--color-ufsc-blue);
+  transition: transform 0.15s var(--ease);
+}
+
+.dash-details-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.dash-details-toggle__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.dash-details-toggle__title {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-ufsc-blue);
 }
 
 /* Barra de score 0–100 com o marcador da meta */
@@ -3340,29 +3502,6 @@ details > summary {
 
 .heat-table thead th:not(:first-child) {
   text-align: center;
-}
-
-/* Participação de cada refeição no total de avaliações */
-.share {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-}
-
-.share__bar {
-  flex: 1 1 60px;
-  height: 10px;
-  background: var(--color-paper-strong);
-  border-radius: 2px;
-}
-
-.share__bar span {
-  display: block;
-  height: 100%;
-  background: var(--color-ufsc-blue);
-  border-radius: 2px;
 }
 
 .dish-columns {
@@ -3679,100 +3818,6 @@ details > summary {
   .report-kpis {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-}
-
-.report-overview {
-  display: grid;
-  gap: var(--space-3);
-}
-
-@media (min-width: 720px) {
-  .report-overview {
-    grid-template-columns: 1fr 1.4fr;
-  }
-}
-
-.report-overview h3 {
-  font-size: var(--text-md);
-}
-
-/* Barras horizontais simples (idade das abertas, categorias) */
-.bar-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.bar-list__item {
-  display: grid;
-  grid-template-columns: minmax(7rem, 11rem) 1fr auto;
-  align-items: center;
-  gap: var(--space-3);
-  font-size: var(--text-sm);
-}
-
-.bar-list__label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.bar-list__label--button {
-  border: none;
-  background: none;
-  padding: 0.15rem 0;
-  font: inherit;
-  color: var(--color-ufsc-blue);
-  text-align: left;
-  cursor: pointer;
-  text-decoration: underline;
-  text-decoration-color: transparent;
-  text-underline-offset: 2px;
-}
-
-.bar-list__label--button:hover,
-.bar-list__label--button[aria-pressed='true'] {
-  text-decoration-color: currentColor;
-}
-
-.bar-list__label--button[aria-pressed='true'] {
-  font-weight: 600;
-}
-
-.bar-list__track {
-  height: 0.6rem;
-  background: var(--color-paper-strong);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-.bar-list__fill {
-  display: block;
-  height: 100%;
-  min-width: 2px;
-  background: var(--color-ufsc-blue);
-}
-
-.bar-list__item--novas .bar-list__fill {
-  background: var(--color-green);
-}
-
-.bar-list__item--semana .bar-list__fill {
-  background: var(--color-mustard);
-}
-
-.bar-list__item--atrasadas .bar-list__fill {
-  background: var(--color-red);
-}
-
-.bar-list__value {
-  font-variant-numeric: tabular-nums;
-  color: var(--color-ink-soft);
-  white-space: nowrap;
 }
 
 /* Filtros: a busca ocupa a linha toda no celular e duas colunas no desktop */

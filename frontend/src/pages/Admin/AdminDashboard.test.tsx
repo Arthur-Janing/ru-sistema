@@ -6,8 +6,8 @@ import type { EvaluationReport } from '../../types';
 import { AdminDashboard } from './AdminDashboard';
 import { ESCALA_REPORT_OPTIONS } from '../../test-utils/answerTypes';
 
-// RF09/RF11 — índice de satisfação com meta, resumo executivo, dimensões
-// com semáforo, matriz de prioridades, refeições críticas, recortes e SLA.
+// RF09/RF11 — os 4 números principais, o que precisa de atenção, dimensões
+// com semáforo, refeições, pratos e as análises detalhadas recolhidas.
 
 const get = vi.fn();
 const put = vi.fn();
@@ -159,6 +159,16 @@ const report: EvaluationReport = {
   participation: { withAttachments: 3, attachments: 4, sameDay: 30, answersPerEvaluation: 2 },
 };
 
+function renderDashboard(props: Partial<React.ComponentProps<typeof AdminDashboard>> = {}) {
+  return render(
+    <AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} {...props} />
+  );
+}
+
+function section(title: string) {
+  return screen.getByRole('heading', { name: title }).closest('section')!;
+}
+
 describe('AdminDashboard', () => {
   beforeEach(() => {
     get.mockReset();
@@ -167,20 +177,21 @@ describe('AdminDashboard', () => {
   });
   afterEach(cleanup);
 
-  it('consulta o relatório com os filtros e mostra a recorrência dos motivos', async () => {
-    render(<AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} />);
+  it('consulta o relatório com os filtros e mostra os 4 números principais', async () => {
+    renderDashboard();
 
-    const section = (await screen.findByText('O que aconteceu nas respostas negativas')).closest(
-      'section'
-    )!;
+    await screen.findByText('O que precisa de atenção');
     expect(get.mock.calls[0][0]).toBe(
       '/evaluations/report?from=2026-09-01&to=2026-09-30&meal=almoco'
     );
-    expect(within(section).getByText(/Almoço · 01\/09\/2026 a 30\/09\/2026/)).toBeTruthy();
-    expect(within(section).getByText(/37 respostas Ruim\/Péssimo/)).toBeTruthy();
-    // o motivo aparece no top geral e no detalhe da dimensão
-    expect(within(section).getAllByText(/Temperatura inadequada\/comida fria/)).toHaveLength(2);
-    expect(within(section).getAllByText('20')).toHaveLength(2);
+    const kpi = (label: string) => screen.getByText(label).closest<HTMLElement>('.stat-card')!;
+    expect(within(kpi('Índice de satisfação')).getByText('58')).toBeTruthy();
+    expect(within(kpi('Avaliações')).getByText('40')).toBeTruthy();
+    // motivo mais citado somando todas as dimensões
+    const problem = kpi('Principal problema');
+    expect(within(problem).getByText('Temperatura inadequada/comida fria')).toBeTruthy();
+    expect(within(problem).getByText('20 menções · Comida')).toBeTruthy();
+    expect(within(kpi('Denúncias em aberto')).getByText(/1 fora do prazo de 7 dias/)).toBeTruthy();
   });
 
   // RF10 — comparativo com o período imediatamente anterior, do mesmo tamanho
@@ -197,7 +208,7 @@ describe('AdminDashboard', () => {
       path.includes('from=2026-08-02') ? previous : report
     );
 
-    render(<AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} />);
+    renderDashboard();
 
     expect(
       await screen.findByText(/Comparado com o período anterior \(02\/08\/2026 a 31\/08\/2026\)/)
@@ -213,105 +224,151 @@ describe('AdminDashboard', () => {
     expect(screen.getByText('+13 pts')).toBeTruthy();
     // dimensão sem dados no período anterior
     expect(screen.getAllByText('sem dados no período anterior').length).toBeGreaterThan(0);
-    // o resumo executivo escreve a mesma variação
-    expect(
-      screen.getByText(
-        /17 pontos abaixo da meta de 75; subiu 8 pontos em relação ao período anterior/
-      )
-    ).toBeTruthy();
+    // índice subiu: não vira alerta
+    expect(screen.queryByText(/Índice caiu/)).toBeNull();
+  });
+
+  it('queda do índice em relação ao período anterior vira alerta', async () => {
+    const previous: EvaluationReport = {
+      ...report,
+      index: { score: 65, target: 75, sampleSize: 40 },
+    };
+    get.mockImplementation(async (path: string) =>
+      path.includes('from=2026-08-02') ? previous : report
+    );
+
+    renderDashboard();
+
+    expect(await screen.findByText('Índice caiu 7 pontos')).toBeTruthy();
+    expect(screen.getByText('De 65 para 58 em relação ao período anterior.')).toBeTruthy();
   });
 
   it('"Salvar em PDF" abre a impressão do navegador', async () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
-    render(<AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} />);
+    renderDashboard();
 
     (await screen.findByRole('button', { name: 'Salvar em PDF' })).click();
 
     expect(print).toHaveBeenCalledTimes(1);
   });
 
-  it('resumo executivo: prioridade, pior refeição e denúncias fora do prazo', async () => {
-    render(<AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} />);
+  it('"O que precisa de atenção": denúncias, prioridade, pior refeição e pior prato', async () => {
+    const onOpenReports = vi.fn();
+    const user = userEvent.setup();
+    renderDashboard({ onOpenReports });
 
-    const summary = (await screen.findByText('Resumo executivo')).closest('section')!;
+    const panel = (await screen.findByText('O que precisa de atenção')).closest('section')!;
+    const items = within(panel).getAllByRole('listitem');
+    expect(items.map((li) => li.querySelector('strong')!.textContent)).toEqual([
+      'Urgente: 1 denúncia fora do prazo',
+      'Urgente: Comida abaixo da meta: score 20',
+      'Urgente: Pior refeição: Almoço de quinta, 10/09 — índice 32',
+      'Urgente: Prato pior avaliado: Frango assado — score 13',
+    ]);
     expect(
-      within(summary).getByText(
-        /Prioridade: Comida, score 20, entre as que mais pesam na experiência geral\. Principal motivo: temperatura inadequada\/comida fria \(20 menções\)/
+      within(items[0]).getByText(
+        'Em aberto há mais de 7 dias, a mais antiga há 9 dias · 1 em aberto no total.'
       )
     ).toBeTruthy();
     expect(
-      within(summary).getByText(
-        /Pior refeição: Almoço de quinta, 10\/09, índice 32 em 12 avaliações \(prato: Feijoada\)/
+      within(items[1]).getByText(
+        'Pesa muito na experiência geral. Principal motivo: temperatura inadequada/comida fria (20 menções).'
       )
     ).toBeTruthy();
     expect(
-      within(summary).getByText(
-        /1 denúncia em aberto, 1 há mais de 7 dias \(a mais antiga há 9 dias\)/
+      within(items[2]).getByText(
+        '12 avaliações · prato: Feijoada · motivo mais citado: temperatura inadequada/comida fria'
       )
     ).toBeTruthy();
+
+    await user.click(within(items[0]).getByRole('button', { name: 'Abrir denúncias' }));
+    expect(onOpenReports).toHaveBeenCalledTimes(1);
   });
 
-  it('dimensões com semáforo contra a meta e matriz de prioridades', async () => {
-    render(<AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} />);
+  it('sem nada fora da meta, diz que está tudo em dia', async () => {
+    const good: EvaluationReport = {
+      ...report,
+      reportsOpen: 0,
+      index: { score: 90, target: 75, sampleSize: 40 },
+      questions: [report.questions[1]],
+      criticalMeals: [],
+      dishes: { questionId: 'q-geral', items: [] },
+      treatment: { ...report.treatment, openOver7Days: 0, oldestOpenDays: null },
+    };
+    get.mockResolvedValue(good);
+    renderDashboard();
 
-    const dims = (await screen.findByText('Dimensões')).closest('section')!;
-    // Comida (20) abaixo da meta; Experiência geral (75) na meta — pior primeiro
-    const rows = within(dims).getAllByRole('row').slice(1);
+    expect(await screen.findByText('Tudo dentro da meta')).toBeTruthy();
+  });
+
+  it('dimensões da pior para a melhor, com semáforo e principal motivo', async () => {
+    renderDashboard();
+
+    await screen.findByText('O que precisa de atenção');
+    const rows = within(section('Dimensões')).getAllByRole('row').slice(1);
+    // Comida (20) abaixo da meta; Experiência geral (75) na meta
     expect(within(rows[0]).getByText('Comida')).toBeTruthy();
     expect(within(rows[0]).getByText('Abaixo da meta')).toBeTruthy();
+    expect(within(rows[0]).getByText(/Temperatura inadequada\/comida fria/)).toBeTruthy();
     expect(within(rows[1]).getByText('Na meta')).toBeTruthy();
-
-    const matrix = screen.getByText('Matriz de prioridades').closest('section')!;
-    const row = within(matrix).getByText('Comida').closest('tr')!;
-    expect(within(row).getByText('Priorizar')).toBeTruthy();
-    expect(within(row).getByText('0.82')).toBeTruthy();
   });
 
-  it('mostra os recortes por refeição, dia da semana e prato do cardápio', async () => {
-    render(
-      <AdminDashboard
-        filters={{ ...filters, meal: undefined }}
-        onFiltersChange={() => {}}
-        questions={[]}
-      />
-    );
+  it('mostra as refeições, as piores do período e os pratos', async () => {
+    renderDashboard({ filters: { ...filters, meal: undefined } });
 
-    const meals = (await screen.findByText('Por refeição')).closest('section')!;
-    const jantar = within(meals).getByText('Jantar').closest('tr')!;
+    await screen.findByText('O que precisa de atenção');
+    const meals = section('Refeições');
+    const jantar = within(meals).getByText('Jantar').closest('li')!;
     expect(within(jantar).getByText('40')).toBeTruthy();
     expect(within(jantar).getByText('Abaixo da meta')).toBeTruthy();
-    expect(within(meals).getByText('25% das avaliações')).toBeTruthy();
+    expect(within(jantar).getByText(/25% do total/)).toBeTruthy();
+    expect(within(meals).getByText('Feijoada')).toBeTruthy();
+    expect(within(meals).getByText('Temperatura inadequada/comida fria (7)')).toBeTruthy();
 
-    const weekday = screen.getByText('Dia da semana e refeição').closest('section')!;
-    const quinta = within(weekday).getByText('Quinta').closest('tr')!;
-    // almoço, jantar e total da quinta; os outros dias ficam vazios
-    expect(within(quinta).getByText('72')).toBeTruthy();
-    expect(within(quinta).getByText('65')).toBeTruthy();
-    expect(within(weekday).getAllByText('—').length).toBeGreaterThan(0);
-
-    const dishes = screen.getByText('Pratos do cardápio').closest('section')!;
+    const dishes = section('Pratos do cardápio');
     expect(within(dishes).getByText('Frango assado')).toBeTruthy();
     // prato com menos de 3 respostas não entra no ranking
     expect(within(dishes).queryByText('Lasanha')).toBeNull();
-
-    const critical = screen.getByText('Refeições críticas').closest('section')!;
-    expect(within(critical).getByText('Feijoada')).toBeTruthy();
-    expect(within(critical).getByText('Temperatura inadequada/comida fria (7)')).toBeTruthy();
   });
 
-  it('andamento das denúncias com SLA e participação', async () => {
-    render(<AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} />);
+  it('análises detalhadas ficam recolhidas até o operador abrir', async () => {
+    const user = userEvent.setup();
+    renderDashboard({ filters: { ...filters, meal: undefined } });
 
-    const treatment = (await screen.findByText('Denúncias — andamento e prazo')).closest(
-      'section'
-    )!;
+    const toggle = await screen.findByRole('button', { name: /Ver análises detalhadas/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText('Matriz de prioridades')).toBeNull();
+
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+    const matrix = section('Matriz de prioridades');
+    const row = within(matrix).getByText('Comida').closest('tr')!;
+    expect(within(row).getByText('Priorizar')).toBeTruthy();
+    expect(within(row).getByText('0.82')).toBeTruthy();
+
+    // distribuição tem descrição em texto (não depende só da cor)
+    expect(
+      within(section('Distribuição das respostas')).getByRole('img', {
+        name: 'Ótimo: 1, Bom: 1, Regular: 1, Ruim: 20, Péssimo: 17',
+      })
+    ).toBeTruthy();
+
+    const quinta = within(section('Dia da semana e refeição')).getByText('Quinta').closest('tr')!;
+    // almoço, jantar e total da quinta
+    expect(within(quinta).getByText('72')).toBeTruthy();
+    expect(within(quinta).getByText('65')).toBeTruthy();
+
+    const reasons = section('O que aconteceu nas respostas negativas');
+    expect(within(reasons).getByText(/37 respostas Ruim\/Péssimo/)).toBeTruthy();
+
+    const treatment = section('Denúncias — andamento e prazo');
     expect(
       within(treatment).getByRole('img', { name: 'Recebida: 1, Em apuração: 0, Resolvida: 1' })
     ).toBeTruthy();
     expect(within(treatment).getByText('2,5 d')).toBeTruthy();
-    expect(within(treatment).getByText('1 de 1 em até 7 dias')).toBeTruthy();
 
-    const participation = screen.getByRole('heading', { name: 'Participação' }).closest('section')!;
+    const participation = section('Participação');
     // 30 de 40 avaliadas no mesmo dia
     expect(within(participation).getByText('75%')).toBeTruthy();
     expect(within(participation).getByText('4 imagens enviadas')).toBeTruthy();
@@ -320,7 +377,7 @@ describe('AdminDashboard', () => {
   it('a meta do índice é editável no card e gravada em /questions/settings', async () => {
     put.mockResolvedValue({ retroDays: 3, satisfactionTarget: 80 });
     const user = userEvent.setup();
-    render(<AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} />);
+    renderDashboard();
 
     await user.click(await screen.findByRole('button', { name: 'alterar meta' }));
     const input = screen.getByLabelText('Meta do índice (0 a 100)');
@@ -332,16 +389,6 @@ describe('AdminDashboard', () => {
     const card = screen.getByText('Índice de satisfação').closest<HTMLElement>('.stat-card')!;
     expect(await within(card).findByText(/meta 80/)).toBeTruthy();
     // com meta 80, a experiência geral (75) passa a "Atenção"
-    const dims = screen.getByText('Dimensões').closest('section')!;
-    expect(within(dims).getByText('Atenção')).toBeTruthy();
-  });
-
-  it('distribuição tem descrição em texto (não depende só da cor)', async () => {
-    render(<AdminDashboard filters={filters} onFiltersChange={() => {}} questions={[]} />);
-    expect(
-      await screen.findByRole('img', {
-        name: 'Ótimo: 1, Bom: 1, Regular: 1, Ruim: 20, Péssimo: 17',
-      })
-    ).toBeTruthy();
+    expect(within(section('Dimensões')).getByText('Atenção')).toBeTruthy();
   });
 });

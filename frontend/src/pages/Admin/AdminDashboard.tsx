@@ -16,15 +16,19 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Minus, Printer, TrendingDown, TrendingUp, TriangleAlert } from 'lucide-react';
+import {
+  ChevronDown,
+  CircleAlert,
+  CircleCheck,
+  Minus,
+  Printer,
+  TrendingDown,
+  TrendingUp,
+  TriangleAlert,
+} from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { daysBetween, formatDatePtBr, formatWeekdayLong } from '../../lib/dates';
-import {
-  formatResult,
-  isPercentScale,
-  normalizedScore,
-  REPORT_TREATMENT_LABELS,
-} from '../../lib/evaluation';
+import { isPercentScale, normalizedScore, REPORT_TREATMENT_LABELS } from '../../lib/evaluation';
 import { MEAL_LABELS, MEAL_SHORT_LABELS, MEALS } from '../../lib/meals';
 import { colors } from '../../styles/theme';
 import type {
@@ -100,6 +104,8 @@ const SMALL_SAMPLE = 30;
 // Períodos mais longos que isso são lidos por semana, não por dia.
 const WEEKLY_FROM_DAYS = 21;
 const REPORT_SLA_DAYS = 7;
+// Queda do índice (em pontos) que já vira alerta em "O que precisa de atenção".
+const INDEX_DROP = 3;
 
 function shortDate(iso: string) {
   return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -148,6 +154,8 @@ interface Props {
   filters: EvaluationFilters;
   onFiltersChange: (filters: EvaluationFilters) => void;
   questions: Question[];
+  // leva para a aba Denúncias (os alertas de prazo apontam para lá)
+  onOpenReports?: () => void;
 }
 
 interface Loaded {
@@ -156,12 +164,14 @@ interface Loaded {
   at: number;
 }
 
-// RF09 Dashboard Gerencial / RF11 Gráficos Estatísticos — índice de
-// satisfação com meta, resumo executivo, dimensões com semáforo, matriz de
-// prioridades (importância × desempenho), tendência, refeições críticas,
-// recortes por refeição / dia da semana / prato, motivos, SLA das denúncias
-// e participação. RF10 — comparativo com o período anterior e PDF.
-export function AdminDashboard({ filters, onFiltersChange, questions }: Props) {
+// RF09 Dashboard Gerencial / RF11 Gráficos Estatísticos. A tela principal
+// responde só o que pede decisão: 4 números (índice com meta, avaliações,
+// principal problema, denúncias em aberto), o que precisa de atenção, as
+// dimensões contra a meta, a tendência, as refeições e os pratos. A matriz
+// de prioridades, a distribuição das respostas, o dia da semana, os motivos
+// por dimensão, o SLA das denúncias e a participação ficam em "análises
+// detalhadas", recolhidas. RF10 — comparativo com o período anterior e PDF.
+export function AdminDashboard({ filters, onFiltersChange, questions, onOpenReports }: Props) {
   // guarda a query que gerou o relatório, para saber se ele está desatualizado
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loadedPrevious, setLoadedPrevious] = useState<Loaded | null>(null);
@@ -233,6 +243,7 @@ export function AdminDashboard({ filters, onFiltersChange, questions }: Props) {
             <div className="skeleton" style={{ height: 92 }} />
             <div className="skeleton" style={{ height: 92 }} />
             <div className="skeleton" style={{ height: 92 }} />
+            <div className="skeleton" style={{ height: 92 }} />
           </div>
           <div className="skeleton" style={{ height: 260 }} />
         </div>
@@ -247,6 +258,7 @@ export function AdminDashboard({ filters, onFiltersChange, questions }: Props) {
           generatedAt={loaded?.at ?? 0}
           target={targetOverride ?? report.index.target}
           onTargetChange={setTargetOverride}
+          onOpenReports={onOpenReports}
         />
       )}
     </div>
@@ -261,6 +273,7 @@ function DashboardBody({
   generatedAt,
   target,
   onTargetChange,
+  onOpenReports,
 }: {
   report: EvaluationReport;
   previous: EvaluationReport | null;
@@ -269,7 +282,11 @@ function DashboardBody({
   generatedAt: number;
   target: number;
   onTargetChange: (target: number) => void;
+  onOpenReports?: () => void;
 }) {
+  // análises de apoio ficam recolhidas: a tela principal mostra só o que
+  // pede decisão (o que está fora da meta e onde)
+  const [showDetails, setShowDetails] = useState(false);
   const period = periodLabel(filters);
   const scope = `${filters.meal ? MEAL_LABELS[filters.meal] : 'Todas as refeições'} · ${period}`;
   const previousLabel = periodLabel(previousFilters);
@@ -291,7 +308,7 @@ function DashboardBody({
       <div className="section-head__text">
         <h2>Visão geral</h2>
         <p className="muted">
-          Comparado com o período anterior ({previousLabel}). Índice e scores vão de 0 a 100.
+          Comparado com o período anterior ({previousLabel}) · índice de 0 a 100, meta {target}
         </p>
       </div>
       <button type="button" className="btn btn-sm btn-secondary" onClick={() => window.print()}>
@@ -313,35 +330,24 @@ function DashboardBody({
     );
   }
 
-  const answered = report.questions.reduce((acc, q) => acc + q.answered, 0);
-  const negatives = report.questions.reduce((acc, q) => acc + q.negatives, 0);
-  const overall =
-    report.questions.find((q) => q.code === 'experiencia_geral' && q.answered > 0) ??
-    report.questions.find((q) => !isPercentScale(q.scale) && q.answered > 0);
-
-  const previousAnswered = previous?.questions.reduce((acc, q) => acc + q.answered, 0) ?? 0;
-  const previousNegatives = previous?.questions.reduce((acc, q) => acc + q.negatives, 0) ?? 0;
-  const previousOverall = overall
-    ? previous?.questions.find((q) => q.code === overall.code)
-    : undefined;
-
-  const trendQuestion =
-    report.questions.find((q) => q.id === filters.questionId) ?? overall ?? report.questions[0];
+  // indicador escolhido no filtro entra como segunda linha na tendência
+  const trendQuestion = report.questions.find((q) => q.id === filters.questionId);
   const days = daysBetween(filters.from, filters.to) + 1;
   const indexTone = toneFor(report.index.score, target);
+  const topProblem = topReasons(report, 1)[0];
+  const { treatment } = report;
 
   return (
     <>
       {printHeader}
       {toolbar}
 
-      <div className="stat-grid">
+      <div className="stat-grid dash-kpis">
         <div className={`stat-card${indexTone ? ` stat-card--target-${indexTone}` : ''}`}>
           <span className="stat-card__label">Índice de satisfação</span>
           <span className="stat-card__value">{fmt(report.index.score)}</span>
           <span className="stat-card__hint">
-            <TargetEditor target={target} onSaved={onTargetChange} /> · média dos scores das
-            dimensões
+            <TargetEditor target={target} onSaved={onTargetChange} />
           </span>
           <Delta
             current={report.index.score}
@@ -349,51 +355,36 @@ function DashboardBody({
             format={(n) => `${fmt(n)} pts`}
           />
         </div>
-        {overall && (
-          <div className="stat-card stat-card--good">
-            <span className="stat-card__label">{overall.dimension}</span>
-            <span className="stat-card__value">
-              {percent(overall.positives, overall.answered)}%
-            </span>
-            <span className="stat-card__hint">
-              Satisfeitos · {overall.positives} de {overall.answered} · média{' '}
-              {formatResult(overall.scale, overall.average)}
-            </span>
-            <Delta
-              current={percent(overall.positives, overall.answered)}
-              previous={
-                previous
-                  ? previousOverall && previousOverall.answered > 0
-                    ? percent(previousOverall.positives, previousOverall.answered)
-                    : null
-                  : undefined
-              }
-              format={(n) => `${Math.round(n)} p.p.`}
-            />
-          </div>
-        )}
-        <div className="stat-card stat-card--warn">
-          <span className="stat-card__label">Insatisfação</span>
-          <span className="stat-card__value">{percent(negatives, answered)}%</span>
+        <div className="stat-card">
+          <span className="stat-card__label">Avaliações</span>
+          <span className="stat-card__value">{report.totalEvaluations}</span>
           <span className="stat-card__hint">
-            {negatives} de {answered} respostas Ruim/Péssimo ou com problema
+            {(report.totalEvaluations / days).toLocaleString('pt-BR', {
+              maximumFractionDigits: 1,
+            })}{' '}
+            por dia
+            {report.index.sampleSize < SMALL_SAMPLE && ' · amostra pequena'}
           </span>
           <Delta
-            current={percent(negatives, answered)}
-            previous={
-              previous
-                ? previousAnswered > 0
-                  ? percent(previousNegatives, previousAnswered)
-                  : null
-                : undefined
-            }
-            format={(n) => `${Math.round(n)} p.p.`}
-            higherIsBetter={false}
+            current={report.totalEvaluations}
+            previous={previous ? previous.totalEvaluations : undefined}
+            format={(n) => String(Math.round(n))}
           />
+        </div>
+        <div className={`stat-card ${topProblem ? 'stat-card--warn' : 'stat-card--good'}`}>
+          <span className="stat-card__label">Principal problema</span>
+          <span className="stat-card__value stat-card__value--text">
+            {topProblem ? topProblem.label : 'Nenhum'}
+          </span>
+          <span className="stat-card__hint">
+            {topProblem
+              ? `${plural(topProblem.count, 'menção', 'menções')} · ${topProblem.dimension}`
+              : 'nenhum motivo citado nas respostas negativas'}
+          </span>
         </div>
         <div
           className={`stat-card ${
-            report.treatment.openOver7Days > 0
+            treatment.openOver7Days > 0
               ? 'stat-card--bad'
               : report.reportsOpen > 0
                 ? 'stat-card--warn'
@@ -405,92 +396,70 @@ function DashboardBody({
           <span className="stat-card__hint">
             {report.reports === 0
               ? 'nenhuma denúncia no período'
-              : `${report.treatment.openOver7Days} há mais de ${REPORT_SLA_DAYS} dias · ${plural(
+              : `${treatment.openOver7Days} fora do prazo de ${REPORT_SLA_DAYS} dias · ${plural(
                   report.reports,
                   'denúncia no período',
                   'denúncias no período'
                 )}`}
           </span>
-          <Delta
-            current={report.reports}
-            previous={previous ? previous.reports : undefined}
-            format={(n) => `${Math.round(n)} denúncias`}
-            higherIsBetter={false}
-          />
-        </div>
-        <div className="stat-card">
-          <span className="stat-card__label">Avaliações</span>
-          <span className="stat-card__value">{report.totalEvaluations}</span>
-          <span className="stat-card__hint">
-            {(report.totalEvaluations / days).toLocaleString('pt-BR', {
-              maximumFractionDigits: 1,
-            })}{' '}
-            por dia · {percent(report.participation.sameDay, report.totalEvaluations)}% no mesmo dia
-            da refeição
-            {report.index.sampleSize < SMALL_SAMPLE && ' · amostra pequena'}
-          </span>
-          <Delta
-            current={report.totalEvaluations}
-            previous={previous ? previous.totalEvaluations : undefined}
-            format={(n) => String(Math.round(n))}
-          />
+          {onOpenReports && report.reportsOpen > 0 && (
+            <button type="button" className="btn-link no-print" onClick={onOpenReports}>
+              abrir denúncias
+            </button>
+          )}
         </div>
       </div>
 
-      <SummaryPanel report={report} previous={previous} target={target} />
+      <AttentionPanel
+        report={report}
+        previous={previous}
+        target={target}
+        onOpenReports={onOpenReports}
+      />
 
       <DimensionsPanel questions={report.questions} previous={previous} target={target} />
 
-      <PriorityPanel report={report} target={target} />
+      <TrendPanel
+        report={report}
+        question={trendQuestion}
+        target={target}
+        weekly={days > WEEKLY_FROM_DAYS}
+      />
 
-      {trendQuestion && (
-        <TrendPanel
-          report={report}
-          question={trendQuestion}
-          target={target}
-          weekly={days > WEEKLY_FROM_DAYS}
-        />
-      )}
-
-      <CriticalMealsPanel report={report} target={target} />
-
-      {report.byMeal.length > 1 && <MealsPanel report={report} target={target} />}
-
-      <WeekdayPanel report={report} filters={filters} target={target} />
+      <MealsPanel report={report} target={target} />
 
       <DishesPanel report={report} target={target} />
 
-      <ReasonsPanel report={report} scope={scope} />
+      <button
+        type="button"
+        className="dash-details-toggle no-print"
+        aria-expanded={showDetails}
+        aria-controls="analises-detalhadas"
+        onClick={() => setShowDetails((v) => !v)}
+      >
+        <span className="dash-details-toggle__text">
+          <span className="dash-details-toggle__title">
+            {showDetails ? 'Ocultar análises detalhadas' : 'Ver análises detalhadas'}
+          </span>
+          <span className="muted small">
+            Matriz de prioridades, distribuição das respostas, dia da semana, motivos por dimensão,
+            andamento das denúncias e participação
+          </span>
+        </span>
+        <ChevronDown size={20} aria-hidden="true" />
+      </button>
 
-      <section className="panel">
-        <div className="panel-head">
-          <h2>Avaliações por dia da refeição</h2>
-          <span className="muted small">quantas respostas cada dia recebeu</span>
+      {showDetails && (
+        <div id="analises-detalhadas" className="stack">
+          <PriorityPanel report={report} target={target} />
+          <DistributionPanel questions={report.questions} />
+          <WeekdayPanel report={report} filters={filters} target={target} />
+          <ReasonsPanel report={report} scope={scope} />
+          <TreatmentPanel report={report} />
+          <DailyPanel report={report} />
+          <ParticipationPanel report={report} />
         </div>
-        <div className="chart-box" style={{ height: 220 }}>
-          <ResponsiveContainer>
-            <BarChart
-              data={report.daily.map((d) => ({ ...d, label: shortDate(d.date) }))}
-              margin={{ left: -20 }}
-            >
-              <CartesianGrid stroke={colors.steel} strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-              <Tooltip cursor={{ fill: colors.paper }} />
-              <Bar
-                dataKey="evaluations"
-                name="Avaliações"
-                fill={colors.charcoal}
-                radius={[4, 4, 0, 0]}
-              />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </section>
-
-      <TreatmentPanel report={report} />
-
-      <ParticipationPanel report={report} />
+      )}
     </>
   );
 }
@@ -632,7 +601,7 @@ function ScoreBar({ score, target }: { score: number | null; target: number }) {
   );
 }
 
-// ---------- Resumo executivo ----------
+// ---------- Prioridades (importância × score) ----------
 
 type Quadrant = 'priorizar' | 'manter' | 'monitorar' | 'baixa';
 const QUADRANT_LABELS: Record<Quadrant, string> = {
@@ -682,125 +651,222 @@ function priorityPoints(report: EvaluationReport, target: number) {
   };
 }
 
-function summaryLines(
+// Motivos mais citados no período, somando todas as dimensões.
+function topReasons(report: EvaluationReport, limit: number) {
+  return report.questions
+    .flatMap((q) =>
+      q.reasons.map((r) => ({ ...r, dimension: q.dimension, key: `${q.id}:${r.id}` }))
+    )
+    .sort((a, b) => b.count - a.count)
+    .slice(0, limit);
+}
+
+// Pratos com respostas suficientes para entrar no ranking, do melhor para o
+// pior (a ordem vem do backend), e a escala da pergunta usada para o score.
+function rankedDishes(report: EvaluationReport) {
+  const question = report.questions.find((q) => q.id === report.dishes.questionId);
+  const scale: Scale = question?.scale ?? { min: 1, max: 5 };
+  const ranked = report.dishes.items.filter((d) => d.answered >= DISH_MIN_ANSWERS);
+  return { question, scale, ranked };
+}
+
+// ---------- O que precisa de atenção ----------
+
+interface AttentionItem {
+  tone: Tone;
+  title: string;
+  detail: string;
+  openReports?: boolean;
+}
+
+const TONE_ORDER: Tone[] = ['bad', 'warn', 'good'];
+
+// As exceções do período, da mais urgente para a menos: é o que o operador
+// precisa resolver ou levar para a reunião. Tudo sai dos números da tela.
+function attentionItems(
   report: EvaluationReport,
   previous: EvaluationReport | null,
   target: number
-): string[] {
-  const lines: string[] = [];
-  const score = report.index.score;
+): AttentionItem[] {
+  const items: AttentionItem[] = [];
+  const t = report.treatment;
 
-  if (score !== null) {
-    const gap = Math.round(score - target);
-    let line = `Índice de satisfação em ${fmt(score)}, `;
-    line +=
-      gap >= 0
-        ? `${gap === 0 ? 'exatamente na' : `${gap} pontos acima da`} meta de ${target}`
-        : `${Math.abs(gap)} pontos abaixo da meta de ${target}`;
-    if (previous?.index.score !== null && previous?.index.score !== undefined) {
-      const diff = Math.round(score - previous.index.score);
-      line +=
-        diff === 0
-          ? '; igual ao período anterior.'
-          : `; ${diff > 0 ? 'subiu' : 'caiu'} ${Math.abs(diff)} pontos em relação ao período anterior.`;
-    } else {
-      line += '.';
-    }
-    lines.push(line);
+  if (t.openOver7Days > 0) {
+    items.push({
+      tone: 'bad',
+      title: plural(t.openOver7Days, 'denúncia fora do prazo', 'denúncias fora do prazo'),
+      detail: `Em aberto há mais de ${REPORT_SLA_DAYS} dias, a mais antiga há ${plural(
+        t.oldestOpenDays ?? 0,
+        'dia',
+        'dias'
+      )} · ${report.reportsOpen} em aberto no total.`,
+      openReports: true,
+    });
+  } else if (report.reportsOpen > 0) {
+    items.push({
+      tone: 'warn',
+      title: plural(report.reportsOpen, 'denúncia em aberto', 'denúncias em aberto'),
+      detail: `Todas dentro do prazo de ${REPORT_SLA_DAYS} dias.`,
+      openReports: true,
+    });
   }
 
+  const score = report.index.score;
+  const previousScore = previous?.index.score;
+  if (score !== null && previousScore !== null && previousScore !== undefined) {
+    const diff = Math.round(score - previousScore);
+    if (diff <= -INDEX_DROP) {
+      items.push({
+        tone: 'warn',
+        title: `Índice caiu ${Math.abs(diff)} pontos`,
+        detail: `De ${fmt(previousScore)} para ${fmt(score)} em relação ao período anterior.`,
+      });
+    }
+  }
+
+  // dimensões a priorizar (pesam muito e estão abaixo da meta); sem
+  // importância calculada, a mais fraca abaixo da meta
   const { points } = priorityPoints(report, target);
-  const priority = points
+  const priorities = points
     .filter((p) => p.quadrant === 'priorizar')
-    .sort((a, b) => b.importance - a.importance || a.score - b.score)[0];
+    .sort((a, b) => b.importance - a.importance || a.score - b.score)
+    .slice(0, 2);
   const weakest = [...report.questions]
     .filter((q) => q.score !== null && q.answered > 0)
     .sort((a, b) => (a.score ?? 0) - (b.score ?? 0))[0];
-  const focusDim = priority
-    ? report.questions.find((q) => q.id === priority.id)
-    : weakest && weakest.score !== null && weakest.score < target
-      ? weakest
-      : undefined;
-  if (focusDim) {
-    const reason = focusDim.reasons[0];
-    lines.push(
-      `${priority ? 'Prioridade' : 'Dimensão mais fraca'}: ${focusDim.dimension}, score ${fmt(
-        focusDim.score
-      )}${priority ? ', entre as que mais pesam na experiência geral' : ''}.${
-        reason
-          ? ` Principal motivo: ${reason.label.toLocaleLowerCase('pt-BR')} (${plural(
-              reason.count,
-              'menção',
-              'menções'
-            )}).`
-          : ''
-      }`
-    );
-  } else if (score !== null) {
-    lines.push('Nenhuma dimensão abaixo da meta.');
+  const focus =
+    priorities.length > 0
+      ? priorities.flatMap((p) => report.questions.filter((q) => q.id === p.id))
+      : weakest && weakest.score !== null && weakest.score < target
+        ? [weakest]
+        : [];
+  for (const q of focus) {
+    const reason = q.reasons[0];
+    const parts = [
+      priorities.length > 0 ? 'Pesa muito na experiência geral.' : null,
+      reason
+        ? `Principal motivo: ${reason.label.toLocaleLowerCase('pt-BR')} (${plural(
+            reason.count,
+            'menção',
+            'menções'
+          )}).`
+        : 'Sem motivo informado.',
+    ];
+    items.push({
+      tone: toneFor(q.score, target) ?? 'warn',
+      title: `${q.dimension} abaixo da meta: score ${fmt(q.score)}`,
+      detail: parts.filter(Boolean).join(' '),
+    });
   }
 
   const critical = report.criticalMeals[0];
   if (critical && critical.index !== null && critical.index < target) {
-    lines.push(
-      `Pior refeição: ${mealSlotLabel(critical.date, critical.meal)}, índice ${fmt(
+    items.push({
+      tone: toneFor(critical.index, target) ?? 'warn',
+      title: `Pior refeição: ${mealSlotLabel(critical.date, critical.meal)} — índice ${fmt(
         critical.index
-      )} em ${plural(critical.evaluations, 'avaliação', 'avaliações')}${
-        critical.mainDish ? ` (prato: ${critical.mainDish})` : ''
-      }.`
-    );
+      )}`,
+      detail: [
+        plural(critical.evaluations, 'avaliação', 'avaliações'),
+        critical.mainDish ? `prato: ${critical.mainDish}` : null,
+        critical.topReason
+          ? `motivo mais citado: ${critical.topReason.label.toLocaleLowerCase('pt-BR')}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    });
   }
 
-  if (report.reportsOpen > 0) {
-    const t = report.treatment;
-    lines.push(
-      `${plural(report.reportsOpen, 'denúncia em aberto', 'denúncias em aberto')}${
-        t.openOver7Days > 0
-          ? `, ${t.openOver7Days} há mais de ${REPORT_SLA_DAYS} dias (a mais antiga há ${plural(
-              t.oldestOpenDays ?? 0,
-              'dia',
-              'dias'
-            )})`
-          : ''
-      }.`
-    );
-  } else if (report.reports > 0) {
-    lines.push('Todas as denúncias do período foram resolvidas.');
+  // só o prato bem abaixo da meta vira alerta; o ranking completo fica no painel
+  const { scale, ranked } = rankedDishes(report);
+  const worstDish = ranked[ranked.length - 1];
+  const worstDishScore = worstDish ? toScore(scale, worstDish.average) : null;
+  if (worstDish && toneFor(worstDishScore, target) === 'bad') {
+    items.push({
+      tone: 'bad',
+      title: `Prato pior avaliado: ${worstDish.mainDish} — score ${fmt(worstDishScore)}`,
+      detail: `${plural(worstDish.servings, 'vez no cardápio', 'vezes no cardápio')} · ${percent(
+        worstDish.negatives,
+        worstDish.answered
+      )}% insatisfeitos.`,
+    });
   }
 
   if (report.index.sampleSize < SMALL_SAMPLE) {
-    lines.push(
-      `Amostra pequena (${plural(
-        report.index.sampleSize,
-        'avaliação',
-        'avaliações'
-      )}): leia as variações com cautela.`
-    );
+    items.push({
+      tone: 'warn',
+      title: `Amostra pequena: ${plural(report.index.sampleSize, 'avaliação', 'avaliações')}`,
+      detail: 'Leia as variações com cautela.',
+    });
   }
 
-  return lines;
+  if (items.length === 0) {
+    return [
+      {
+        tone: 'good',
+        title: 'Tudo dentro da meta',
+        detail: 'Nenhuma dimensão, refeição, prato ou denúncia pedindo ação neste período.',
+      },
+    ];
+  }
+  return items.sort((a, b) => TONE_ORDER.indexOf(a.tone) - TONE_ORDER.indexOf(b.tone));
 }
 
-function SummaryPanel({
+const ATTENTION_ICONS: Record<Tone, typeof TriangleAlert> = {
+  bad: TriangleAlert,
+  warn: CircleAlert,
+  good: CircleCheck,
+};
+const ATTENTION_PREFIX: Record<Tone, string> = {
+  bad: 'Urgente',
+  warn: 'Atenção',
+  good: 'Em dia',
+};
+
+function AttentionPanel({
   report,
   previous,
   target,
+  onOpenReports,
 }: {
   report: EvaluationReport;
   previous: EvaluationReport | null;
   target: number;
+  onOpenReports?: () => void;
 }) {
-  const lines = summaryLines(report, previous, target);
+  const items = attentionItems(report, previous, target);
   return (
-    <section className="panel panel--accent stack" aria-labelledby="resumo-titulo">
+    <section className="panel panel--accent stack" aria-labelledby="atencao-titulo">
       <div className="panel-head">
-        <h2 id="resumo-titulo">Resumo executivo</h2>
-        <span className="muted small">gerado a partir dos números abaixo</span>
+        <h2 id="atencao-titulo">O que precisa de atenção</h2>
+        <span className="muted small">do mais urgente para o menos</span>
       </div>
-      <ul className="summary-list">
-        {lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
+      <ul className="attention-list">
+        {items.map((item) => {
+          const Icon = ATTENTION_ICONS[item.tone];
+          return (
+            <li key={item.title} className={`attention-item attention-item--${item.tone}`}>
+              <Icon size={20} className="attention-item__icon" aria-hidden="true" />
+              <div className="attention-item__text">
+                <strong>
+                  <span className="visually-hidden">{ATTENTION_PREFIX[item.tone]}: </span>
+                  {item.title}
+                </strong>
+                <span className="muted small">{item.detail}</span>
+              </div>
+              {item.openReports && onOpenReports && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary no-print"
+                  onClick={onOpenReports}
+                >
+                  Abrir denúncias
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -808,6 +874,8 @@ function SummaryPanel({
 
 // ---------- Dimensões ----------
 
+// Visão principal: score contra a meta, variação e o motivo mais citado —
+// a distribuição completa das respostas fica nas análises detalhadas.
 function DimensionsPanel({
   questions,
   previous,
@@ -825,9 +893,9 @@ function DimensionsPanel({
 
   return (
     <section className="panel stack" aria-labelledby="indicadores-titulo">
-      <div className="panel-head row--wrap">
+      <div className="panel-head">
         <h2 id="indicadores-titulo">Dimensões</h2>
-        <OptionsLegend questions={questions} />
+        <span className="muted small">da pior para a melhor · score de 0 a 100</span>
       </div>
       <div className="table-wrap">
         <table className="table table--stack">
@@ -837,15 +905,13 @@ function DimensionsPanel({
               <th style={{ minWidth: 190 }}>Score (meta {target})</th>
               <th>Situação</th>
               {previous && <th style={{ minWidth: 150 }}>Variação</th>}
-              <th>Satisfeitos</th>
-              <th>Insatisfeitos</th>
-              <th>Respostas</th>
-              <th style={{ minWidth: 160 }}>Distribuição</th>
+              <th>Principal motivo</th>
             </tr>
           </thead>
           <tbody>
             {ordered.map((q) => {
               const prev = previousByCode.get(q.code);
+              const reason = q.reasons[0];
               return (
                 <tr key={q.id}>
                   <td data-label="Dimensão" style={{ textAlign: 'left' }}>
@@ -870,18 +936,66 @@ function DimensionsPanel({
                       />
                     </td>
                   )}
-                  <td data-label="Satisfeitos">{percent(q.positives, q.answered)}%</td>
-                  <td data-label="Insatisfeitos">
-                    {percent(q.negatives, q.answered)}%
-                    <span className="muted small"> ({q.negatives})</span>
-                  </td>
-                  <td data-label="Respostas">{q.answered}</td>
-                  <td data-label="Distribuição">
-                    <Distribution question={q} />
+                  <td data-label="Principal motivo">
+                    {reason ? (
+                      <>
+                        {reason.label} <span className="muted small">({reason.count})</span>
+                      </>
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
                   </td>
                 </tr>
               );
             })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+// Análise detalhada: satisfeitos, insatisfeitos e a distribuição das
+// opções de cada pergunta.
+function DistributionPanel({ questions }: { questions: QuestionReport[] }) {
+  const ordered = [...questions].sort(
+    (a, b) => (a.score ?? Number.POSITIVE_INFINITY) - (b.score ?? Number.POSITIVE_INFINITY)
+  );
+  return (
+    <section className="panel stack" aria-labelledby="distribuicao-titulo">
+      <div className="panel-head row--wrap">
+        <h2 id="distribuicao-titulo">Distribuição das respostas</h2>
+        <OptionsLegend questions={questions} />
+      </div>
+      <div className="table-wrap">
+        <table className="table table--stack">
+          <thead>
+            <tr>
+              <th>Dimensão</th>
+              <th>Satisfeitos</th>
+              <th>Insatisfeitos</th>
+              <th>Respostas</th>
+              <th style={{ minWidth: 160 }}>Distribuição</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ordered.map((q) => (
+              <tr key={q.id}>
+                <td data-label="Dimensão" style={{ textAlign: 'left' }}>
+                  <strong>{q.dimension}</strong>
+                  {!q.active && <span className="muted"> (desativado)</span>}
+                </td>
+                <td data-label="Satisfeitos">{percent(q.positives, q.answered)}%</td>
+                <td data-label="Insatisfeitos">
+                  {percent(q.negatives, q.answered)}%
+                  <span className="muted small"> ({q.negatives})</span>
+                </td>
+                <td data-label="Respostas">{q.answered}</td>
+                <td data-label="Distribuição">
+                  <Distribution question={q} />
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
@@ -1057,6 +1171,8 @@ function PriorityPanel({ report, target }: { report: EvaluationReport; target: n
 
 // ---------- Tendência ----------
 
+// Só o índice por padrão; o indicador escolhido no filtro entra como
+// segunda linha, para comparar.
 function TrendPanel({
   report,
   question,
@@ -1064,7 +1180,7 @@ function TrendPanel({
   weekly,
 }: {
   report: EvaluationReport;
-  question: QuestionReport;
+  question: QuestionReport | undefined;
   target: number;
   weekly: boolean;
 }) {
@@ -1085,23 +1201,21 @@ function TrendPanel({
     label: shortDate(s.key),
     n: s.n,
     index: s.index,
-    focus: toScore(question.scale, s.averages[question.id]),
+    focus: question ? toScore(question.scale, s.averages[question.id]) : null,
   }));
 
   return (
     <section className="panel">
       <div className="panel-head">
-        <h2>
-          Tendência{' '}
-          <span className="muted" style={{ textTransform: 'none', fontSize: '0.8rem' }}>
-            ({weekly ? 'por semana, de segunda a domingo' : 'por dia'} · 0 a 100)
-          </span>
-        </h2>
-        <span className="muted small">Troque o indicador no filtro acima</span>
+        <h2>Tendência do índice</h2>
+        <span className="muted small">
+          {weekly ? 'por semana, de segunda a domingo' : 'por dia'}
+          {!question && ' · escolha um indicador no filtro para comparar'}
+        </span>
       </div>
-      <div className="chart-box" style={{ height: 260 }}>
+      <div className="chart-box" style={{ height: 240 }}>
         <ResponsiveContainer>
-          <LineChart data={data} margin={{ left: -20, right: 16, top: 8 }}>
+          <LineChart data={data} margin={{ left: -20, right: 48, top: 8 }}>
             <CartesianGrid stroke={colors.steel} strokeDasharray="3 3" vertical={false} />
             <XAxis dataKey="label" tick={{ fontSize: 11 }} />
             <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
@@ -1113,7 +1227,7 @@ function TrendPanel({
                 name,
               ]}
             />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
+            {question && <Legend wrapperStyle={{ fontSize: 12 }} />}
             <ReferenceLine
               y={target}
               stroke={colors.mustard}
@@ -1130,90 +1244,37 @@ function TrendPanel({
               activeDot={{ r: 6 }}
               connectNulls
             />
-            <Line
-              type="monotone"
-              dataKey="focus"
-              name={question.dimension}
-              stroke={colors.ufscBlue}
-              strokeWidth={2}
-              strokeDasharray="5 3"
-              dot={{ r: 3 }}
-              activeDot={{ r: 6 }}
-              connectNulls
-            />
+            {question && (
+              <Line
+                type="monotone"
+                dataKey="focus"
+                name={question.dimension}
+                stroke={colors.ufscBlue}
+                strokeWidth={2}
+                strokeDasharray="5 3"
+                dot={{ r: 3 }}
+                activeDot={{ r: 6 }}
+                connectNulls
+              />
+            )}
           </LineChart>
         </ResponsiveContainer>
       </div>
       <p className="visually-hidden">
         {data
-          .map((d) => `${d.label}: índice ${fmt(d.index)}, ${question.dimension} ${fmt(d.focus)}`)
+          .map(
+            (d) =>
+              `${d.label}: índice ${fmt(d.index)}${
+                question ? `, ${question.dimension} ${fmt(d.focus)}` : ''
+              }`
+          )
           .join('; ')}
       </p>
     </section>
   );
 }
 
-// ---------- Refeições críticas ----------
-
-function CriticalMealsPanel({ report, target }: { report: EvaluationReport; target: number }) {
-  const meals = report.criticalMeals.filter((m) => m.index !== null && m.index < target);
-  return (
-    <section className="panel stack" aria-labelledby="criticas-titulo">
-      <div className="panel-head">
-        <h2 id="criticas-titulo">Refeições críticas</h2>
-        <span className="muted small">piores índices do período · mínimo de 3 avaliações</span>
-      </div>
-      {meals.length === 0 ? (
-        <p className="muted">
-          Nenhuma refeição com pelo menos 3 avaliações ficou abaixo da meta neste período.
-        </p>
-      ) : (
-        <div className="table-wrap">
-          <table className="table table--stack">
-            <thead>
-              <tr>
-                <th>Refeição</th>
-                <th>Índice</th>
-                <th>Avaliações</th>
-                <th>Principal motivo</th>
-                <th>Prato</th>
-              </tr>
-            </thead>
-            <tbody>
-              {meals.map((m) => (
-                <tr key={`${m.date}|${m.meal}`}>
-                  <td data-label="Refeição" style={{ textAlign: 'left' }}>
-                    <strong>{MEAL_LABELS[m.meal]}</strong>
-                    <span className="muted small">
-                      {' '}
-                      · {formatWeekdayLong(m.date)}, {formatDatePtBr(m.date)}
-                    </span>
-                  </td>
-                  <td data-label="Índice">
-                    <HeatCell
-                      stats={{ index: m.index, evaluations: m.evaluations }}
-                      target={target}
-                      hint="de 100"
-                    />
-                  </td>
-                  <td data-label="Avaliações">{m.evaluations}</td>
-                  <td data-label="Principal motivo">
-                    {m.topReason ? `${m.topReason.label} (${m.topReason.count})` : '—'}
-                  </td>
-                  <td data-label="Prato">
-                    {m.mainDish ?? <span className="muted">não cadastrado</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  );
-}
-
-// ---------- Recortes: refeição, dia da semana, pratos ----------
+// ---------- Refeições ----------
 
 // Índice de um recorte com a faixa colorida e o número sempre escrito.
 function HeatCell({
@@ -1237,56 +1298,90 @@ function HeatCell({
   );
 }
 
+// Café / almoço / jantar lado a lado e, abaixo, as refeições (data + tipo)
+// que puxaram o índice para baixo, com o motivo e o prato servido.
 function MealsPanel({ report, target }: { report: EvaluationReport; target: number }) {
+  const critical = report.criticalMeals.filter((m) => m.index !== null && m.index < target);
+
   return (
     <section className="panel stack" aria-labelledby="refeicoes-titulo">
       <div className="panel-head">
-        <h2 id="refeicoes-titulo">Por refeição</h2>
-        <span className="muted small">índice de satisfação (0–100) e participação</span>
+        <h2 id="refeicoes-titulo">Refeições</h2>
+        <span className="muted small">índice de 0 a 100</span>
       </div>
-      <div className="table-wrap">
-        <table className="table table--stack">
-          <thead>
-            <tr>
-              <th>Refeição</th>
-              <th>Avaliações</th>
-              <th>Índice</th>
-              <th>Situação</th>
-              <th style={{ minWidth: 160 }}>Participação</th>
-            </tr>
-          </thead>
-          <tbody>
-            {report.byMeal.map((m) => {
-              const share = percent(m.evaluations, report.totalEvaluations);
-              return (
-                <tr key={m.meal}>
+
+      {report.byMeal.length > 1 && (
+        <ul className="meal-strip">
+          {report.byMeal.map((m) => (
+            <li key={m.meal} className="meal-strip__item">
+              <span className="meal-strip__text">
+                <strong className="meal-strip__name">{MEAL_LABELS[m.meal]}</strong>
+                <span className="muted small">
+                  {plural(m.evaluations, 'avaliação', 'avaliações')} ·{' '}
+                  {percent(m.evaluations, report.totalEvaluations)}% do total
+                </span>
+                <StatusChip tone={toneFor(m.index, target)} />
+              </span>
+              <HeatCell stats={m} target={target} hint="de 100" />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <h3 className="dish-list__title">
+        Piores refeições do período{' '}
+        <span className="muted small" style={{ textTransform: 'none', letterSpacing: 0 }}>
+          · abaixo da meta, com pelo menos 3 avaliações
+        </span>
+      </h3>
+      {critical.length === 0 ? (
+        <p className="muted">
+          Nenhuma refeição com pelo menos 3 avaliações ficou abaixo da meta neste período.
+        </p>
+      ) : (
+        <div className="table-wrap">
+          <table className="table table--stack">
+            <thead>
+              <tr>
+                <th>Refeição</th>
+                <th>Índice</th>
+                <th>Principal motivo</th>
+                <th>Prato</th>
+              </tr>
+            </thead>
+            <tbody>
+              {critical.map((m) => (
+                <tr key={`${m.date}|${m.meal}`}>
                   <td data-label="Refeição" style={{ textAlign: 'left' }}>
                     <strong>{MEAL_LABELS[m.meal]}</strong>
-                  </td>
-                  <td data-label="Avaliações">{m.evaluations}</td>
-                  <td data-label="Índice">
-                    <HeatCell stats={m} target={target} hint="de 100" />
-                  </td>
-                  <td data-label="Situação">
-                    <StatusChip tone={toneFor(m.index, target)} />
-                  </td>
-                  <td data-label="Participação">
-                    <span className="share">
-                      <span className="share__bar" aria-hidden="true">
-                        <span style={{ width: `${share}%` }} />
-                      </span>
-                      {share}% das avaliações
+                    <span className="muted small">
+                      {' '}
+                      · {formatWeekdayLong(m.date)}, {formatDatePtBr(m.date)}
                     </span>
                   </td>
+                  <td data-label="Índice">
+                    <HeatCell
+                      stats={{ index: m.index, evaluations: m.evaluations }}
+                      target={target}
+                    />
+                  </td>
+                  <td data-label="Principal motivo">
+                    {m.topReason ? `${m.topReason.label} (${m.topReason.count})` : '—'}
+                  </td>
+                  <td data-label="Prato">
+                    {m.mainDish ?? <span className="muted">não cadastrado</span>}
+                  </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }
+
+// ---------- Recortes: dia da semana, pratos ----------
 
 // Dia da semana × refeição: mostra se o problema é "o jantar de domingo"
 // ou "toda segunda-feira" — o RU abre os 7 dias.
@@ -1361,10 +1456,8 @@ function WeekdayPanel({
 // Pratos do cardápio cruzados com as avaliações da mesma data e refeição:
 // o que o RU serviu que foi melhor e pior recebido (RF01/RF03 ↔ RF09).
 function DishesPanel({ report, target }: { report: EvaluationReport; target: number }) {
-  const question = report.questions.find((q) => q.id === report.dishes.questionId);
-  const scale: Scale = question?.scale ?? { min: 1, max: 5 };
+  const { question, scale, ranked } = rankedDishes(report);
   const items = report.dishes.items;
-  const ranked = items.filter((d) => d.answered >= DISH_MIN_ANSWERS);
 
   const legend = question
     ? `score de ${question.dimension.toLocaleLowerCase('pt-BR')} (0–100) · pelo menos ${DISH_MIN_ANSWERS} respostas`
@@ -1463,12 +1556,7 @@ function ReasonsPanel({ report, scope }: { report: EvaluationReport; scope: stri
   const withProblems = report.questions
     .filter((q) => q.negatives > 0)
     .sort((a, b) => b.negatives - a.negatives);
-  const top = report.questions
-    .flatMap((q) =>
-      q.reasons.map((r) => ({ ...r, dimension: q.dimension, key: `${q.id}:${r.id}` }))
-    )
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 5);
+  const top = topReasons(report, 5);
   const max = Math.max(1, ...top.map((r) => r.count));
 
   return (
@@ -1693,6 +1781,37 @@ function ParticipationPanel({ report }: { report: EvaluationReport }) {
               : 'todas as perguntas foram respondidas'}
           </span>
         </div>
+      </div>
+    </section>
+  );
+}
+
+// Quantas respostas cada dia de refeição recebeu.
+function DailyPanel({ report }: { report: EvaluationReport }) {
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Avaliações por dia da refeição</h2>
+        <span className="muted small">quantas respostas cada dia recebeu</span>
+      </div>
+      <div className="chart-box" style={{ height: 220 }}>
+        <ResponsiveContainer>
+          <BarChart
+            data={report.daily.map((d) => ({ ...d, label: shortDate(d.date) }))}
+            margin={{ left: -20 }}
+          >
+            <CartesianGrid stroke={colors.steel} strokeDasharray="3 3" vertical={false} />
+            <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+            <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+            <Tooltip cursor={{ fill: colors.paper }} />
+            <Bar
+              dataKey="evaluations"
+              name="Avaliações"
+              fill={colors.charcoal}
+              radius={[4, 4, 0, 0]}
+            />
+          </BarChart>
+        </ResponsiveContainer>
       </div>
     </section>
   );
