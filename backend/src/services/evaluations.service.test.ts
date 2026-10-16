@@ -9,14 +9,20 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   deleteIn: vi.fn(),
   createSignedUrls: vi.fn(),
+  // intervalos pedidos com .range(from, to) — paginação do PostgREST
+  ranges: [] as [number, number][],
 }));
 
 vi.mock('../lib/supabase', () => {
   function makeBuilder() {
     const builder: Record<string, unknown> = {};
-    for (const method of ['select', 'lt', 'limit', 'gte', 'lte', 'eq', 'order']) {
+    for (const method of ['select', 'lt', 'limit', 'gte', 'lte', 'eq', 'or', 'order']) {
       builder[method] = () => builder;
     }
+    builder.range = (from: number, to: number) => {
+      mocks.ranges.push([from, to]);
+      return builder;
+    };
     builder.delete = () => ({ in: mocks.deleteIn });
     builder.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
       Promise.resolve(mocks.list()).then(resolve, reject);
@@ -40,6 +46,7 @@ import { cleanupOldAttachments, listEvaluations } from './evaluations.service';
 
 beforeEach(() => {
   mocks.list.mockReset();
+  mocks.ranges = [];
   mocks.remove.mockReset().mockResolvedValue({ data: [], error: null });
   mocks.deleteIn.mockReset().mockResolvedValue({ data: [], error: null });
   mocks.createSignedUrls.mockReset().mockResolvedValue({ data: [], error: null });
@@ -131,5 +138,57 @@ describe('listEvaluations — urls das imagens', () => {
     ]);
     expect(mocks.createSignedUrls).toHaveBeenCalledTimes(2);
     expect(mocks.createSignedUrls.mock.calls[1][2]).toEqual({ download: true });
+  });
+});
+
+describe('listEvaluations — paginação (PostgREST devolve no máximo 1000 linhas)', () => {
+  function rows(count: number, offset = 0) {
+    return Array.from({ length: count }, (_, i) => ({
+      id: `ev-${offset + i}`,
+      meal_date: '2026-10-01',
+      meal: 'almoco',
+      comment: null,
+      comment_kind: null,
+      created_at: '2026-10-01T12:00:00Z',
+      evaluation_attachments: [],
+      evaluation_answers: [],
+    }));
+  }
+
+  it('busca a página seguinte enquanto a anterior vier cheia e junta tudo', async () => {
+    // antes: um único .limit(5000), que o Supabase corta em 1000 — o
+    // dashboard de um período com 1601 avaliações contava só 1000
+    mocks.list
+      .mockReturnValueOnce({ data: rows(1000), error: null })
+      .mockReturnValueOnce({ data: rows(601, 1000), error: null });
+
+    const result = await listEvaluations({ from: '2026-08-01', to: '2026-10-31' });
+
+    expect(result).toHaveLength(1601);
+    expect(new Set(result.map((r) => r.id)).size).toBe(1601);
+    expect(mocks.ranges).toEqual([
+      [0, 999],
+      [1000, 1999],
+    ]);
+  });
+
+  it('para na primeira página quando ela não vem cheia', async () => {
+    mocks.list.mockReturnValueOnce({ data: rows(3), error: null });
+
+    await expect(listEvaluations({ from: '2026-10-01', to: '2026-10-31' })).resolves.toHaveLength(
+      3
+    );
+    expect(mocks.ranges).toEqual([[0, 999]]);
+  });
+
+  it('erro numa página seguinte vira ServiceError (não devolve o período pela metade)', async () => {
+    mocks.list
+      .mockReturnValueOnce({ data: rows(1000), error: null })
+      .mockReturnValueOnce({ data: null, error: { message: 'boom' } });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(listEvaluations({ from: '2026-08-01', to: '2026-10-31' })).rejects.toMatchObject({
+      statusCode: 500,
+    });
   });
 });
