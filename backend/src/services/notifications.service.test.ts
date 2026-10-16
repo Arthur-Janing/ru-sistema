@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createNotification, pushPayload, pushTtlSeconds } from './notifications.service';
+import {
+  createNotification,
+  listActiveNotifications,
+  pushPayload,
+  pushTtlSeconds,
+} from './notifications.service';
 
 // RF15 — disparo do aviso: grava, envia push para cada aparelho inscrito,
 // apaga as inscrições que o serviço de push diz que não existem mais e
@@ -35,7 +40,19 @@ const ROW = {
 vi.mock('../lib/supabase', () => {
   function builder(table: string) {
     const b: Record<string, unknown> = {};
-    for (const method of ['select', 'insert', 'update', 'delete', 'eq', 'in', 'order', 'range']) {
+    for (const method of [
+      'select',
+      'insert',
+      'update',
+      'delete',
+      'eq',
+      'in',
+      'gte',
+      'or',
+      'order',
+      'range',
+      'limit',
+    ]) {
       b[method] = (...args: unknown[]) => {
         mocks.calls.push([table, method, ...args]);
         return b;
@@ -127,6 +144,21 @@ describe('createNotification', () => {
     const result = await createNotification(input, 'admin-1', NOW);
     expect(result).toMatchObject({ pushSent: 0, pushFailed: 0 });
     expect(mocks.sendPush).not.toHaveBeenCalled();
+  });
+});
+
+describe('listActiveNotifications', () => {
+  it('aviso com "exibir até" vale até a data; sem data, só os últimos 30 dias', async () => {
+    await listActiveNotifications(NOW);
+
+    // antes: .gte('created_at', 30 dias atrás) valia para todos, e um aviso
+    // com validade de 2 meses sumia do sino no 31º dia
+    expect(mocks.calls).toContainEqual([
+      'notifications',
+      'or',
+      'expires_at.gt.2026-10-01T15:00:00.000Z,and(expires_at.is.null,created_at.gte.2026-09-01T15:00:00.000Z)',
+    ]);
+    expect(mocks.calls.some(([, method]) => method === 'gte')).toBe(false);
   });
 });
 
