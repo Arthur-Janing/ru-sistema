@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EvaluationRow, ReportTreatment } from '../types';
 import {
-  agingBuckets,
-  categoryBreakdown,
   compareReports,
   computeReportKpis,
   DEFAULT_REPORT_FILTERS,
@@ -209,18 +207,6 @@ describe('indicadores', () => {
       avgResolutionDays: 5.5,
       avgFirstResponseHours: 4,
     });
-  });
-
-  it('agingBuckets conta só as abertas', () => {
-    expect(agingBuckets(rows, NOW).map((b) => b.count)).toEqual([1, 0, 1]);
-  });
-
-  it('categoryBreakdown: mais frequente primeiro, sem categoria por último no empate', () => {
-    expect(categoryBreakdown(rows)).toEqual([
-      { category: 'higiene', total: 2, open: 1 },
-      { category: 'atendimento', total: 1, open: 0 },
-      { category: null, total: 1, open: 1 },
-    ]);
   });
 
   it('formatHours', () => {

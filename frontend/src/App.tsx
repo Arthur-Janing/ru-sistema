@@ -3,6 +3,7 @@ import { NavBar } from './components/NavBar';
 import { NotificationBanner } from './components/NotificationBanner';
 import { InstallBanner } from './components/InstallBanner';
 import { NotificationCenter } from './components/NotificationCenter';
+import { PushPrompt } from './components/PushPrompt';
 import { Footer } from './components/Footer';
 import { CardapioPage } from './pages/Cardapio';
 import { AvaliarPage } from './pages/Avaliar';
@@ -149,6 +150,9 @@ export default function App() {
       </div>
 
       <Footer />
+
+      {/* RF15 — convite para ativar os avisos na 1ª abertura do app instalado */}
+      <PushPrompt />
     </div>
   );
 }

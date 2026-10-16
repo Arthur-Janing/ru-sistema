@@ -178,7 +178,12 @@ export function AdminPage() {
       )}
 
       {questions && tab === 'dashboard' && (
-        <AdminDashboard filters={filters} onFiltersChange={setFilters} questions={questions} />
+        <AdminDashboard
+          filters={filters}
+          onFiltersChange={setFilters}
+          questions={questions}
+          onOpenReports={() => setTab('denuncias')}
+        />
       )}
       {questions && tab === 'historico' && (
         <AdminEvaluationsHistory

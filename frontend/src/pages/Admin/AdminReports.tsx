@@ -14,8 +14,6 @@ import { todayISO } from '../../lib/dates';
 import { addDays } from '../../lib/evaluation';
 import { MEAL_LABELS, MEALS } from '../../lib/meals';
 import {
-  agingBuckets,
-  categoryBreakdown,
   compareReports,
   computeReportKpis,
   DEFAULT_REPORT_FILTERS,
@@ -24,7 +22,6 @@ import {
   hasActiveFilters,
   isOpen,
   matchesReportFilters,
-  REPORT_CATEGORY_LABELS,
   REPORT_CATEGORY_OPTIONS,
   REPORT_PRIORITY_OPTIONS,
   REPORT_SLA_DAYS,
@@ -144,8 +141,6 @@ export function AdminReports({ questions, currentUser }: Props) {
   const all = current?.rows ?? null;
   const now = useMemo(() => current?.at ?? new Date(), [current]);
   const kpis = useMemo(() => (all ? computeReportKpis(all, now) : null), [all, now]);
-  const aging = useMemo(() => (all ? agingBuckets(all, now) : []), [all, now]);
-  const categories = useMemo(() => (all ? categoryBreakdown(all) : []), [all]);
   const filtered = useMemo(
     () =>
       all
@@ -230,8 +225,6 @@ export function AdminReports({ questions, currentUser }: Props) {
     }
   }
 
-  const agingMax = Math.max(1, ...aging.map((b) => b.count));
-  const categoryMax = Math.max(1, ...categories.map((c) => c.total));
   const assigneeChoices = [...admins].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 
   return (
@@ -342,64 +335,6 @@ export function AdminReports({ questions, currentUser }: Props) {
         </div>
       ) : (
         !error && <div className="skeleton" style={{ height: 110 }} aria-busy="true" />
-      )}
-
-      {all && all.length > 0 && (
-        <div className="report-overview">
-          <div className="panel">
-            <div className="panel-head">
-              <h3>Idade das abertas</h3>
-            </div>
-            <ul className="bar-list">
-              {aging.map((bucket) => (
-                <li key={bucket.id} className={`bar-list__item bar-list__item--${bucket.id}`}>
-                  <span className="bar-list__label">{bucket.label}</span>
-                  <span className="bar-list__track" aria-hidden="true">
-                    <span
-                      className="bar-list__fill"
-                      style={{ width: `${(bucket.count / agingMax) * 100}%` }}
-                    />
-                  </span>
-                  <span className="bar-list__value">{bucket.count}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="panel">
-            <div className="panel-head">
-              <h3>Por categoria</h3>
-              <span className="muted small">total · em aberto</span>
-            </div>
-            <ul className="bar-list">
-              {categories.map((c) => {
-                const value = c.category ?? 'sem';
-                return (
-                  <li key={value} className="bar-list__item">
-                    <button
-                      type="button"
-                      className="bar-list__label bar-list__label--button"
-                      aria-pressed={filters.category === value}
-                      onClick={() =>
-                        setFilter('category', filters.category === value ? 'todas' : value)
-                      }
-                    >
-                      {c.category ? REPORT_CATEGORY_LABELS[c.category] : 'Sem categoria'}
-                    </button>
-                    <span className="bar-list__track" aria-hidden="true">
-                      <span
-                        className="bar-list__fill"
-                        style={{ width: `${(c.total / categoryMax) * 100}%` }}
-                      />
-                    </span>
-                    <span className="bar-list__value">
-                      {c.total} · {c.open}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        </div>
       )}
 
       <div className="filters-bar report-filters" role="group" aria-label="Filtros das denúncias">

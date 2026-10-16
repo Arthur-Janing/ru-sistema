@@ -638,6 +638,21 @@ recortes. Tudo sai de um único `GET /evaluations/report` (`buildReport` em
 filtros de período, refeição e indicador. Nada precisa de identidade
 (RF14).
 
+**Tela principal x análises detalhadas.** A tela principal mostra só o
+que pede decisão, nesta ordem: 4 números (índice com meta, avaliações,
+principal problema, denúncias em aberto), **O que precisa de atenção**
+(alertas do mais urgente para o menos: denúncias fora do prazo, queda do
+índice de 3 pontos ou mais, dimensões a priorizar com o motivo, pior
+refeição, prato bem abaixo da meta, amostra pequena — cada um com o
+número que o justifica; o de denúncias leva direto para a aba
+Denúncias), dimensões contra a meta com o motivo mais citado, tendência
+do índice, refeições e pratos. A matriz de prioridades, a distribuição
+das respostas, o dia da semana, os motivos por dimensão, o SLA das
+denúncias, as avaliações por dia e a participação continuam calculados,
+mas ficam em **Ver análises detalhadas**, recolhidas: com tudo aberto ao
+mesmo tempo o operador não sabia por onde começar. Os alertas
+substituíram o antigo "resumo executivo" em frases.
+
 | Bloco                        | O que responde                                                                                                                          | Como é calculado                                                                                                                                                                                                                                                      |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Índice de satisfação         | Um número de 0 a 100 para a refeição/período, comparado com a meta e com o período anterior                                             | Cada resposta vira um score (Péssimo 0, Ruim 25, Regular 50, Bom 75, Ótimo 100; sim/não: 100 sem problema, 0 com problema). O índice de uma avaliação é a média dos scores que ela respondeu; o índice do período é a média dos índices das avaliações. `index.score` |
