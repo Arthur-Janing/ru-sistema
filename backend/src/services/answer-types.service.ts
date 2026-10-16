@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { AnswerOption, AnswerType } from '../types/evaluation';
-import { ServiceError } from '../utils/service-error';
+import { INVALID_ID, ServiceError } from '../utils/service-error';
 import { slugify } from '../utils/slug';
 
 // Tipos de resposta (escalas) e suas opções — editáveis pelo painel admin
@@ -58,6 +58,7 @@ async function getAnswerType(id: string): Promise<AnswerType> {
     .maybeSingle();
 
   if (error) {
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Tipo de resposta não encontrado');
     console.error('Erro ao carregar tipo de resposta:', error);
     throw new ServiceError(500, 'Não foi possível carregar o tipo de resposta');
   }
@@ -144,6 +145,7 @@ export async function updateAnswerType(
     .maybeSingle();
 
   if (error) {
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Tipo de resposta não encontrado');
     console.error('Erro ao atualizar tipo de resposta:', error);
     throw new ServiceError(500, 'Não foi possível atualizar o tipo de resposta');
   }
@@ -172,6 +174,7 @@ export async function deleteAnswerType(id: string): Promise<void> {
         'Este tipo está em uso por alguma pergunta ou já tem respostas gravadas. Troque o tipo das perguntas antes de apagá-lo.'
       );
     }
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Tipo de resposta não encontrado');
     console.error('Erro ao apagar tipo de resposta:', error);
     throw new ServiceError(500, 'Não foi possível apagar o tipo de resposta');
   }
@@ -180,10 +183,44 @@ export async function deleteAnswerType(id: string): Promise<void> {
   }
 }
 
+const DUPLICATE_LABEL = 'Esse tipo já tem uma opção com esse texto';
+const TOO_FEW_ACTIVE = `Um tipo de resposta precisa de pelo menos ${MIN_OPTIONS} opções ativas`;
+
+// "Bom" e "bom" seriam dois botões iguais no formulário — mesma regra da
+// criação do tipo (answer-types.controller.ts). O banco só garante o código
+// (value) único, e o código ganha sufixo (bom_2) em vez de colidir.
+function sameLabel(a: string, b: string) {
+  return a.toLocaleLowerCase('pt-BR') === b.toLocaleLowerCase('pt-BR');
+}
+
+// Tipo (com todas as opções) de uma opção, para as regras que dependem das
+// outras opções do mesmo tipo.
+async function typeOfOption(optionId: string, action: string): Promise<AnswerType> {
+  const { data: option, error } = await supabase
+    .from('answer_options')
+    .select('answer_type_id')
+    .eq('id', optionId)
+    .maybeSingle();
+
+  if (error) {
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Opção não encontrada');
+    console.error('Erro ao carregar opção:', error);
+    throw new ServiceError(500, `Não foi possível ${action} a opção`);
+  }
+  if (!option) {
+    throw new ServiceError(404, 'Opção não encontrada');
+  }
+
+  return getAnswerType(option.answer_type_id);
+}
+
 export async function createOption(typeId: string, input: OptionInput): Promise<AnswerType> {
   const type = await getAnswerType(typeId);
   if (type.options.length >= MAX_OPTIONS) {
     throw new ServiceError(400, `Um tipo de resposta tem no máximo ${MAX_OPTIONS} opções`);
+  }
+  if (type.options.some((o) => sameLabel(o.label, input.label))) {
+    throw new ServiceError(409, DUPLICATE_LABEL);
   }
 
   const { error } = await supabase.from('answer_options').insert({
@@ -200,7 +237,7 @@ export async function createOption(typeId: string, input: OptionInput): Promise<
 
   if (error) {
     if (error.code === UNIQUE_VIOLATION) {
-      throw new ServiceError(409, 'Esse tipo já tem uma opção com esse texto');
+      throw new ServiceError(409, DUPLICATE_LABEL);
     }
     console.error('Erro ao criar opção:', error);
     throw new ServiceError(500, 'Não foi possível criar a opção');
@@ -221,6 +258,27 @@ export async function updateOption(
   optionId: string,
   input: UpdateOptionInput
 ): Promise<AnswerType> {
+  // texto repetido e "desativar a penúltima opção ativa" dependem das outras
+  // opções do tipo. Sem o segundo, um tipo podia ficar com uma opção só (ou
+  // nenhuma) no formulário — e uma pergunta obrigatória desse tipo travava o
+  // envio de qualquer avaliação.
+  if (input.label !== undefined || input.active === false) {
+    const type = await typeOfOption(optionId, 'atualizar');
+    const others = type.options.filter((o) => o.id !== optionId);
+    const label = input.label;
+    if (label !== undefined && others.some((o) => sameLabel(o.label, label))) {
+      throw new ServiceError(409, DUPLICATE_LABEL);
+    }
+    const current = type.options.find((o) => o.id === optionId);
+    if (
+      input.active === false &&
+      current?.active &&
+      others.filter((o) => o.active).length < MIN_OPTIONS
+    ) {
+      throw new ServiceError(400, TOO_FEW_ACTIVE);
+    }
+  }
+
   const { data, error } = await supabase
     .from('answer_options')
     .update(input)
@@ -229,6 +287,7 @@ export async function updateOption(
     .maybeSingle();
 
   if (error) {
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Opção não encontrada');
     console.error('Erro ao atualizar opção:', error);
     throw new ServiceError(500, 'Não foi possível atualizar a opção');
   }
@@ -242,23 +301,16 @@ export async function updateOption(
 // Opção com respostas gravadas não se apaga (on delete restrict), só se
 // desativa — o histórico continua apontando para ela.
 export async function deleteOption(optionId: string): Promise<AnswerType> {
-  const { data: option, error: findError } = await supabase
-    .from('answer_options')
-    .select('answer_type_id')
-    .eq('id', optionId)
-    .maybeSingle();
-
-  if (findError) {
-    console.error('Erro ao carregar opção:', findError);
-    throw new ServiceError(500, 'Não foi possível apagar a opção');
-  }
-  if (!option) {
-    throw new ServiceError(404, 'Opção não encontrada');
-  }
-
-  const type = await getAnswerType(option.answer_type_id);
+  const type = await typeOfOption(optionId, 'apagar');
   if (type.options.length <= MIN_OPTIONS) {
     throw new ServiceError(400, `Um tipo de resposta precisa de pelo menos ${MIN_OPTIONS} opções`);
+  }
+  const option = type.options.find((o) => o.id === optionId);
+  if (
+    option?.active &&
+    type.options.filter((o) => o.active && o.id !== optionId).length < MIN_OPTIONS
+  ) {
+    throw new ServiceError(400, TOO_FEW_ACTIVE);
   }
 
   const { error } = await supabase.from('answer_options').delete().eq('id', optionId);
@@ -274,5 +326,5 @@ export async function deleteOption(optionId: string): Promise<AnswerType> {
     throw new ServiceError(500, 'Não foi possível apagar a opção');
   }
 
-  return getAnswerType(option.answer_type_id);
+  return getAnswerType(type.id);
 }
