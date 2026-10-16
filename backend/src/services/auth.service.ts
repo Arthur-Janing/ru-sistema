@@ -1,6 +1,6 @@
 import { createUserAuthClient, supabase } from '../lib/supabase';
 import { UserRole } from '../types/profile';
-import { ServiceError } from '../utils/service-error';
+import { INVALID_ID, ServiceError } from '../utils/service-error';
 
 export interface SignupInput {
   email: string;
@@ -336,6 +336,7 @@ export async function updateUserRole(id: string, role: UserRole): Promise<UserWi
     .maybeSingle();
 
   if (error) {
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Usuário não encontrado');
     console.error('Erro ao atualizar papel do usuário:', error);
     throw new ServiceError(500, 'Não foi possível atualizar o papel do usuário');
   }

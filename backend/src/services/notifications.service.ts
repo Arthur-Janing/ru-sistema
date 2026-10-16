@@ -6,7 +6,7 @@ import {
   PublicNotification,
   PushSubscriptionInput,
 } from '../types/notification';
-import { ServiceError } from '../utils/service-error';
+import { INVALID_ID, ServiceError } from '../utils/service-error';
 
 // RF15 Notificações — o admin escreve um aviso; ele aparece na central de
 // avisos do app (GET /notifications, polling do frontend) e é disparado como
@@ -262,6 +262,7 @@ export async function deleteNotification(id: string): Promise<void> {
     .maybeSingle();
 
   if (error) {
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Aviso não encontrado');
     console.error('Erro ao remover aviso:', error);
     throw new ServiceError(500, 'Não foi possível remover o aviso');
   }
