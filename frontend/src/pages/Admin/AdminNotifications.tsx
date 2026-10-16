@@ -42,8 +42,14 @@ function formatDateTime(iso: string): string {
   });
 }
 
+// Mesmo critério da central do app (backend, listActiveNotifications): com
+// "exibir até", vale até essa data; sem data, os últimos 30 dias — antes um
+// aviso sem data aparecia "Em vigor" aqui para sempre, já fora do sino.
+const NO_EXPIRY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
 function isActive(n: AdminNotification, now: number): boolean {
-  return n.expiresAt === null || new Date(n.expiresAt).getTime() > now;
+  if (n.expiresAt !== null) return new Date(n.expiresAt).getTime() > now;
+  return new Date(n.createdAt).getTime() >= now - NO_EXPIRY_WINDOW_MS;
 }
 
 // confirmação pendente: enviar o aviso escrito ou remover um já enviado
