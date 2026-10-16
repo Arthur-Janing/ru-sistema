@@ -306,6 +306,33 @@ describe('AdminReports (CRM de denúncias)', () => {
     });
   });
 
+  it('"Assumir" não apaga a anotação já digitada (fica para salvar depois)', async () => {
+    patch.mockResolvedValue(
+      treatment({ number: 1, status: 'em_apuracao', assignee: { id: ME.id, name: ME.name } })
+    );
+    const user = userEvent.setup();
+    render(<AdminReports questions={[]} currentUser={ME} />);
+    await screen.findByText('DEN-0001');
+
+    await user.click(screen.getByRole('button', { name: 'Abrir denúncia DEN-0001' }));
+    const dialog = await screen.findByRole('dialog');
+    const note = within(dialog).getByLabelText('Nova anotação') as HTMLTextAreaElement;
+    await user.type(note, 'Liguei para a empresa');
+    await user.click(within(dialog).getByRole('button', { name: /Assumir e iniciar apuração/ }));
+
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(patch).toHaveBeenCalledWith('/evaluations/ev-1/treatment', {
+      assigneeId: ME.id,
+      status: 'em_apuracao',
+    });
+    // antes o texto sumia sem ter sido salvo
+    expect(note.value).toBe('Liguei para a empresa');
+    expect(
+      (within(dialog).getByRole('button', { name: 'Salvar alterações' }) as HTMLButtonElement)
+        .disabled
+    ).toBe(false);
+  });
+
   it('sem denúncias no período mostra o estado vazio', async () => {
     mockApi([]);
     render(<AdminReports questions={[]} currentUser={ME} />);
