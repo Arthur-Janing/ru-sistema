@@ -175,6 +175,9 @@ export function AttachmentPicker({ value, onChange, id }: Props) {
                 type="button"
                 className="attachments__remove"
                 aria-label={`Remover imagem ${index + 1}`}
+                // enquanto prepara outra, addFiles ainda soma a partir da
+                // lista antiga: remover agora traria a imagem de volta
+                disabled={busy}
                 onClick={() => remove(image.id)}
               >
                 <X size={16} aria-hidden="true" />
