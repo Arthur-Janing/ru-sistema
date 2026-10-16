@@ -536,7 +536,11 @@ function TargetEditor({ target, onSaved }: { target: number; onSaved: (t: number
       >
         Cancelar
       </button>
-      {error && <span className="form-error">{error}</span>}
+      {error && (
+        <span className="error-text" role="alert">
+          {error}
+        </span>
+      )}
     </span>
   );
 }
