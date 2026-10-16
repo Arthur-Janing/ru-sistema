@@ -9,7 +9,7 @@ import { CardapioPage } from './pages/Cardapio';
 import { AvaliarPage } from './pages/Avaliar';
 import { RecargaPage } from './pages/Recarga';
 import { AdminPage } from './pages/Admin';
-import { ResetPassword } from './pages/Admin/ResetPassword';
+import { ResetLinkInvalid, ResetPassword } from './pages/Admin/ResetPassword';
 import { useMenuNotifications } from './hooks/useMenuNotifications';
 import { useNotifications } from './hooks/useNotifications';
 import { useInstallPrompt } from './hooks/useInstallPrompt';
@@ -18,15 +18,32 @@ import { initials } from './lib/text';
 
 export type Tab = 'cardapio' | 'avaliar' | 'recarga' | 'admin';
 
+function hashParams() {
+  const hash = window.location.hash.startsWith('#')
+    ? window.location.hash.slice(1)
+    : window.location.hash;
+  return new URLSearchParams(hash);
+}
+
 // RF12 — o link de redefinição de senha do Supabase Auth abre o app com
 // #access_token=...&type=recovery na URL (fluxo implícito, sem o frontend
 // precisar falar com o Supabase). Detectado uma vez no carregamento.
 function getRecoveryTokenFromHash(): string | null {
-  const hash = window.location.hash.startsWith('#')
-    ? window.location.hash.slice(1)
-    : window.location.hash;
-  const params = new URLSearchParams(hash);
+  const params = hashParams();
   return params.get('type') === 'recovery' ? params.get('access_token') : null;
+}
+
+// Link vencido ou já usado: o Supabase volta com #error_code=otp_expired
+// (e error_description) no lugar do token — o único fluxo de e-mail do app é
+// a redefinição de senha.
+function hasRecoveryErrorInHash(): boolean {
+  const params = hashParams();
+  return params.has('error_code') || params.has('error');
+}
+
+// tira o token/erro da URL pra não sobreviver a um refresh da página
+function clearHash() {
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
 }
 
 const TABS: Tab[] = ['cardapio', 'avaliar', 'recarga', 'admin'];
@@ -52,6 +69,7 @@ function getInitialTab(): Tab {
 export default function App() {
   const [tab, setTab] = useState<Tab>(getInitialTab);
   const [recoveryToken, setRecoveryToken] = useState<string | null>(getRecoveryTokenFromHash);
+  const [recoveryLinkFailed, setRecoveryLinkFailed] = useState(hasRecoveryErrorInHash);
   const { hasNewMenu, dismiss } = useMenuNotifications();
   const { notifications, unreadIds, markAllRead } = useNotifications();
   const { user } = useAuth();
@@ -62,9 +80,20 @@ export default function App() {
       <ResetPassword
         accessToken={recoveryToken}
         onDone={() => {
-          // limpa o token da URL pra não sobreviver a um refresh da página
-          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+          clearHash();
           setRecoveryToken(null);
+          setTab('admin');
+        }}
+      />
+    );
+  }
+
+  if (recoveryLinkFailed) {
+    return (
+      <ResetLinkInvalid
+        onDone={() => {
+          clearHash();
+          setRecoveryLinkFailed(false);
           setTab('admin');
         }}
       />
