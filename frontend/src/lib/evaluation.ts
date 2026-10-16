@@ -199,11 +199,15 @@ function randomId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
+// sem localStorage, o id vale enquanto a página estiver aberta
+let sessionDeviceId: string | null = null;
+
 /**
  * Id aleatório do aparelho, guardado no navegador. Não identifica a pessoa:
  * o backend guarda só um hash dele, para barrar duas avaliações da mesma
  * refeição pelo mesmo aparelho. Sem localStorage (aba anônima, bloqueio),
- * gera um id por sessão — a avaliação continua funcionando.
+ * gera um id por sessão — a avaliação continua funcionando. (Antes gerava um
+ * id novo a cada chamada: reenviar a mesma refeição não era barrado.)
  */
 export function getDeviceId(): string {
   try {
@@ -213,6 +217,7 @@ export function getDeviceId(): string {
     localStorage.setItem(DEVICE_KEY, created);
     return created;
   } catch {
-    return randomId();
+    sessionDeviceId ??= randomId();
+    return sessionDeviceId;
   }
 }
