@@ -219,13 +219,18 @@ describe('AdminAnswerTypes', () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
-  it('opção nova não tem a caixa "Ativa" (nasce ativa)', async () => {
+  it('opção nova nasce ativa: a caixa "Ativa" vem marcada e travada', async () => {
+    // antes dava para desmarcar, mas a opção era criada ativa do mesmo jeito
     renderTypes();
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('button', { name: 'Editar tipo "Sim / Não"' }));
-    expect(screen.getAllByLabelText('Ativa')).toHaveLength(2);
     await user.click(screen.getByRole('button', { name: 'Adicionar opção' }));
-    expect(screen.getAllByLabelText('Ativa')).toHaveLength(2);
+
+    const active = screen.getAllByLabelText('Ativa') as HTMLInputElement[];
+    expect(active).toHaveLength(3);
+    expect(active[2].checked).toBe(true);
+    expect(active[2].disabled).toBe(true);
+    expect(active[0].disabled).toBe(false);
   });
 });

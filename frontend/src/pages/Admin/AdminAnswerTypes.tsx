@@ -472,20 +472,21 @@ function OptionEditor({
             />
             Indica problema
           </label>
-          {d.id ? (
-            <label className="checkbox-field">
-              <input
-                type="checkbox"
-                checked={d.active}
-                onChange={(e) => onUpdate(d.key, { active: e.target.checked })}
-              />
-              Ativa
-            </label>
-          ) : (
-            // opção nova nasce ativa (o backend não cria opção desativada);
-            // desativar é para a que já recebeu respostas e não pode sair
-            <span aria-hidden="true" />
-          )}
+          {/* opção nova nasce ativa (o backend não cria opção desativada) —
+              desativar é para a que já existe; a caixa fica travada em vez
+              de sumir, para a linha não desalinhar das outras */}
+          <label
+            className="checkbox-field"
+            title={d.id ? undefined : 'Opção nova nasce ativa; desative depois de salvar'}
+          >
+            <input
+              type="checkbox"
+              checked={d.id ? d.active : true}
+              disabled={!d.id}
+              onChange={(e) => onUpdate(d.key, { active: e.target.checked })}
+            />
+            Ativa
+          </label>
           <button
             type="button"
             className="btn btn-sm"
