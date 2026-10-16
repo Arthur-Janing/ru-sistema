@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { AnswerType, Question, QuestionReason } from '../types/evaluation';
-import { ServiceError } from '../utils/service-error';
+import { INVALID_ID, ServiceError } from '../utils/service-error';
 import { toAnswerType } from './answer-types.service';
 
 // Perguntas (indicadores), motivos e configurações da avaliação — editáveis
@@ -115,6 +115,7 @@ async function getQuestion(id: string): Promise<Question> {
     .maybeSingle();
 
   if (error) {
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Pergunta não encontrada');
     console.error('Erro ao carregar pergunta:', error);
     throw new ServiceError(500, 'Não foi possível carregar a pergunta');
   }
@@ -159,6 +160,7 @@ export async function updateQuestion(id: string, input: UpdateQuestionInput): Pr
     if (error.code === FK_VIOLATION) {
       throw new ServiceError(400, 'Tipo de resposta inexistente');
     }
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Pergunta não encontrada');
     console.error('Erro ao atualizar pergunta:', error);
     throw new ServiceError(500, 'Não foi possível atualizar a pergunta');
   }
@@ -207,6 +209,7 @@ export async function updateReason(
     if (error.code === '23505') {
       throw new ServiceError(409, 'Essa pergunta já tem um motivo com esse texto');
     }
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Motivo não encontrado');
     console.error('Erro ao atualizar motivo:', error);
     throw new ServiceError(500, 'Não foi possível atualizar o motivo');
   }
