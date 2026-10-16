@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { login, refreshSession, signup } from './auth.service';
+import { login, refreshSession, resetPassword, sessionAuthMethods, signup } from './auth.service';
 
 // login() precisa distinguir "credencial inválida" (4xx do Supabase Auth) de
 // "serviço indisponível" (projeto pausado, 5xx, sem rede) — antes tudo virava
@@ -10,13 +10,17 @@ const refreshSessionMock = vi.fn();
 const createUser = vi.fn();
 const deleteUser = vi.fn();
 const profileInsert = vi.fn();
+const getUser = vi.fn();
+const updateUserById = vi.fn();
 
 vi.mock('../lib/supabase', () => ({
   supabase: {
     auth: {
+      getUser: (...a: unknown[]) => getUser(...a),
       admin: {
         createUser: (...a: unknown[]) => createUser(...a),
         deleteUser: (...a: unknown[]) => deleteUser(...a),
+        updateUserById: (...a: unknown[]) => updateUserById(...a),
       },
     },
     from: () => ({ insert: (...a: unknown[]) => profileInsert(...a) }),
@@ -192,5 +196,64 @@ describe('signup', () => {
       signup({ email: 'fulano@example.com', password: 'senha-forte-1', name: 'Fulano' })
     ).rejects.toMatchObject({ statusCode: 500 });
     expect(deleteUser).toHaveBeenCalledWith('user-1');
+  });
+});
+
+// JWT de teste no formato do Supabase Auth (só o payload importa aqui: a
+// assinatura é conferida pelo getUser, que nos testes é mockado).
+function jwtWithAmr(amr: unknown) {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'HS256' })}.${encode({ sub: 'user-1', amr })}.assinatura`;
+}
+
+// RF12 — redefinição pelo link do e-mail. O link abre uma sessão "otp"; a
+// sessão do painel é "password" e não pode trocar a senha sem a senha atual
+// (isso é POST /auth/change-password).
+describe('resetPassword', () => {
+  beforeEach(() => {
+    getUser.mockReset().mockResolvedValue({ data: { user }, error: null });
+    updateUserById.mockReset().mockResolvedValue({ data: {}, error: null });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('token do link de recuperação (amr otp) troca a senha', async () => {
+    const token = jwtWithAmr([{ method: 'otp', timestamp: 1 }]);
+
+    await expect(resetPassword(token, 'senha-nova-123')).resolves.toBeUndefined();
+    expect(updateUserById).toHaveBeenCalledWith('user-1', { password: 'senha-nova-123' });
+  });
+
+  it('token da sessão do painel (amr password) é recusado — sem trocar a senha', async () => {
+    const token = jwtWithAmr([{ method: 'password', timestamp: 1 }]);
+
+    await expect(resetPassword(token, 'senha-nova-123')).rejects.toMatchObject({
+      statusCode: 401,
+    });
+    expect(updateUserById).not.toHaveBeenCalled();
+  });
+
+  it('token que o Supabase não reconhece é 401', async () => {
+    getUser.mockResolvedValue({ data: { user: null }, error: { status: 401 } });
+
+    await expect(resetPassword('token-velho', 'senha-nova-123')).rejects.toMatchObject({
+      statusCode: 401,
+    });
+    expect(updateUserById).not.toHaveBeenCalled();
+  });
+});
+
+describe('sessionAuthMethods', () => {
+  it('lê o amr como lista de objetos (Supabase) ou de textos (RFC 8176)', () => {
+    expect(sessionAuthMethods(jwtWithAmr([{ method: 'password' }, { method: 'otp' }]))).toEqual([
+      'password',
+      'otp',
+    ]);
+    expect(sessionAuthMethods(jwtWithAmr(['otp']))).toEqual(['otp']);
+  });
+
+  it('token sem amr ou que não decodifica devolve lista vazia', () => {
+    expect(sessionAuthMethods(jwtWithAmr(undefined))).toEqual([]);
+    expect(sessionAuthMethods('nao-e-um-jwt')).toEqual([]);
+    expect(sessionAuthMethods('a.%%%.c')).toEqual([]);
   });
 });
