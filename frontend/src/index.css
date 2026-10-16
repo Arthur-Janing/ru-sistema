@@ -642,76 +642,62 @@ strong {
   margin-top: auto;
   border-top: 3px solid var(--color-ufsc-blue);
   background: var(--color-panel);
-  padding: var(--space-5) var(--space-4)
-    calc(var(--space-5) + var(--nav-size) + env(safe-area-inset-bottom, 0px));
+  padding: var(--space-3) var(--space-4)
+    calc(var(--space-3) + var(--nav-size) + env(safe-area-inset-bottom, 0px));
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  color: var(--color-ink-soft);
 }
 
-.appfooter__grid {
-  display: grid;
-  gap: var(--space-4);
+.appfooter__inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   max-width: var(--container-wide);
   margin: 0 auto;
 }
 
-.appfooter__brand {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+.appfooter__brand p {
+  margin: 0;
 }
 
 .appfooter__title {
+  display: block;
   font-family: var(--font-display);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
   color: var(--color-ufsc-blue);
 }
 
-.appfooter address {
-  font-style: normal;
-  font-size: var(--text-sm);
-  color: var(--color-ink-soft);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+.appfooter abbr {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: help;
 }
 
-.appfooter address span {
+.appfooter address,
+.appfooter__disclaimer {
+  font-style: normal;
+  margin: 0;
   display: flex;
   gap: var(--space-2);
   align-items: flex-start;
 }
 
-.appfooter address svg {
+.appfooter address svg,
+.appfooter__disclaimer svg {
   flex: none;
-  margin-top: 0.2rem;
+  margin-top: 0.15rem;
+}
+
+.appfooter address svg {
   color: var(--color-mustard-ink);
 }
 
 .appfooter__disclaimer {
-  font-size: var(--text-xs);
-  color: var(--color-ink-soft);
   border-top: 1px solid var(--color-steel);
-  padding-top: var(--space-3);
-  margin-top: var(--space-2);
-  display: flex;
-  gap: var(--space-2);
-  align-items: flex-start;
-  max-width: var(--container-wide);
-  margin-left: auto;
-  margin-right: auto;
-}
-
-.appfooter__disclaimer svg {
-  flex: none;
-  margin-top: 0.1rem;
-}
-
-@media (min-width: 720px) {
-  .appfooter__grid {
-    grid-template-columns: 1.1fr 1.4fr;
-    gap: var(--space-6);
-  }
+  padding-top: var(--space-2);
 }
 
 /* ==========================================================================
@@ -4853,7 +4839,46 @@ details > summary {
   }
 
   .appfooter {
-    padding-bottom: var(--space-5);
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-2);
+  }
+
+  /* Uma linha de identificação + uma de aviso: no desktop o rodapé não
+     precisa empilhar, e o horário já está no rodapé do menu lateral. */
+  .appfooter__inner {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--space-5);
+    row-gap: var(--space-1);
+  }
+
+  .appfooter__brand {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+  }
+
+  .appfooter__title {
+    display: inline;
+    font-size: var(--text-xs);
+  }
+
+  .appfooter__hours {
+    display: none;
+  }
+
+  .appfooter address svg,
+  .appfooter__disclaimer svg {
+    align-self: center;
+    margin-top: 0;
+  }
+
+  .appfooter__disclaimer {
+    flex-basis: 100%;
+    border-top: 0;
+    padding-top: 0;
+    opacity: 0.85;
   }
 }
 
