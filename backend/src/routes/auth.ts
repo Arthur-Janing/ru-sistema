@@ -5,18 +5,23 @@ import { authLimiter } from '../middleware/rateLimit';
 
 export const authRouter = Router();
 
-// authLimiter em toda rota de login/cadastro/recuperação — evita força
-// bruta de senha e spam de contas (ver middleware/rateLimit.ts).
-authRouter.post('/signup', authLimiter, authController.signup);
+// Não há cadastro público: contas só por convite de um admin (POST
+// /auth/users/invite) — ver auth.service.ts, inviteUser.
+
+// authLimiter em toda rota que confere senha ou dispara e-mail — evita força
+// bruta de senha e spam de e-mails (ver middleware/rateLimit.ts).
 authRouter.post('/login', authLimiter, authController.login);
 // Renovação da sessão (refresh_token do login). Sem authLimiter: um painel
 // aberto renova uma vez por hora e o refresh_token não é adivinhável por
 // força bruta; o limiter do login não pode travar quem já está logado.
 authRouter.post('/refresh', authController.refresh);
+// "Sair" encerra a sessão também no Supabase (não só apaga os tokens do navegador)
+authRouter.post('/logout', requireAuth, authController.logout);
 authRouter.get('/me', requireAuth, authController.me);
 
 // RF12 — recuperação de senha (Supabase Auth). Ambas públicas: a primeira só
-// dispara um e-mail, a segunda exige o token de recuperação recebido nele.
+// dispara um e-mail, a segunda exige o token recebido nele (redefinição ou
+// convite).
 authRouter.post('/forgot-password', authLimiter, authController.forgotPassword);
 authRouter.post('/reset-password', authLimiter, authController.resetPassword);
 // RF12 — troca de senha dentro do painel (logado + senha atual). Passa pelo
@@ -24,6 +29,9 @@ authRouter.post('/reset-password', authLimiter, authController.resetPassword);
 // o login.
 authRouter.post('/change-password', authLimiter, requireAuth, authController.changePassword);
 
-// RF12 — gerenciamento de usuários (promover/rebaixar a admin). Admin only.
+// RF12 — gerenciamento de usuários: convidar, cancelar convite pendente e
+// promover/rebaixar. Admin only.
 authRouter.get('/users', requireAuth, requireAdmin, authController.listUsers);
+authRouter.post('/users/invite', requireAuth, requireAdmin, authController.inviteUser);
+authRouter.delete('/users/:id/invite', requireAuth, requireAdmin, authController.cancelInvite);
 authRouter.patch('/users/:id/role', requireAuth, requireAdmin, authController.updateRole);

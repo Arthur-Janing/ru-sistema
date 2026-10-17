@@ -76,6 +76,29 @@ describe('ResetPassword', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  // o mesmo formulário define a senha de quem recebeu convite de um admin
+  it('no modo convite fala em criar a senha e manda o token do convite', async () => {
+    post.mockResolvedValue({ message: 'ok' });
+    const onDone = vi.fn();
+    const user = userEvent.setup();
+    render(<ResetPassword accessToken="tok-convite" mode="invite" onDone={onDone} />);
+
+    expect(screen.getByRole('heading', { name: 'Criar sua senha' })).toBeTruthy();
+    await user.type(screen.getByLabelText('Senha'), 'senha-nova-123');
+    await user.type(screen.getByLabelText('Confirmar senha'), 'senha-nova-123');
+    await user.click(screen.getByRole('button', { name: /criar senha/i }));
+
+    expect(post).toHaveBeenCalledWith(
+      '/auth/reset-password',
+      { accessToken: 'tok-convite', newPassword: 'senha-nova-123' },
+      { auth: false }
+    );
+    expect(await screen.findByText(/Senha criada/)).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Ir para o login' }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
   it('mostra o erro da API quando o link expirou (401)', async () => {
     post.mockRejectedValue(new ApiError('Link de redefinição inválido ou expirado', 401));
     const user = userEvent.setup();

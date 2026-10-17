@@ -25,17 +25,27 @@ function hashParams() {
   return new URLSearchParams(hash);
 }
 
-// RF12 — o link de redefinição de senha do Supabase Auth abre o app com
-// #access_token=...&type=recovery na URL (fluxo implícito, sem o frontend
-// precisar falar com o Supabase). Detectado uma vez no carregamento.
-function getRecoveryTokenFromHash(): string | null {
+// RF12 — os links dos e-mails do Supabase Auth abrem o app com
+// #access_token=...&type=recovery (redefinição de senha) ou type=invite
+// (convite para o painel) na URL — fluxo implícito, sem o frontend precisar
+// falar com o Supabase. Nos dois casos a pessoa define a senha. Detectado uma
+// vez no carregamento.
+interface PasswordLink {
+  token: string;
+  mode: 'recovery' | 'invite';
+}
+
+function getPasswordLinkFromHash(): PasswordLink | null {
   const params = hashParams();
-  return params.get('type') === 'recovery' ? params.get('access_token') : null;
+  const type = params.get('type');
+  const token = params.get('access_token');
+  if (!token || (type !== 'recovery' && type !== 'invite')) return null;
+  return { token, mode: type };
 }
 
 // Link vencido ou já usado: o Supabase volta com #error_code=otp_expired
-// (e error_description) no lugar do token — o único fluxo de e-mail do app é
-// a redefinição de senha.
+// (e error_description) no lugar do token — os únicos fluxos de e-mail do
+// app são a redefinição de senha e o convite.
 function hasRecoveryErrorInHash(): boolean {
   const params = hashParams();
   return params.has('error_code') || params.has('error');
@@ -68,20 +78,21 @@ function getInitialTab(): Tab {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>(getInitialTab);
-  const [recoveryToken, setRecoveryToken] = useState<string | null>(getRecoveryTokenFromHash);
+  const [passwordLink, setPasswordLink] = useState<PasswordLink | null>(getPasswordLinkFromHash);
   const [recoveryLinkFailed, setRecoveryLinkFailed] = useState(hasRecoveryErrorInHash);
   const { hasNewMenu, dismiss } = useMenuNotifications();
   const { notifications, unreadIds, markAllRead } = useNotifications();
   const { user } = useAuth();
   const install = useInstallPrompt();
 
-  if (recoveryToken) {
+  if (passwordLink) {
     return (
       <ResetPassword
-        accessToken={recoveryToken}
+        accessToken={passwordLink.token}
+        mode={passwordLink.mode}
         onDone={() => {
           clearHash();
-          setRecoveryToken(null);
+          setPasswordLink(null);
           setTab('admin');
         }}
       />

@@ -42,6 +42,43 @@ export function clearSession() {
   setRefreshToken(null);
 }
 
+/**
+ * "Sair" de verdade (RF12): apaga os tokens deste navegador na hora e pede ao
+ * backend que encerre a sessão no Supabase (POST /auth/logout). Antes só os
+ * tokens locais sumiam, e o refresh_token continuava valendo no servidor para
+ * sempre. Se o access_token já venceu, renova uma vez só para conseguir
+ * encerrar (sem guardar a sessão nova). Sem rede, os tokens já saíram daqui.
+ */
+export async function endSession(): Promise<void> {
+  const accessToken = getAccessToken();
+  const refreshToken = getRefreshToken();
+  clearSession();
+  if (!accessToken) return;
+
+  const logoutWith = (token: string) =>
+    fetch(`${API_URL}/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+  try {
+    const res = await logoutWith(accessToken);
+    if (res.status !== 401 || !refreshToken) return;
+
+    const refreshed = await fetch(`${API_URL}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    });
+    if (refreshed.ok) {
+      const session = (await refreshed.json()) as RefreshResponse;
+      await logoutWith(session.access_token);
+    }
+  } catch {
+    // sem rede: a sessão cai quando o refresh_token vencer ou for revogado
+  }
+}
+
 export class ApiError extends Error {
   status: number;
 

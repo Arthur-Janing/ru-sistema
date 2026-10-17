@@ -10,6 +10,10 @@ on:
     branches: [main]
   pull_request:
 
+# O GITHUB_TOKEN deste workflow só lê o repositório (menor privilégio).
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -27,6 +31,13 @@ jobs:
 
       - name: Instala as dependências (workspaces backend + frontend)
         run: npm ci
+
+      # Falha quando uma dependência que vai para produção tem vulnerabilidade
+      # conhecida de severidade alta ou crítica (as de desenvolvimento, como
+      # Vite e Vitest, não rodam no servidor). Para corrigir: npm audit fix na
+      # raiz, rodar os testes e commitar o package-lock.json.
+      - name: Auditoria das dependências de produção
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Lint
         run: npm run lint

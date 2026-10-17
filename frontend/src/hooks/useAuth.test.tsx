@@ -11,6 +11,7 @@ import {
   setAccessToken,
   setRefreshToken,
 } from '../lib/api';
+import { IDLE_LOGOUT_MESSAGE, markActivity } from '../lib/idle';
 import { AuthProvider, useAuth } from './useAuth';
 
 // RF12 — sessão ao carregar o app. O token só pode ser descartado quando o
@@ -115,7 +116,9 @@ describe('AuthProvider — sessão ao carregar', () => {
     expect(result.current.error).toBe(SESSION_EXPIRED_MESSAGE);
   });
 
-  it('logout limpa access_token e refresh_token', async () => {
+  it('logout limpa os tokens na hora e encerra a sessão no servidor', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
     setAccessToken('token-bom');
     setRefreshToken('refresh-bom');
     get.mockResolvedValue(profile);
@@ -128,5 +131,94 @@ describe('AuthProvider — sessão ao carregar', () => {
     expect(result.current.user).toBeNull();
     expect(getAccessToken()).toBeNull();
     expect(getRefreshToken()).toBeNull();
+    // antes o refresh_token continuava valendo no servidor para sempre
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/auth\/logout$/),
+      expect.objectContaining({
+        method: 'POST',
+        headers: { Authorization: 'Bearer token-bom' },
+      })
+    );
+    vi.unstubAllGlobals();
+  });
+});
+
+// RF12 — sessão do painel encerrada depois de 8 horas sem uso
+describe('AuthProvider — inatividade', () => {
+  const HOUR = 60 * 60 * 1000;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    get.mockReset();
+    localStorage.clear();
+    fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('voltar depois de mais de 8 h sem uso encerra a sessão sem abrir o painel', async () => {
+    setAccessToken('token-bom');
+    setRefreshToken('refresh-bom');
+    markActivity(Date.now() - 9 * HOUR);
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.user).toBeNull();
+    expect(result.current.error).toBe(IDLE_LOGOUT_MESSAGE);
+    expect(get).not.toHaveBeenCalled();
+    expect(getAccessToken()).toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/auth\/logout$/),
+      expect.anything()
+    );
+  });
+
+  // a conferência roda a cada minuto e quando a aba volta a aparecer; aqui
+  // dispara pelo retorno da aba (setInterval falso travaria o waitFor)
+  const tabBack = () => document.dispatchEvent(new Event('visibilitychange'));
+
+  it('com o painel aberto e parado, encerra quando passa de 8 h', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-16T08:00:00Z'));
+    setAccessToken('token-bom');
+    get.mockResolvedValue(profile);
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.user).toEqual(profile));
+
+    // 7 h depois ainda vale
+    vi.setSystemTime(new Date('2026-10-16T15:00:00Z'));
+    act(tabBack);
+    expect(result.current.user).toEqual(profile);
+
+    vi.setSystemTime(new Date('2026-10-16T16:30:00Z'));
+    act(tabBack);
+    expect(result.current.user).toBeNull();
+    expect(result.current.error).toBe(IDLE_LOGOUT_MESSAGE);
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it('uso do painel (clique) adia o encerramento', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-16T08:00:00Z'));
+    setAccessToken('token-bom');
+    get.mockResolvedValue(profile);
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.user).toEqual(profile));
+
+    vi.setSystemTime(new Date('2026-10-16T15:00:00Z'));
+    act(() => {
+      window.dispatchEvent(new Event('pointerdown'));
+    });
+    vi.setSystemTime(new Date('2026-10-16T22:00:00Z'));
+    act(tabBack);
+
+    expect(result.current.user).toEqual(profile);
   });
 });

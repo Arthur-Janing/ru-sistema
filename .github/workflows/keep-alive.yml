@@ -24,6 +24,9 @@ on:
     - cron: '0 12 * * *'
   workflow_dispatch: {}
 
+# O job só faz um GET público; o GITHUB_TOKEN não precisa de nada.
+permissions: {}
+
 jobs:
   ping:
     runs-on: ubuntu-latest

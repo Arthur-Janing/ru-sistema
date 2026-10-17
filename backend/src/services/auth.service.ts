@@ -1,19 +1,7 @@
 import { createUserAuthClient, supabase } from '../lib/supabase';
 import { UserRole } from '../types/profile';
 import { INVALID_ID, ServiceError } from '../utils/service-error';
-
-export interface SignupInput {
-  email: string;
-  password: string;
-  name: string;
-}
-
-export interface SignupResult {
-  id: string;
-  email: string | undefined;
-  name: string;
-  role: 'usuario';
-}
+import { recordAudit } from './audit.service';
 
 export interface LoginResult {
   access_token: string;
@@ -26,61 +14,11 @@ export interface LoginResult {
   };
 }
 
-// RF12 — cria o usuário no Supabase Auth e o perfil correspondente (papel padrão: usuario)
-export async function signup({ email, password, name }: SignupInput): Promise<SignupResult> {
-  const { data: created, error: createError } = await supabase.auth.admin.createUser({
-    email,
-    password,
-    email_confirm: true, // MVP: sem fluxo de confirmação por e-mail
-  });
-
-  if (createError || !created?.user) {
-    // e-mail já cadastrado é o caso comum na tela de criar conta: resposta
-    // própria (409, em português) em vez da mensagem em inglês do Supabase
-    if (createError?.code === 'email_exists') {
-      throw new ServiceError(
-        409,
-        'Já existe uma conta com esse e-mail. Tente entrar ou redefinir a senha.'
-      );
-    }
-    if (createError?.code === 'weak_password') {
-      throw new ServiceError(
-        400,
-        'Senha fraca demais. Use pelo menos 8 caracteres, misturando letras e números.'
-      );
-    }
-    if (
-      createError?.code === 'email_address_invalid' ||
-      createError?.code === 'validation_failed'
-    ) {
-      throw new ServiceError(400, 'E-mail inválido.');
-    }
-    console.error('Erro ao criar usuário (auth):', createError);
-    throw new ServiceError(
-      400,
-      'Não foi possível criar a conta. Confira o e-mail e tente novamente.'
-    );
-  }
-
-  const { error: profileError } = await supabase.from('profiles').insert({
-    id: created.user.id,
-    name,
-    role: 'usuario',
-  });
-
-  if (profileError) {
-    console.error('Erro ao criar profile:', profileError);
-    // Evita usuário órfão (auth sem profile correspondente)
-    await supabase.auth.admin.deleteUser(created.user.id);
-    throw new ServiceError(500, 'Não foi possível criar o perfil do usuário');
-  }
-
-  return {
-    id: created.user.id,
-    email: created.user.email,
-    name,
-    role: 'usuario',
-  };
+// Para onde os links dos e-mails do Supabase Auth (redefinição de senha e
+// convite) levam — precisa estar em Authentication > URL Configuration >
+// Redirect URLs no painel do Supabase.
+function frontendUrl() {
+  return process.env.FRONTEND_URL ?? 'http://localhost:5173';
 }
 
 // RF12 — autentica e devolve o access_token do Supabase
@@ -166,14 +104,29 @@ export async function refreshSession(refreshToken: string): Promise<LoginResult>
   };
 }
 
+// RF12 — encerra sessões no Supabase Auth a partir do access_token de uma
+// delas: 'local' = só esta, 'others' = todas menos esta, 'global' = todas.
+// Antes, "Sair" só apagava os tokens do navegador e o refresh_token
+// continuava valendo no servidor para sempre — quem tivesse copiado o token
+// seguia entrando. Usa a API administrativa (POST /logout com o token da
+// sessão), que não mexe na sessão do cliente de service role.
+export async function revokeSessions(
+  accessToken: string,
+  scope: 'local' | 'others' | 'global'
+): Promise<void> {
+  const { error } = await supabase.auth.admin.signOut(accessToken, scope);
+  if (error) console.error(`Erro ao encerrar sessões (${scope}):`, error);
+}
+
 // RF12 — dispara o e-mail de redefinição de senha do Supabase Auth. Nunca
 // revela se o e-mail existe ou não (evita enumeração de contas): o controller
 // sempre responde com a mesma mensagem genérica, dando erro ou não aqui.
 export async function forgotPassword(email: string): Promise<void> {
   const authClient = createUserAuthClient();
-  const redirectTo = process.env.FRONTEND_URL ?? 'http://localhost:5173';
 
-  const { error } = await authClient.auth.resetPasswordForEmail(email, { redirectTo });
+  const { error } = await authClient.auth.resetPasswordForEmail(email, {
+    redirectTo: frontendUrl(),
+  });
 
   if (error) {
     // Logado só para diagnóstico interno — nunca repassado ao cliente.
@@ -200,16 +153,20 @@ export function sessionAuthMethods(accessToken: string): string[] {
   }
 }
 
-// RF12 — troca a senha a partir do access_token de recuperação que o
-// Supabase manda no link do e-mail (ver forgotPassword acima). O frontend
-// nunca fala com o Supabase direto: ele só extrai o token da URL de retorno
-// e manda pra cá, que valida o token (igual ao middleware requireAuth) e
-// troca a senha com a service role key.
+// vale para o link de redefinição e para o de convite: nos dois casos
+// "Esqueci minha senha" manda um link novo (e ativa o convite pendente)
+const LINK_EXPIRED_MESSAGE = 'Este link não vale mais. Peça um novo em "Esqueci minha senha".';
+
+// RF12 — define a senha a partir do access_token que o Supabase manda no link
+// do e-mail: o de redefinição (ver forgotPassword acima) e o de convite (ver
+// inviteUser abaixo). O frontend nunca fala com o Supabase direto: ele só
+// extrai o token da URL de retorno e manda pra cá, que valida o token (igual
+// ao middleware requireAuth) e troca a senha com a service role key.
 export async function resetPassword(accessToken: string, newPassword: string): Promise<void> {
   const { data, error } = await supabase.auth.getUser(accessToken);
 
   if (error || !data?.user) {
-    throw new ServiceError(401, 'Link de redefinição inválido ou expirado');
+    throw new ServiceError(401, LINK_EXPIRED_MESSAGE);
   }
 
   // O link do e-mail abre uma sessão "otp"; a sessão do painel (login por
@@ -218,7 +175,7 @@ export async function resetPassword(accessToken: string, newPassword: string): P
   // sem a senha atual — justamente o que POST /auth/change-password exige
   // para um aparelho destravado não virar troca de senha.
   if (sessionAuthMethods(accessToken).includes('password')) {
-    throw new ServiceError(401, 'Link de redefinição inválido ou expirado');
+    throw new ServiceError(401, LINK_EXPIRED_MESSAGE);
   }
 
   const { error: updateError } = await supabase.auth.admin.updateUserById(data.user.id, {
@@ -229,6 +186,10 @@ export async function resetPassword(accessToken: string, newPassword: string): P
     console.error('Erro ao redefinir senha:', updateError);
     throw new ServiceError(500, 'Não foi possível redefinir a senha');
   }
+
+  // senha nova = toda sessão aberta com a antiga cai (inclusive a do link):
+  // é o caminho de quem perdeu o controle da conta
+  await revokeSessions(accessToken, 'global');
 }
 
 // RF12 — troca a senha do próprio usuário logado, dentro do painel. Exige a
@@ -240,7 +201,8 @@ export async function resetPassword(accessToken: string, newPassword: string): P
 export async function changePassword(
   user: { id: string; email: string | undefined },
   currentPassword: string,
-  newPassword: string
+  newPassword: string,
+  accessToken: string
 ): Promise<void> {
   if (!user.email) {
     throw new ServiceError(400, 'Esta conta não tem e-mail cadastrado');
@@ -275,6 +237,10 @@ export async function changePassword(
     console.error('Erro ao alterar senha:', error);
     throw new ServiceError(500, 'Não foi possível alterar a senha');
   }
+
+  // encerra as outras sessões (outros aparelhos e a que a conferência da
+  // senha atual acabou de abrir); a deste painel continua
+  await revokeSessions(accessToken, 'others');
 }
 
 export interface UserWithProfile {
@@ -282,22 +248,33 @@ export interface UserWithProfile {
   email: string | undefined;
   name: string;
   role: UserRole;
+  // convidado que ainda não abriu o link do e-mail
+  invitePending: boolean;
+}
+
+interface AuthUserSummary {
+  id: string;
+  email?: string;
+  email_confirmed_at?: string | null;
+}
+
+// Usuários do Supabase Auth. MVP: uma única página (perPage alto) —
+// suficiente para a escala de um RU de uma unidade.
+async function listAuthUsers(failure: string): Promise<AuthUserSummary[]> {
+  const { data, error } = await supabase.auth.admin.listUsers({ page: 1, perPage: 200 });
+
+  if (error) {
+    console.error('Erro ao listar usuários (auth):', error);
+    throw new ServiceError(500, failure);
+  }
+
+  return data.users;
 }
 
 // RF12 — lista usuários (auth.users + profiles mesclados por id) para a tela
-// de gerenciamento de usuários no Admin. MVP: uma única página (perPage alto)
-// — suficiente para a escala de um RU de uma unidade; paginação real fica
-// para quando o volume de usuários justificar.
+// de gerenciamento de usuários no Admin.
 export async function listUsersWithProfiles(): Promise<UserWithProfile[]> {
-  const { data: authData, error: authError } = await supabase.auth.admin.listUsers({
-    page: 1,
-    perPage: 200,
-  });
-
-  if (authError) {
-    console.error('Erro ao listar usuários (auth):', authError);
-    throw new ServiceError(500, 'Não foi possível listar os usuários');
-  }
+  const authUsers = await listAuthUsers('Não foi possível listar os usuários');
 
   const { data: profiles, error: profilesError } = await supabase
     .from('profiles')
@@ -310,26 +287,135 @@ export async function listUsersWithProfiles(): Promise<UserWithProfile[]> {
 
   const profileById = new Map((profiles ?? []).map((p) => [p.id, p]));
 
-  return authData.users
+  return authUsers
     .map((authUser) => {
       const profile = profileById.get(authUser.id);
-      if (!profile) return null; // usuário órfão (auth sem profile) — não deveria acontecer, ver signup()
+      if (!profile) return null; // auth sem profile — não deveria acontecer, ver inviteUser()
       return {
         id: authUser.id,
         email: authUser.email,
         name: profile.name,
         role: profile.role as UserRole,
+        invitePending: !authUser.email_confirmed_at,
       };
     })
     .filter((u): u is UserWithProfile => u !== null)
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export interface InviteInput {
+  email: string;
+  name: string;
+  role: UserRole;
+}
+
+// RF12 — contas só por convite (decisão do projeto, 10/2026): o cadastro
+// público aceitava qualquer e-mail sem confirmar que era de quem cadastrava,
+// e alguém podia se passar por uma pessoa da CIAE e pedir promoção. O
+// convite vai para o e-mail; só quem tem acesso a ele define a senha (pelo
+// link, que cai em POST /auth/reset-password) e o e-mail fica confirmado.
+// Reenviar o convite de quem ainda não aceitou é chamar de novo: o Supabase
+// manda outro link e o perfil é atualizado (nome e papel).
+export async function inviteUser(input: InviteInput, actorId: string): Promise<UserWithProfile> {
+  const { data, error } = await supabase.auth.admin.inviteUserByEmail(input.email, {
+    redirectTo: frontendUrl(),
+    data: { name: input.name },
+  });
+
+  if (error || !data?.user) {
+    if (error?.code === 'email_exists') {
+      throw new ServiceError(
+        409,
+        'Já existe uma conta ativa com esse e-mail. Se a pessoa ainda não tem senha, ela cria uma em "Esqueci minha senha", na tela de login.'
+      );
+    }
+    if (error?.status === 429 || error?.code === 'over_email_send_rate_limit') {
+      throw new ServiceError(
+        429,
+        'O limite de e-mails do Supabase foi atingido. Tente de novo mais tarde.'
+      );
+    }
+    if (error?.code === 'email_address_invalid' || error?.code === 'validation_failed') {
+      throw new ServiceError(400, 'E-mail inválido.');
+    }
+    // sem SMTP próprio, o Supabase só manda e-mail para quem é da equipe do
+    // projeto no painel dele (ver docs/checklist-deploy.md, seção 11)
+    if (error?.code === 'email_address_not_authorized') {
+      throw new ServiceError(
+        503,
+        'O envio de e-mails do Supabase ainda está no modo de teste e só aceita endereços da equipe do projeto. Configure um SMTP próprio no Supabase para convidar outras pessoas.'
+      );
+    }
+    console.error('Erro ao enviar convite:', error);
+    throw new ServiceError(500, 'Não foi possível enviar o convite');
+  }
+
+  const invited = data.user;
+  const { error: profileError } = await supabase
+    .from('profiles')
+    .upsert({ id: invited.id, name: input.name, role: input.role }, { onConflict: 'id' });
+
+  if (profileError) {
+    console.error('Erro ao criar perfil do convidado:', profileError);
+    // convite sem perfil não entra no painel: desfaz enquanto não foi aceito
+    if (!invited.email_confirmed_at) await supabase.auth.admin.deleteUser(invited.id);
+    throw new ServiceError(500, 'Não foi possível criar o perfil do convidado');
+  }
+
+  await recordAudit(actorId, 'convite_enviado', invited.id, {
+    email: invited.email,
+    role: input.role,
+  });
+
+  return {
+    id: invited.id,
+    email: invited.email,
+    name: input.name,
+    role: input.role,
+    invitePending: !invited.email_confirmed_at,
+  };
+}
+
+// RF12 — cancela um convite que ainda não foi aceito (e-mail digitado errado,
+// pessoa que não vai mais precisar): apaga a conta pendente, e o link do
+// e-mail deixa de valer. Conta já ativada não sai por aqui — para tirar o
+// acesso, rebaixa-se a conta para usuário.
+export async function cancelInvite(id: string, actorId: string): Promise<void> {
+  const { data, error } = await supabase.auth.admin.getUserById(id);
+
+  if (error || !data?.user) {
+    const status = error?.status ?? 404;
+    if (status >= 400 && status < 500) throw new ServiceError(404, 'Convite não encontrado');
+    console.error('Erro ao carregar convite:', error);
+    throw new ServiceError(500, 'Não foi possível cancelar o convite');
+  }
+
+  if (data.user.email_confirmed_at) {
+    throw new ServiceError(
+      409,
+      'Esta pessoa já aceitou o convite. Para tirar o acesso, rebaixe a conta para usuário.'
+    );
+  }
+
+  const { error: deleteError } = await supabase.auth.admin.deleteUser(id);
+
+  if (deleteError) {
+    console.error('Erro ao cancelar convite:', deleteError);
+    throw new ServiceError(500, 'Não foi possível cancelar o convite');
+  }
+
+  await recordAudit(actorId, 'convite_cancelado', id, { email: data.user.email });
+}
+
 // RF12 — promove/rebaixa um usuário (troca o papel em profiles). Chamado só
 // por rotas admin-only (requireAuth + requireAdmin, ver middleware/auth.ts);
-// usa o cliente de service role, que ignora a policy de RLS que impede um
-// usuário comum de alterar o próprio papel (ver sql/001_create_profiles.sql).
-export async function updateUserRole(id: string, role: UserRole): Promise<UserWithProfile> {
+// usa o cliente de service role, já que anon/authenticated não têm nenhum
+// privilégio nas tabelas (ver sql/020 e sql/021).
+export async function updateUserRole(
+  id: string,
+  role: UserRole,
+  actorId: string
+): Promise<UserWithProfile> {
   // Sempre resta pelo menos um admin: o controller já impede alterar o
   // próprio papel, mas dois admins poderiam rebaixar um ao outro e ninguém
   // mais conseguiria entrar no painel (o papel só muda por aqui).
@@ -346,12 +432,18 @@ export async function updateUserRole(id: string, role: UserRole): Promise<UserWi
 
     const list = admins ?? [];
     const isTargetAdmin = list.some((a) => a.id === id);
-    const othersCount = list.filter((a) => a.id !== id).length;
+    // convidado que ainda não aceitou não entra no painel: não conta
+    const confirmed = new Set(
+      (await listAuthUsers('Não foi possível atualizar o papel do usuário'))
+        .filter((u) => u.email_confirmed_at)
+        .map((u) => u.id)
+    );
+    const othersCount = list.filter((a) => a.id !== id && confirmed.has(a.id)).length;
 
     if (isTargetAdmin && othersCount === 0) {
       throw new ServiceError(
         409,
-        'Este é o único admin do sistema. Promova outra pessoa antes de rebaixá-lo.'
+        'Este é o único admin ativo do sistema. Promova outra pessoa antes de rebaixá-lo.'
       );
     }
   }
@@ -373,6 +465,8 @@ export async function updateUserRole(id: string, role: UserRole): Promise<UserWi
     throw new ServiceError(404, 'Usuário não encontrado');
   }
 
+  await recordAudit(actorId, 'papel_alterado', id, { role });
+
   const { data: authUser, error: authError } = await supabase.auth.admin.getUserById(id);
 
   if (authError) {
@@ -385,5 +479,6 @@ export async function updateUserRole(id: string, role: UserRole): Promise<UserWi
     email: authUser.user?.email,
     name: profile.name,
     role: profile.role as UserRole,
+    invitePending: !authUser.user?.email_confirmed_at,
   };
 }
