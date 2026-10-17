@@ -277,10 +277,13 @@ terminam, CSP, banco fechado para a chave anônima — ver
 [decisoes-tecnicas.md](decisoes-tecnicas.md), seção "Segurança em camadas")
 depende de ajustes que só dá para fazer nos painéis:
 
-1. **Migration `021`** (`backend/sql/021_revoke_data_api_privileges.sql`)
-   aplicada no Supabase. Pode rodar antes ou depois do deploy (o backend
-   usa a service role, que não é afetada); sem ela, o registro das ações de
-   admin só gera erro no log.
+1. ~~**Migration `021`** (`backend/sql/021_revoke_data_api_privileges.sql`)
+   aplicada no Supabase~~ — feito em 16/10/2026 pelo MCP. Conferido no
+   catálogo: `anon`/`authenticated` sem nenhum privilégio em tabela, coluna,
+   sequência ou função do `public`; a `service_role` continua com todas as
+   tabelas e as 7 funções; backend de produção respondendo normalmente e
+   advisor de segurança sem nada novo (só os avisos já conhecidos da seção
+   5).
 2. **SMTP próprio no Supabase** (Authentication → Emails → SMTP Settings).
    Sem ele, o Supabase só manda e-mail (convite e "Esqueci minha senha")
    para quem é membro da organização no painel do Supabase — qualquer outro
