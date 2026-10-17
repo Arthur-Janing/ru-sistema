@@ -86,8 +86,8 @@ export function AdminPage() {
     return <AdminLogin />;
   }
 
-  // Conta criada pela tela "Criar conta" (ou qualquer conta sem papel admin):
-  // explica o próximo passo em vez de só negar — só um admin libera o acesso.
+  // Conta sem papel admin (convidada como "Usuário" ou rebaixada): explica o
+  // próximo passo em vez de só negar — só um admin libera o acesso.
   if (user.role !== 'admin') {
     return (
       <div className="auth">

@@ -70,6 +70,8 @@ export interface AdminUser {
   email?: string;
   name: string;
   role: Role;
+  // convidado que ainda não abriu o link do e-mail (sem senha, não entra)
+  invitePending: boolean;
 }
 
 // ---------- Avaliação por dimensões (backend/src/types/evaluation.ts) ----------

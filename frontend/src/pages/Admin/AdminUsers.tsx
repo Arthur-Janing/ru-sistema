@@ -1,19 +1,57 @@
-import { useEffect, useState } from 'react';
-import { ShieldCheck, ShieldOff, TriangleAlert, Users } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { MailPlus, RotateCw, ShieldCheck, ShieldOff, TriangleAlert, Users, X } from 'lucide-react';
+import { ConfirmDialog } from '../../components/Dialog';
 import { api, ApiError } from '../../lib/api';
 import { useAuth } from '../../hooks/useAuth';
 import type { AdminUser, Role } from '../../types';
 
-// RF12 Gerenciamento de Usuários — lista usuários e permite promover/rebaixar
-// entre os papéis admin/usuario. Toda a checagem de verdade acontece no
-// backend (requireAuth + requireAdmin em GET/PATCH /auth/users*), esta tela
-// só chama a API.
+const ROLE_OPTIONS: { value: Role; label: string; hint: string }[] = [
+  {
+    value: 'admin',
+    label: 'Admin',
+    hint: 'Acessa todo o painel: cardápio, avaliações, denúncias, avisos e usuários.',
+  },
+  {
+    value: 'usuario',
+    label: 'Usuário',
+    hint: 'Entra com a conta, mas só vê o painel quando a conta for promovida a admin.',
+  },
+];
+
+interface InviteForm {
+  name: string;
+  email: string;
+  role: Role;
+}
+
+const EMPTY_INVITE: InviteForm = { name: '', email: '', role: 'admin' };
+
+function errorMessage(err: unknown, fallback: string) {
+  return err instanceof ApiError ? err.message : fallback;
+}
+
+function plural(count: number, one: string, many: string) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+// RF12 Gerenciamento de Usuários — contas só por convite: o admin informa
+// nome, e-mail e papel, e a pessoa recebe um link no e-mail para definir a
+// própria senha. Aqui também se reenvia ou cancela um convite pendente e se
+// promove/rebaixa entre admin/usuario. Toda a checagem de verdade acontece no
+// backend (requireAuth + requireAdmin em /auth/users*), esta tela só chama a
+// API.
 export function AdminUsers() {
   const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [form, setForm] = useState<InviteForm>(EMPTY_INVITE);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formSuccess, setFormSuccess] = useState<string | null>(null);
+  const [inviting, setInviting] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<AdminUser | null>(null);
 
   async function loadUsers() {
     setLoading(true);
@@ -22,7 +60,7 @@ export function AdminUsers() {
       const data = await api.get<AdminUser[]>('/auth/users');
       setUsers(data);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Não foi possível carregar os usuários');
+      setError(errorMessage(err, 'Não foi possível carregar os usuários'));
     } finally {
       setLoading(false);
     }
@@ -32,20 +70,103 @@ export function AdminUsers() {
     loadUsers();
   }, []);
 
-  async function handleRoleChange(id: string, role: Role) {
-    setUpdatingId(id);
+  function clearFeedback() {
     setError(null);
+    setNotice(null);
+    setFormError(null);
+    setFormSuccess(null);
+  }
+
+  // convite novo entra no fim da lista; reenvio (mesma conta) troca a linha
+  function upsertUser(invited: AdminUser) {
+    setUsers((list) =>
+      list.some((u) => u.id === invited.id)
+        ? list.map((u) => (u.id === invited.id ? invited : u))
+        : [...list, invited]
+    );
+  }
+
+  async function handleInvite(e: FormEvent) {
+    e.preventDefault();
+    clearFeedback();
+
+    const name = form.name.trim();
+    const email = form.email.trim();
+    if (!name || !email) {
+      setFormError('Informe o nome e o e-mail da pessoa.');
+      return;
+    }
+
+    setInviting(true);
+    try {
+      const invited = await api.post<AdminUser>('/auth/users/invite', {
+        name,
+        email,
+        role: form.role,
+      });
+      upsertUser(invited);
+      setForm(EMPTY_INVITE);
+      setFormSuccess(
+        `Convite enviado para ${invited.email ?? email}. A pessoa define a senha pelo link do e-mail.`
+      );
+    } catch (err) {
+      setFormError(errorMessage(err, 'Não foi possível enviar o convite.'));
+    } finally {
+      setInviting(false);
+    }
+  }
+
+  async function handleResend(target: AdminUser) {
+    if (!target.email) return;
+    clearFeedback();
+    setBusyId(target.id);
+    try {
+      const invited = await api.post<AdminUser>('/auth/users/invite', {
+        name: target.name,
+        email: target.email,
+        role: target.role,
+      });
+      upsertUser(invited);
+      setNotice(`Convite reenviado para ${target.email}.`);
+    } catch (err) {
+      setError(errorMessage(err, 'Não foi possível reenviar o convite.'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleCancelInvite(target: AdminUser) {
+    clearFeedback();
+    setBusyId(target.id);
+    try {
+      await api.delete(`/auth/users/${target.id}/invite`);
+      setUsers((list) => list.filter((u) => u.id !== target.id));
+      setNotice(`Convite de ${target.email ?? target.name} cancelado.`);
+    } catch (err) {
+      setError(errorMessage(err, 'Não foi possível cancelar o convite.'));
+    } finally {
+      setBusyId(null);
+      setCancelTarget(null);
+    }
+  }
+
+  async function handleRoleChange(id: string, role: Role) {
+    clearFeedback();
+    setBusyId(id);
     try {
       const updated = await api.patch<AdminUser>(`/auth/users/${id}/role`, { role });
       setUsers((list) => list.map((u) => (u.id === id ? updated : u)));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Não foi possível atualizar o papel.');
+      setError(errorMessage(err, 'Não foi possível atualizar o papel.'));
     } finally {
-      setUpdatingId(null);
+      setBusyId(null);
     }
   }
 
-  const admins = users.filter((u) => u.role === 'admin').length;
+  const active = users.filter((u) => !u.invitePending);
+  const admins = active.filter((u) => u.role === 'admin').length;
+  const pending = users.length - active.length;
+  const roleHint = ROLE_OPTIONS.find((option) => option.value === form.role)?.hint;
 
   return (
     <div className="stack">
@@ -53,16 +174,80 @@ export function AdminUsers() {
         <div className="section-head__text">
           <h2>Usuários</h2>
           <p className="muted">
-            Quem entra no painel. Contas novas nascem como “Usuário”; só um admin promove.
+            Quem entra no painel. O acesso é só por convite: a pessoa recebe um link por e-mail e
+            define a própria senha.
           </p>
         </div>
         {!loading && users.length > 0 && (
           <span className="muted small">
-            {users.length} {users.length === 1 ? 'conta' : 'contas'} · {admins}{' '}
-            {admins === 1 ? 'admin' : 'admins'}
+            {plural(active.length, 'conta', 'contas')} · {plural(admins, 'admin', 'admins')}
+            {pending > 0 && ` · ${plural(pending, 'convite pendente', 'convites pendentes')}`}
           </span>
         )}
       </div>
+
+      <form onSubmit={handleInvite} className="panel panel--accent stack" noValidate>
+        <h3>Convidar pessoa</h3>
+
+        <div className="grid-2">
+          <div className="field">
+            <label htmlFor="invite-name">Nome</label>
+            <input
+              id="invite-name"
+              className="input"
+              required
+              maxLength={120}
+              value={form.name}
+              onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              autoComplete="off"
+            />
+          </div>
+
+          <div className="field">
+            <label htmlFor="invite-email">E-mail</label>
+            <input
+              id="invite-email"
+              type="email"
+              className="input"
+              required
+              value={form.email}
+              onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+              autoComplete="off"
+            />
+          </div>
+        </div>
+
+        <div className="field">
+          <label id="invite-role-label">Papel</label>
+          <div className="segmented" role="group" aria-labelledby="invite-role-label">
+            {ROLE_OPTIONS.map(({ value, label }) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={form.role === value}
+                onClick={() => setForm((f) => ({ ...f, role: value }))}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <span className="field__hint">{roleHint}</span>
+        </div>
+
+        {formError && (
+          <p className="notice notice--error">
+            <TriangleAlert size={18} />
+            {formError}
+          </p>
+        )}
+        {formSuccess && <p className="notice notice--success">{formSuccess}</p>}
+
+        <div>
+          <button type="submit" className="btn btn-primary" disabled={inviting}>
+            <MailPlus size={16} /> {inviting ? 'Enviando…' : 'Enviar convite'}
+          </button>
+        </div>
+      </form>
 
       {error && (
         <p className="notice notice--error">
@@ -70,6 +255,7 @@ export function AdminUsers() {
           {error}
         </p>
       )}
+      {notice && <p className="notice notice--success">{notice}</p>}
 
       <div className="panel panel--flush">
         {loading ? (
@@ -96,7 +282,7 @@ export function AdminUsers() {
               <tbody>
                 {users.map((user) => {
                   const isSelf = user.id === currentUser?.id;
-                  const isUpdating = updatingId === user.id;
+                  const isBusy = busyId === user.id;
                   const nextRole: Role = user.role === 'admin' ? 'usuario' : 'admin';
 
                   return (
@@ -106,24 +292,46 @@ export function AdminUsers() {
                       </td>
                       <td data-label="E-mail">{user.email ?? <span className="muted">—</span>}</td>
                       <td data-label="Papel">
-                        <span
-                          className={
-                            user.role === 'admin'
-                              ? 'badge badge--solid badge-mustard'
-                              : 'badge badge--solid'
-                          }
-                        >
-                          {user.role === 'admin' ? 'Admin' : 'Usuário'}
+                        <span className="row row--wrap row--tight">
+                          <span
+                            className={
+                              user.role === 'admin'
+                                ? 'badge badge--solid badge-mustard'
+                                : 'badge badge--solid'
+                            }
+                          >
+                            {user.role === 'admin' ? 'Admin' : 'Usuário'}
+                          </span>
+                          {user.invitePending && <span className="badge">Convite pendente</span>}
                         </span>
                       </td>
                       <td data-label="Ação">
                         {isSelf ? (
                           <span className="muted small">Sua conta</span>
+                        ) : user.invitePending ? (
+                          <span className="row row--wrap row--tight">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-secondary"
+                              disabled={isBusy || !user.email}
+                              onClick={() => handleResend(user)}
+                            >
+                              <RotateCw size={16} /> {isBusy ? 'Enviando…' : 'Reenviar convite'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              disabled={isBusy}
+                              onClick={() => setCancelTarget(user)}
+                            >
+                              <X size={16} /> Cancelar convite
+                            </button>
+                          </span>
                         ) : (
                           <button
                             type="button"
                             className="btn btn-sm btn-secondary"
-                            disabled={isUpdating}
+                            disabled={isBusy}
                             onClick={() => handleRoleChange(user.id, nextRole)}
                           >
                             {user.role === 'admin' ? (
@@ -131,7 +339,7 @@ export function AdminUsers() {
                             ) : (
                               <ShieldCheck size={16} />
                             )}
-                            {isUpdating
+                            {isBusy
                               ? 'Salvando…'
                               : user.role === 'admin'
                                 ? 'Rebaixar a usuário'
@@ -147,6 +355,24 @@ export function AdminUsers() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={cancelTarget !== null}
+        title="Cancelar convite?"
+        confirmLabel="Cancelar convite"
+        cancelLabel="Manter convite"
+        danger
+        busy={cancelTarget !== null && busyId === cancelTarget.id}
+        onConfirm={() => cancelTarget && handleCancelInvite(cancelTarget)}
+        onCancel={() => setCancelTarget(null)}
+      >
+        {cancelTarget && (
+          <p>
+            O link enviado para <strong>{cancelTarget.email ?? cancelTarget.name}</strong> deixa de
+            valer e a conta pendente é apagada. Dá para convidar de novo depois.
+          </p>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }
