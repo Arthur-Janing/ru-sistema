@@ -29,6 +29,7 @@ arquivo: crie uma nova migration numerada para alterar o schema.
 | `018_answer_types.sql`                 | `answer_types` + `answer_options` (tipos de resposta editáveis pelo admin: rótulo, pontuação, "indica problema"), `questions.answer_type_id` no lugar de `kind`/`negative_answer`, `evaluation_answers.option_id` no lugar de `value`, `submit_evaluation_v2` passa a receber `option_id` — **rodar junto do deploy** deste código (o formato de `p_answers` muda) | RF05, RF09–RF11, RF12, RF13 |
 | `019_report_management.sql`            | gestão de denúncias (CRM): `evaluations.report_number` (protocolo), `report_priority`, `report_category`, `report_assignee_id`, `report_first_action_at`, `report_resolved_at`; tabela `report_events` (linha do tempo) + RPC `update_report` — aditiva, rodar **antes** do deploy deste código                                                                    | RF08, RF10, RF16            |
 | `020_restrict_profile_role_update.sql` | correção de segurança: o usuário logado só pode alterar o próprio `name` em `profiles`, nunca o `role` (a policy da 001 filtrava a linha, não a coluna) — só privilégios, pode rodar a qualquer momento                                                                                                                                                            | RF12, RNF Segurança         |
+| `021_revoke_data_api_privileges.sql`   | tira de `anon`/`authenticated` todo privilégio em tabelas, sequências e funções do `public` (também dos objetos criados depois): só a `service_role` (backend) acessa o banco; cria `admin_audit_log` (convites e mudanças de papel) — pode rodar antes do deploy                                                                                                  | RF12, RNF Segurança         |
 
 ## Convenção para novas migrations
 
@@ -40,5 +41,9 @@ exists`, `create index if not exists`) para poder ser reaplicado sem erro.
   service role (que ignora RLS) — é defesa em profundidade caso a chave
   anônima algum dia leia/escreva direto numa tabela (ver
   `docs/decisoes-tecnicas.md` na raiz do repo).
+- Desde a 021, tabela, sequência e função novas não nascem acessíveis por
+  `anon`/`authenticated` nem executáveis por `public`. RPC nova concede
+  `execute` só à `service_role` (`grant execute on function ... to
+service_role`), como as da 007 em diante.
 - Depois de aplicar no Supabase, commitar o arquivo `sql/NNN_*.sql`
   correspondente no mesmo PR da mudança de código que depende dele.

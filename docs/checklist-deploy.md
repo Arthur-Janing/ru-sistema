@@ -46,7 +46,7 @@ Ver o raciocínio completo em
      `https://ru-sistema.vercel.app`. Pode ter mais de uma origem
      separada por vírgula (ex.: incluir também a URL de preview).
    - `FRONTEND_URL` — mesma URL do frontend implantado, usada como
-     `redirectTo` no e-mail de redefinição de senha (RF12).
+     `redirectTo` nos e-mails de redefinição de senha e de convite (RF12).
    - Opcional, para notificações push no aparelho (RF15):
      `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT`. Gerar o
      par uma vez com `npx web-push generate-vapid-keys` (a privada nunca
@@ -56,7 +56,8 @@ Ver o raciocínio completo em
      admin aparecem só no sino do app.
 4. No painel do Supabase: Authentication → URL Configuration → Redirect
    URLs → adicionar essa mesma URL do frontend. Sem isso o Supabase recusa
-   o redirect e o link de redefinição de senha quebra silenciosamente.
+   o redirect e os links de redefinição de senha e de convite quebram
+   silenciosamente.
 5. Deploy. Validar: `GET https://<backend>.vercel.app/health` deve
    devolver `{"status":"ok"}`.
 
@@ -76,11 +77,11 @@ Ver o raciocínio completo em
 
 ## 4. Secret do GitHub Actions (backup do banco)
 
-O workflow `.github/workflows/backup-database.yml` já existe e roda todo
-dia de madrugada, mas **falha explicitamente** sem o secret — e **está
-falhando todo dia desde 18/09/2026** justamente porque o secret nunca foi
-cadastrado (`gh secret list` vazio). Ou seja: hoje **não existe nenhum
-backup** do banco.
+O workflow `.github/workflows/backup-database.yml` roda todo dia de
+madrugada e **falha explicitamente** sem o secret `SUPABASE_DB_URL`.
+Situação em 16/10/2026: secret cadastrado em 26/09/2026 e backups diários
+rodando (artifacts na aba Actions). Os passos abaixo ficam para o caso de
+reconfiguração.
 
 1. Pelo terminal (não cole a connection string em chat nem em arquivo):
    `gh secret set SUPABASE_DB_URL` e cole o valor quando ele pedir. Ou pelo
@@ -97,9 +98,17 @@ backup** do banco.
    você a codifica na URL ou redefine para uma só com letras e números
    (Project Settings → Database → Reset database password; isso não afeta o
    app, que usa as chaves da API e não a senha do Postgres).
-3. Validar: aba Actions → workflow "Backup do banco (Supabase)" → Run
+3. Criptografia do dump: gerar uma senha longa (ex.: 6 ou mais palavras
+   aleatórias), **guardar no gerenciador de senhas da dupla** (sem ela,
+   nenhum backup criptografado restaura) e cadastrar como secret
+   `BACKUP_PASSPHRASE` (`gh secret set BACKUP_PASSPHRASE`). Sem esse
+   secret o backup continua rodando, mas sem criptografia e com um aviso
+   no resumo da execução.
+4. Validar: aba Actions → workflow "Backup do banco (Supabase)" → Run
    workflow (dispara manualmente via `workflow_dispatch`) → conferir que
-   termina com sucesso e gera um artifact `.dump`.
+   termina com sucesso e gera um artifact `.dump.gpg` (ou `.dump`, sem a
+   criptografia). Para restaurar, ver
+   [decisoes-tecnicas.md](decisoes-tecnicas.md#como-restaurar-a-partir-de-um-dump-baixado).
 
 Duas armadilhas que já apareceram:
 
@@ -109,10 +118,14 @@ Duas armadilhas que já apareceram:
   workflow instala o cliente 17 pelo repositório oficial do PostgreSQL
   (`PG_MAJOR` em `backup-database.yml`). Se o Supabase mudar de versão
   major, atualize essa variável.
-- **O dump é um artifact do GitHub Actions e contém o banco inteiro**
-  (inclusive `auth.users`, com e-mails e hashes de senha). Isso só é
-  aceitável enquanto o repositório for **privado** — se um dia virar
-  público, tire o backup dos artifacts (ou criptografe o arquivo) antes.
+- **O dump é um artifact do GitHub Actions e contém as contas**
+  (`auth.users`, com e-mails e hashes de senha) e todas as avaliações. Por
+  isso ele não leva mais sessões e tokens do Supabase Auth e é
+  criptografado com o `BACKUP_PASSPHRASE` (passo 3). Os artifacts gerados
+  **antes** dessa mudança (até 10/2026) são `.dump` sem criptografia e com
+  os tokens da época: se o repositório for ficar público (ex.: para a
+  apresentação), apague esses artifacts antes (Actions → execução →
+  Artifacts → lixeira).
 
 O secret também ajuda a manter o projeto acordado (ver seção 7), mas quem
 cumpre esse papel de forma independente é o workflow `keep-alive.yml`, que
@@ -210,10 +223,13 @@ app uma vez** para conferir que está de pé.
 
 ## 8. Integração contínua
 
-`.github/workflows/ci.yml` roda `npm ci`, lint, testes e build a cada push na
-`main` e em todo Pull Request. A Vercel publica a `main` de qualquer jeito,
-então **olhe a aba Actions**: um X vermelho ali significa que o que foi
-publicado tem teste quebrado.
+`.github/workflows/ci.yml` roda `npm ci`, a auditoria das dependências de
+produção (`npm audit --omit=dev --audit-level=high`), lint, testes e build a
+cada push na `main` e em todo Pull Request. A Vercel publica a `main` de
+qualquer jeito, então **olhe a aba Actions**: um X vermelho ali significa
+que o que foi publicado tem teste quebrado — ou uma dependência com
+vulnerabilidade alta/crítica (corrigir com `npm audit fix` na raiz, rodar
+os testes e commitar o `package-lock.json`).
 
 ## 9. Notificações (RF15) — passo a passo do primeiro uso
 
@@ -253,3 +269,61 @@ dias, com permissão de download — ver
    ainda).
 4. Sem os dois segredos cadastrados IGUAIS, o endpoint devolve 503 e o
    workflow falha explicitamente — nunca roda "sem fazer nada" por engano.
+
+## 11. Segurança — passos nos painéis (revisão de 10/2026)
+
+O código da revisão de segurança (contas só por convite, sessões que
+terminam, CSP, banco fechado para a chave anônima — ver
+[decisoes-tecnicas.md](decisoes-tecnicas.md), seção "Segurança em camadas")
+depende de ajustes que só dá para fazer nos painéis:
+
+1. ~~**Migration `021`** (`backend/sql/021_revoke_data_api_privileges.sql`)
+   aplicada no Supabase~~ — feito em 16/10/2026 pelo MCP. Conferido no
+   catálogo: `anon`/`authenticated` sem nenhum privilégio em tabela, coluna,
+   sequência ou função do `public`; a `service_role` continua com todas as
+   tabelas e as 7 funções; backend de produção respondendo normalmente e
+   advisor de segurança sem nada novo (só os avisos já conhecidos da seção
+   5).
+2. **SMTP próprio no Supabase** (Authentication → Emails → SMTP Settings).
+   Sem ele, o Supabase só manda e-mail (convite e "Esqueci minha senha")
+   para quem é membro da organização no painel do Supabase — qualquer outro
+   endereço falha com "Email address not authorized", e o convite responde
+   com essa explicação. Serve qualquer serviço SMTP: o da UFSC, se a TI
+   liberar, ou um serviço de e-mail transacional com plano gratuito (o
+   volume do RU é pequeno). Preencher host, porta, usuário, senha e o
+   remetente.
+3. **Desligar o cadastro aberto**: Authentication → Sign In / Providers →
+   "Allow new users to sign up" desligado. O app não tem mais "Criar conta",
+   mas a API do Supabase Auth aceitaria cadastro direto com a chave
+   anônima. Convites continuam funcionando com isso desligado.
+4. **E-mail de convite em português**: Authentication → Emails → Templates
+   → "Invite user". Sugestão:
+   - Assunto: `Convite para o painel do RU Sistema`
+   - Corpo:
+
+     ```html
+     <h2>Convite para o painel do RU Sistema</h2>
+     <p>Você recebeu um convite para o painel administrativo do RU Sistema (UFSC Araranguá).</p>
+     <p><a href="{{ .ConfirmationURL }}">Criar minha senha</a></p>
+     <p>
+       O link vale por pouco tempo e só pode ser usado uma vez. Se não funcionar, use "Esqueci minha
+       senha" na tela de login do painel.
+     </p>
+     ```
+
+   Se o modelo "Reset Password" ainda estiver em inglês, vale traduzir
+   também.
+
+5. **Redirect URLs** (Authentication → URL Configuration): a URL do
+   frontend (`FRONTEND_URL`) precisa estar na lista — agora vale também
+   para o link de convite (seção 2, passo 4).
+6. **`BACKUP_PASSPHRASE`** no GitHub (seção 4, passo 3).
+7. **Contas antigas**: contas criadas pelo cadastro público continuam
+   existindo. Revisar a aba Usuários e rebaixar quem não deve ter acesso;
+   conta de teste com papel admin é a primeira a sair.
+8. **CSP x URLs**: se a URL do backend ou o projeto do Supabase mudarem,
+   atualizar `connect-src`/`img-src` em `frontend/vercel.json` — senão o
+   navegador bloqueia as chamadas à API e as fotos das denúncias.
+9. Opcional: GitHub → Settings → Code security → ligar "Dependabot alerts"
+   e "Dependabot security updates" (avisa e abre PR quando sai correção de
+   vulnerabilidade numa dependência).

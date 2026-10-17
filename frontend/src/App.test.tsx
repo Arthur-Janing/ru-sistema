@@ -4,9 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
-// RF12 — o link de redefinição de senha do Supabase abre o app com
-// #access_token=...&type=recovery. O App precisa detectar isso, mostrar a tela
-// de nova senha no lugar da navegação normal e limpar o token da URL depois.
+// RF12 — os links de redefinição de senha e de convite do Supabase abrem o
+// app com #access_token=...&type=recovery (ou type=invite). O App precisa
+// detectar isso, mostrar a tela de senha no lugar da navegação normal e
+// limpar o token da URL depois.
 
 const post = vi.fn();
 
@@ -56,6 +57,16 @@ describe('App — link de recuperação de senha', () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { name: 'Nova senha' })).toBeTruthy();
+    expect(screen.queryByText('RU Sistema')).toBeNull();
+  });
+
+  // RF12 — convite de um admin: o link do e-mail chega com type=invite
+  it('#access_token&type=invite mostra a tela de criar senha', () => {
+    window.location.hash = '#access_token=tok-convite&refresh_token=x&type=invite';
+
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: 'Criar sua senha' })).toBeTruthy();
     expect(screen.queryByText('RU Sistema')).toBeNull();
   });
 
