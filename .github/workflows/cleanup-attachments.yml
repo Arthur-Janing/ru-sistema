@@ -17,6 +17,9 @@ on:
     - cron: '0 13 * * *'
   workflow_dispatch: {}
 
+# O job só chama a API com o próprio secret; o GITHUB_TOKEN não precisa de nada.
+permissions: {}
+
 jobs:
   cleanup:
     runs-on: ubuntu-latest
