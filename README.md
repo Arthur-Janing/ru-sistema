@@ -74,8 +74,11 @@ plataforma), [`.github/workflows/backup-database.yml`](.github/workflows/backup-
 roda um `pg_dump` diário e guarda o resultado como artifact do GitHub
 Actions. Para funcionar, precisa do secret **`SUPABASE_DB_URL`** cadastrado
 em Settings → Secrets and variables → Actions do repositório (connection
-string do Postgres do Supabase — Project Settings → Database → Connection
-string → URI). Raciocínio da escolha e passo a passo de restauração: ver
+string do **Session pooler** do Supabase — passo a passo em
+[docs/checklist-deploy.md](docs/checklist-deploy.md), seção 4). Com o secret
+**`BACKUP_PASSPHRASE`** cadastrado, o dump é criptografado (gpg, AES-256) —
+guarde essa senha também fora do GitHub, porque sem ela o backup não
+restaura. Raciocínio da escolha e passo a passo de restauração: ver
 [docs/decisoes-tecnicas.md](docs/decisoes-tecnicas.md).
 
 ## Subir os dois servidores
@@ -94,6 +97,9 @@ npm run dev -w backend
 npm run dev -w frontend
 ```
 
+O backend roda com `tsx watch` (reinicia sozinho a cada arquivo salvo) e o
+frontend com o Vite.
+
 ## Migrations do banco
 
 As tabelas (`profiles`, `menu_entries`, `questions`, `evaluations`…) não são criadas
@@ -103,6 +109,28 @@ de [`backend/sql/`](backend/sql/) no **SQL Editor** do seu projeto Supabase,
 arquivo é idempotente quando possível, mas ainda assim deve ser aplicado na
 ordem. Detalhes de cada migration (o que cria, RF relacionado) e a
 convenção para adicionar novas: ver [backend/sql/README.md](backend/sql/README.md).
+
+## Primeiro admin (projeto Supabase novo)
+
+Não existe cadastro público: as contas são convidadas por um admin, na aba
+Usuários do painel. Num projeto Supabase novo ainda não há admin para
+convidar ninguém, então o primeiro é criado à mão:
+
+1. Supabase → Authentication → Users → **Add user** → **Create new user**:
+   e-mail e senha, com "Auto Confirm User" marcado.
+2. No SQL Editor (troque o nome e o e-mail):
+
+   ```sql
+   insert into public.profiles (id, name, role)
+   select id, 'Seu nome', 'admin' from auth.users where email = 'voce@exemplo.com'
+   on conflict (id) do update set role = 'admin';
+   ```
+
+3. Entrar na aba Admin com esse e-mail e senha. Daí em diante, as outras
+   pessoas entram por convite (Usuários → Convidar pessoa). Para convidar
+   endereços de fora da equipe do projeto no Supabase, configure um SMTP
+   próprio — ver [docs/checklist-deploy.md](docs/checklist-deploy.md),
+   seção 11.
 
 ## Estrutura de pastas
 

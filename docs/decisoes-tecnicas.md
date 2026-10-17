@@ -31,7 +31,9 @@ reduz o dano de um erro de configuração futuro — em vez de depender só de
 **Policy filtra linha, não coluna (correção de 10/2026, `sql/020`).** A
 policy "usuário atualiza o próprio perfil" (`sql/001`) foi escrita para o
 usuário mudar só o próprio nome, mas o Supabase dá a `anon`/`authenticated`
-UPDATE em todas as colunas: qualquer conta criada em "Criar conta" podia
+UPDATE em todas as colunas: qualquer conta criada em "Criar conta" (o
+cadastro público, que existiu até 10/2026 — ver a seção "Segurança em
+camadas" no fim) podia
 mandar `{"role": "admin"}` para a própria linha de `profiles` direto no
 PostgREST (chave anônima + o próprio token) e virar admin. A `020` tira o
 UPDATE da tabela e devolve só `UPDATE (name)`. Regra para policies novas de
@@ -69,9 +71,9 @@ notar em teste manual rápido.
 chave anônima (`createUserAuthClient()` em `lib/supabase.ts`), isolado do
 cliente de service role. A sessão do usuário fica confinada a esse cliente
 temporário e nunca contamina o cliente privilegiado usado no resto do
-backend. `signup()` também não precisa desse cuidado porque usa
-`supabase.auth.admin.createUser()` (API administrativa, não autentica o
-cliente que a chama).
+backend. `inviteUser()` não precisa desse cuidado porque usa
+`supabase.auth.admin.inviteUserByEmail()` (API administrativa, não
+autentica o cliente que a chama).
 
 Regra prática daqui pra frente: **nunca** chamar `signInWithPassword`,
 `signUp` ou `setSession` no cliente `supabase` exportado de `lib/supabase.ts`
@@ -126,12 +128,33 @@ verdade" no sentido de alta disponibilidade:
   variables → Actions) — nunca commitada no código. Sem esse secret
   configurado, o workflow falha explicitamente (ver o step "Gera o dump do
   banco" no workflow) em vez de rodar silenciosamente sem backup.
+- O dump deixa de fora os **dados** das tabelas de sessão e token do
+  Supabase Auth (`auth.refresh_tokens`, `auth.sessions`,
+  `auth.one_time_tokens`...) e o log de login (`auth.audit_log_entries`, com
+  IPs e e-mails): um refresh_token dentro do dump valia como credencial. A
+  estrutura dessas tabelas continua lá; depois de restaurar, cada pessoa só
+  precisa entrar de novo. As contas (`auth.users`, com hash de senha) e
+  todos os dados do app continuam no dump.
+- Com o secret `BACKUP_PASSPHRASE` cadastrado, o dump é criptografado com
+  gpg (AES-256) antes de virar artifact (`.dump.gpg`): baixado sozinho, não
+  serve para nada. Sem o secret, sobe sem criptografia e o job deixa um
+  aviso. Protege se o repositório ficar público (artifacts de repositório
+  público ficam visíveis para qualquer conta do GitHub) ou se a conta de
+  alguém com acesso for invadida. **A senha precisa estar guardada também
+  fora do GitHub** — sem ela, nenhum backup criptografado restaura.
 
 ### Como restaurar a partir de um dump baixado
 
 1. No GitHub, abrir a aba **Actions** → o workflow **Backup do banco
    (Supabase)** → a execução (run) do dia desejado → baixar o artifact
-   listado em "Artifacts" (um `.zip` contendo o arquivo `.dump`).
+   listado em "Artifacts" (um `.zip` contendo o arquivo `.dump`, ou
+   `.dump.gpg` se estiver criptografado). Se for `.dump.gpg`, descriptografar
+   antes (pede a senha do `BACKUP_PASSPHRASE`):
+
+   ```bash
+   gpg --decrypt --output ru-sistema-AAAA-MM-DD.dump ru-sistema-AAAA-MM-DD.dump.gpg
+   ```
+
 2. Ter o `pg_restore` disponível localmente (pacote `postgresql-client` no
    Linux, `libpq` via Homebrew no Mac, ou rodar via Docker com a imagem
    `postgres`).
@@ -171,7 +194,7 @@ app`), sem pasta `api/` nem `vercel.json` ([Express on Vercel](https://vercel.co
 Vercel apontada para `backend/`, arquivo em `src/index.ts`) — foi só
 ajustado para não chamar `app.listen()` quando `VERCEL` estiver definido
 (setado automaticamente pela plataforma) e sempre exportar `app` como
-default export; localmente (`npm run dev`, via `ts-node-dev`) continua
+default export; localmente (`npm run dev`, via `tsx watch`) continua
 chamando `app.listen()` normalmente.
 
 Vantagens de consolidar num único provedor: uma conta/dashboard só para
@@ -269,7 +292,7 @@ precisar ler 150 linhas de um arquivo só.
 ## Rate limiting em memória (`express-rate-limit`), sem store distribuído
 
 `POST /evaluations` (antes `POST /reviews`) é pública (RF14 aceita envio anônimo) e `POST
-/auth/login`/`signup`/`forgot-password`/`reset-password` também não exigem
+/auth/login`/`forgot-password`/`reset-password` (e o antigo `signup`) também não exigem
 nada além de um e-mail — nenhuma delas tinha qualquer limite de taxa até
 esta rodada, então um script conseguia spammar avaliações falsas (contamina
 o dashboard gerencial, RF09/RF11) ou tentar força bruta de senha sem
@@ -754,7 +777,9 @@ cardápio velho como se fosse atual.
 
 `PATCH /auth/users/:id/role` recusa alterar o próprio papel (400) e recusa
 rebaixar o último admin (409): dois admins poderiam rebaixar um ao outro e
-ninguém mais entraria no painel — e o papel só muda por essa rota.
+ninguém mais entraria no painel — e o papel só muda por essa rota. Conta
+com convite ainda não aceito não conta como admin nessa regra (ver
+"Segurança em camadas"): ela ainda não entra no painel.
 
 `POST /auth/change-password` (logado) exige a senha atual: a sessão do
 painel se renova sozinha por tempo indeterminado (refresh_token), então um
@@ -997,3 +1022,131 @@ passos e abre o login da Autenticação Centralizada já apontando para o app
   o RU Sistema não vê senha nem dados de pagamento.
 - Não entramos em valores de passe nem limites de recarga: variam por
   categoria e campus e mudam com o tempo — o próprio app.ufsc.br mostra.
+
+## Segurança em camadas (revisão de 10/2026 — RF12, RNF Segurança)
+
+Pedido da dupla: "deixar o sistema 100% seguro". Segurança absoluta não
+existe; o que dá para fazer é fechar os buracos concretos e somar camadas
+independentes, para que o erro numa delas não vire vazamento. Ficaram de
+fora, por decisão da dupla: verificação em duas etapas (MFA) e mudança na
+política de senha (continua o mínimo de 8 caracteres).
+
+**1. Banco fechado para a chave anônima (`sql/021`).** O frontend nunca fala
+com o Supabase, mas a chave anônima existe e não é segredo por definição. O
+Supabase dá a `anon`/`authenticated` todos os privilégios em toda tabela,
+sequência e função do schema `public`, inclusive nas criadas depois — o RLS
+era a única barreira, e uma policy errada bastava (foi o caso da `020`). A
+`021` revoga esses privilégios, também os padrão para objetos futuros: só a
+`service_role` (o backend) acessa o banco. Tabela nova sem RLS ou policy
+mal escrita deixam de ser exploráveis pela API de dados do Supabase. O RLS
+continua ligado, como mais uma camada.
+
+**2. Contas só por convite.** Até aqui qualquer pessoa criava conta em
+"Criar conta". A conta nascia sem acesso (papel `usuario`), mas existia —
+login, sessão, um alvo a mais —, e o e-mail nunca era comprovado. Agora:
+
+- Não há cadastro público (`POST /auth/signup` saiu). Um admin convida na
+  aba Usuários (`POST /auth/users/invite`: nome, e-mail e papel), o Supabase
+  manda o link e a pessoa define a senha na tela "Criar sua senha" — mesmo
+  caminho da redefinição (`#access_token=...&type=invite` →
+  `POST /auth/reset-password`).
+- Convite pendente pode ser reenviado (é só convidar de novo) ou cancelado
+  (`DELETE /auth/users/:id/invite`, que apaga a conta pendente e invalida o
+  link). Conta já ativa não sai por aí: para tirar o acesso, rebaixa-se.
+- Convite pendente não conta como admin na regra "sempre resta um admin":
+  senão dava para rebaixar o último admin ativo contando com alguém que
+  nunca entrou.
+- Se o link for "usado" por um verificador de e-mail (Outlook e afins abrem
+  links para checar segurança), a conta fica ativa sem senha. "Esqueci
+  minha senha" resolve — manda um link novo e serve também para conta de
+  convite —, e as mensagens de "Link expirado" e de "já existe uma conta"
+  dizem isso.
+- **Convite para fora da equipe exige SMTP próprio no Supabase**: o SMTP
+  padrão só entrega para membros da organização no painel do Supabase
+  (conferido na documentação, 10/2026). Sem ele, o convite responde 503
+  explicando o que configurar — ver
+  [checklist-deploy.md](checklist-deploy.md), seção 11.
+- No painel do Supabase também é preciso desligar "Allow new users to sign
+  up": sem a rota no backend o app já não cadastra ninguém, mas a API do
+  Supabase Auth aceitaria cadastro direto com a chave anônima. O convite
+  pela API administrativa continua funcionando com o cadastro desligado.
+
+**3. Sessões que terminam de verdade.**
+
+- "Sair" encerra a sessão no servidor (`POST /auth/logout` →
+  `auth.admin.signOut(token, 'local')`). Antes só apagava os tokens do
+  navegador: o refresh_token continuava valendo — inclusive se alguém o
+  tivesse copiado.
+- Trocar a senha encerra as outras sessões da conta (`'others'`);
+  redefinir pelo e-mail encerra todas (`'global'`), porque é o caminho de
+  quem perdeu o controle da conta.
+- **8 horas sem uso** (sem clique nem tecla) encerram a sessão do painel,
+  também no servidor (`frontend/src/lib/idle.ts`). A última atividade fica
+  no localStorage, então vale para todas as abas; quem volta no dia
+  seguinte cai direto no login. Por quê 8 horas: um dia de trabalho — o
+  computador compartilhado da CIAE não fica com o painel aberto para
+  sempre (o refresh_token renovaria a sessão indefinidamente).
+- Limitação conhecida: os tokens ficam no localStorage, legíveis por um
+  eventual XSS. A CSP abaixo é a mitigação. Cookie `httpOnly` exigiria
+  frontend e API no mesmo domínio (hoje são dois `*.vercel.app`), mudança
+  maior que o ganho neste escopo.
+
+**4. Cabeçalhos de segurança.**
+
+- API (`backend/src/middleware/securityHeaders.ts`): `Cache-Control:
+no-store` (resposta com dado de avaliação ou de conta não fica em cache de
+  navegador nem de proxy), `X-Content-Type-Options: nosniff`, CSP
+  `default-src 'none'; frame-ancestors 'none'` (a API só devolve JSON),
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` e sem
+  `X-Powered-By`.
+- Frontend (`frontend/vercel.json`): CSP sem `unsafe-inline` nem
+  `unsafe-eval` — script só do próprio site; estilo do próprio site e do
+  Google Fonts; imagem do próprio site, `data:`/`blob:` (prévia das fotos)
+  e do Storage do Supabase (fotos das denúncias, por URL assinada); conexão
+  só com o próprio site e a API; `object-src 'none'`, `base-uri 'self'`,
+  `form-action 'self'`, `frame-ancestors 'none'` + `X-Frame-Options: DENY`
+  (contra clickjacking) e `upgrade-insecure-requests`. Mais `nosniff`,
+  `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`
+  e `Permissions-Policy` liberando só a câmera (foto da denúncia).
+- Conferido num navegador de verdade (Chrome headless com puppeteer-core,
+  fora do repositório): o build servido com esses cabeçalhos, percorrendo
+  cardápio, avaliação com foto, login e "Sair", link de convite e todas as
+  abas do painel — **zero violações de CSP**, service worker ativo e fontes
+  carregando. O Recharts aplica estilo via CSSOM (não por atributo
+  `style`), por isso funciona sem `unsafe-inline`.
+- **Trocou a URL da API ou o projeto do Supabase? Atualize `connect-src` e
+  `img-src` em `frontend/vercel.json`** — senão o navegador bloqueia as
+  chamadas e as fotos.
+
+**5. Registro das ações de admin (`admin_audit_log`, `sql/021`).** Convite
+enviado, convite cancelado e mudança de papel ficam registrados com quem
+fez, em quem e quando (`backend/src/services/audit.service.ts`). Por
+enquanto sem tela — consulta pelo SQL Editor. O registro é "melhor
+esforço": se a gravação falhar, a ação acontece e o erro vai para o log.
+
+**6. Dependências.**
+
+- `npm audit` zerado. Na `main` havia 12 alertas, 2 deles em dependências
+  que vão para produção: `proxy-addr` (crítico — falsificação de IP quando o
+  `trust proxy` confia numa lista de sub-redes; aqui ele confia por número
+  de saltos, `1`, então o risco prático era baixo) e `ip-address`
+  (moderado, usado pelo limite de taxa). Resolvidos com `npm audit fix`,
+  sem mudança de versão major.
+- `ts-node-dev` trocado por `tsx` (`npm run dev` no backend): ele puxava um
+  `chokidar` antigo com alerta alto sem correção.
+- `@supabase/supabase-js` saiu do frontend: não era usado (o frontend nunca
+  fala com o Supabase) e só aumentava a superfície.
+- `allowScripts` no `package.json` (npm 11): o único pacote com script de
+  instalação, o esbuild, ficou negado — o binário já vem pelas dependências
+  opcionais. Script de instalação novo em dependência aparece em
+  `npm install-scripts ls` para revisão.
+- O CI roda `npm audit --omit=dev --audit-level=high`: dependência de
+  produção com alerta alto ou crítico deixa o CI vermelho.
+
+**7. GitHub Actions.** Cada workflow declara `permissions` mínimas
+(`contents: read`, ou nenhuma para os que só chamam a API). O backup deixou
+de levar sessões e tokens do Supabase Auth e é criptografado quando o secret
+`BACKUP_PASSPHRASE` existe — ver "Backup do banco via GitHub Actions" acima.
+
+**O que só a equipe faz (painel do Supabase e do GitHub):** ver
+[checklist-deploy.md](checklist-deploy.md), seção 11.
