@@ -7,8 +7,13 @@ import { evaluationsRouter } from './routes/evaluations';
 import { questionsRouter } from './routes/questions';
 import { answerTypesRouter } from './routes/answer-types';
 import { notificationsRouter } from './routes/notifications';
+import { securityHeaders } from './middleware/securityHeaders';
 
 const app = express();
+
+// "X-Powered-By: Express" só ajuda quem procura uma versão vulnerável.
+app.disable('x-powered-by');
+app.use(securityHeaders);
 
 // Na Vercel (e atrás de qualquer proxy reverso) a requisição chega ao
 // processo Node com o IP do proxy, não do cliente real — o IP de verdade
