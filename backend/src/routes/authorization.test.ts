@@ -36,6 +36,12 @@ const mocks = vi.hoisted(() => {
     // troca de senha (RF12): confere a senha atual e grava a nova
     signInWithPassword: vi.fn(),
     updateUserById: vi.fn(),
+    // contas por convite, encerramento de sessão e usuários do Auth (RF12)
+    inviteUserByEmail: vi.fn(),
+    deleteUser: vi.fn(),
+    signOut: vi.fn(),
+    listUsers: vi.fn(),
+    getUserById: vi.fn(),
   };
 });
 
@@ -87,12 +93,12 @@ vi.mock('../lib/supabase', () => {
       auth: {
         getUser: mocks.getUser,
         admin: {
-          listUsers: async () => ({ data: { users: [] }, error: null }),
-          getUserById: async () => ({
-            data: { user: { email: 'fulano@example.com' } },
-            error: null,
-          }),
+          listUsers: mocks.listUsers,
+          getUserById: mocks.getUserById,
           updateUserById: mocks.updateUserById,
+          inviteUserByEmail: mocks.inviteUserByEmail,
+          deleteUser: mocks.deleteUser,
+          signOut: mocks.signOut,
         },
       },
     },
@@ -206,6 +212,13 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
   { method: 'patch', path: '/answer-types/options/o-1', body: { active: false }, okStatus: 200 },
   { method: 'get', path: '/auth/users', okStatus: 200 },
   {
+    method: 'post',
+    path: '/auth/users/invite',
+    body: { email: 'nova@example.com', name: 'Nova Pessoa', role: 'admin' },
+    okStatus: 201,
+  },
+  { method: 'delete', path: '/auth/users/user-3/invite', okStatus: 204 },
+  {
     method: 'patch',
     path: '/auth/users/user-2/role',
     body: { role: 'admin' },
@@ -228,7 +241,7 @@ function send(route: (typeof adminRoutes)[number]) {
 
 beforeEach(() => {
   // o limite de 10 tentativas/15 min das rotas de senha é por IP e vive no
-  // processo: este arquivo passa de 10 chamadas a /auth/* (login, signup,
+  // processo: este arquivo passa de 10 chamadas a /auth/* (login,
   // change-password), então zera a contagem do supertest a cada teste —
   // o limiter em si é testado em rateLimit.test.ts
   for (const ip of ['::ffff:127.0.0.1', '127.0.0.1', '::1']) authLimiter.resetKey(ip);
@@ -256,6 +269,32 @@ beforeEach(() => {
   mocks.signInWithPassword.mockResolvedValue({ data: { session: {} }, error: null });
   mocks.updateUserById.mockReset();
   mocks.updateUserById.mockResolvedValue({ data: {}, error: null });
+  mocks.inviteUserByEmail.mockReset();
+  mocks.inviteUserByEmail.mockResolvedValue({
+    data: { user: { id: 'user-3', email: 'nova@example.com', email_confirmed_at: null } },
+    error: null,
+  });
+  mocks.deleteUser.mockReset();
+  mocks.deleteUser.mockResolvedValue({ data: {}, error: null });
+  mocks.signOut.mockReset();
+  mocks.signOut.mockResolvedValue({ data: null, error: null });
+  // contas ativas (e-mail confirmado): user-1 é quem está logado nos testes
+  mocks.listUsers.mockReset();
+  mocks.listUsers.mockResolvedValue({
+    data: {
+      users: [
+        { id: 'user-1', email: 'fulano@example.com', email_confirmed_at: '2026-09-01T00:00:00Z' },
+        { id: 'user-2', email: 'beltrano@example.com', email_confirmed_at: '2026-09-01T00:00:00Z' },
+      ],
+    },
+    error: null,
+  });
+  // por padrão, um convite ainda não aceito (e-mail não confirmado)
+  mocks.getUserById.mockReset();
+  mocks.getUserById.mockResolvedValue({
+    data: { user: { email: 'fulano@example.com', email_confirmed_at: null } },
+    error: null,
+  });
 });
 
 // "JPEG" mínimo (só o cabeçalho) — o backend decide o tipo pelos bytes.
@@ -676,15 +715,50 @@ describe('POST /auth/refresh (RF12 — renovação da sessão)', () => {
   });
 });
 
-describe('POST /auth/signup valida o input', () => {
-  it.each([
-    ['e-mail inválido', { email: 'nao-e-email', password: 'senha-123', name: 'Fulano' }],
-    ['senha curta (< 8)', { email: 'a@b.co', password: '123456', name: 'Fulano' }],
-    ['nome vazio', { email: 'a@b.co', password: 'senha-123', name: '   ' }],
-    ['campos de tipo errado', { email: { x: 1 }, password: ['a'], name: 42 }],
-  ])('%s devolve 400', async (_label, body) => {
-    const res = await call('post', '/auth/signup').send(body);
-    expect(res.status).toBe(400);
+// RF12 — contas só por convite: o cadastro público saiu
+describe('sem cadastro público', () => {
+  it('POST /auth/signup não existe mais (404)', async () => {
+    const res = await call('post', '/auth/signup').send({
+      email: 'alguem@example.com',
+      password: 'senha-123',
+      name: 'Alguém',
+    });
+    expect(res.status).toBe(404);
+    expect(mocks.inviteUserByEmail).not.toHaveBeenCalled();
+  });
+});
+
+// RNF Segurança — cabeçalhos de toda resposta da API
+describe('cabeçalhos de segurança', () => {
+  it('não anuncia o Express e proíbe cache, sniffing e moldura', async () => {
+    const res = await call('get', '/health');
+    expect(res.headers['x-powered-by']).toBeUndefined();
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+  });
+
+  it('vale também para erro e rota inexistente', async () => {
+    const res = await call('get', '/nao-existe');
+    expect(res.status).toBe(404);
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+});
+
+// RF12 — "Sair" encerra a sessão no Supabase, não só no navegador
+describe('POST /auth/logout', () => {
+  it('sem token devolve 401', async () => {
+    const res = await call('post', '/auth/logout');
+    expect(res.status).toBe(401);
+    expect(mocks.signOut).not.toHaveBeenCalled();
+  });
+
+  it('com token encerra só esta sessão e devolve 204', async () => {
+    authenticateAs('usuario');
+    const res = await call('post', '/auth/logout').set('Authorization', 'Bearer token-valido');
+    expect(res.status).toBe(204);
+    expect(mocks.signOut).toHaveBeenCalledWith('token-valido', 'local');
   });
 });
 
@@ -816,6 +890,8 @@ describe('usuário logado com papel "usuario"', () => {
         password: 'antiga-123',
       });
       expect(mocks.updateUserById).toHaveBeenCalledWith('user-1', { password: 'nova-senha-123' });
+      // as outras sessões caem (outros aparelhos e a aberta pela conferência)
+      expect(mocks.signOut).toHaveBeenCalledWith('token-valido', 'others');
     });
 
     it('senha atual errada devolve 400 sem gravar nada', async () => {
@@ -985,6 +1061,92 @@ describe('usuário logado com papel "admin"', () => {
       .send({ role: 'usuario' });
 
     expect(res.status).toBe(200);
+  });
+
+  it('PATCH /auth/users/:id/role não conta admin convidado que ainda não aceitou (409)', async () => {
+    // user-4 é admin no perfil, mas o convite está pendente: não entra no painel
+    mocks.list.mockReturnValue({ data: [{ id: 'user-2' }, { id: 'user-4' }], error: null });
+
+    const res = await call('patch', '/auth/users/user-2/role')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ role: 'usuario' });
+
+    expect(res.status).toBe(409);
+  });
+
+  // RF12 — contas só por convite
+  describe('convites', () => {
+    it('POST /auth/users/invite manda o convite e cria o perfil com o papel escolhido', async () => {
+      const res = await call('post', '/auth/users/invite')
+        .set('Authorization', 'Bearer token-valido')
+        .send({ email: ' nova@example.com ', name: ' Nova Pessoa ', role: 'admin' });
+
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({
+        id: 'user-3',
+        name: 'Nova Pessoa',
+        role: 'admin',
+        invitePending: true,
+      });
+      expect(mocks.inviteUserByEmail).toHaveBeenCalledWith('nova@example.com', {
+        redirectTo: expect.any(String),
+        data: { name: 'Nova Pessoa' },
+      });
+    });
+
+    it.each([
+      ['e-mail inválido', { email: 'nao-e-email', name: 'Fulano', role: 'admin' }],
+      ['nome vazio', { email: 'a@b.co', name: '   ', role: 'admin' }],
+      ['papel inválido', { email: 'a@b.co', name: 'Fulano', role: 'dono' }],
+      ['sem papel', { email: 'a@b.co', name: 'Fulano' }],
+      ['campos de tipo errado', { email: { x: 1 }, name: 42, role: ['admin'] }],
+    ])('POST /auth/users/invite com %s devolve 400', async (_label, body) => {
+      const res = await call('post', '/auth/users/invite')
+        .set('Authorization', 'Bearer token-valido')
+        .send(body);
+      expect(res.status).toBe(400);
+      expect(mocks.inviteUserByEmail).not.toHaveBeenCalled();
+    });
+
+    it('e-mail de uma conta já ativa devolve 409', async () => {
+      mocks.inviteUserByEmail.mockResolvedValue({
+        data: { user: null },
+        error: { status: 422, code: 'email_exists', message: 'already registered' },
+      });
+
+      const res = await call('post', '/auth/users/invite')
+        .set('Authorization', 'Bearer token-valido')
+        .send({ email: 'fulano@example.com', name: 'Fulano', role: 'admin' });
+
+      expect(res.status).toBe(409);
+    });
+
+    it('DELETE /auth/users/:id/invite não apaga conta que já aceitou o convite (409)', async () => {
+      mocks.getUserById.mockResolvedValue({
+        data: {
+          user: { email: 'beltrano@example.com', email_confirmed_at: '2026-09-01T00:00:00Z' },
+        },
+        error: null,
+      });
+
+      const res = await call('delete', '/auth/users/user-2/invite').set(
+        'Authorization',
+        'Bearer token-valido'
+      );
+
+      expect(res.status).toBe(409);
+      expect(mocks.deleteUser).not.toHaveBeenCalled();
+    });
+
+    it('DELETE /auth/users/:id/invite apaga o convite pendente', async () => {
+      const res = await call('delete', '/auth/users/user-3/invite').set(
+        'Authorization',
+        'Bearer token-valido'
+      );
+
+      expect(res.status).toBe(204);
+      expect(mocks.deleteUser).toHaveBeenCalledWith('user-3');
+    });
   });
 
   // RF01 — guarnição, saladas e sim/não de lácteos, glúten e origem animal
@@ -1316,23 +1478,5 @@ describe('usuário logado com papel "admin"', () => {
       .set('Authorization', 'Bearer token-valido')
       .send({ role: 'superadmin' });
     expect(res.status).toBe(400);
-  });
-});
-
-// RNF Segurança — cabeçalhos de toda resposta da API
-describe('cabeçalhos de segurança', () => {
-  it('não anuncia o Express e proíbe cache, sniffing e moldura', async () => {
-    const res = await call('get', '/health');
-    expect(res.headers['x-powered-by']).toBeUndefined();
-    expect(res.headers['cache-control']).toBe('no-store');
-    expect(res.headers['x-content-type-options']).toBe('nosniff');
-    expect(res.headers['x-frame-options']).toBe('DENY');
-    expect(res.headers['content-security-policy']).toContain("frame-ancestors 'none'");
-  });
-
-  it('vale também para erro e rota inexistente', async () => {
-    const res = await call('get', '/nao-existe');
-    expect(res.status).toBe(404);
-    expect(res.headers['cache-control']).toBe('no-store');
   });
 });

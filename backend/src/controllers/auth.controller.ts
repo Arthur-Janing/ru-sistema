@@ -3,34 +3,10 @@ import * as authService from '../services/auth.service';
 import { handleServiceError } from '../utils/service-error';
 import { isValidEmail, isValidPassword, isValidRole, normalizeName } from '../utils/validation';
 
-export async function signup(req: Request, res: Response) {
-  const { email, password, name } = req.body ?? {};
-  const normalizedName = normalizeName(name);
-
-  if (!isValidEmail(email)) {
-    return res.status(400).json({ error: 'email é obrigatório e deve ser um e-mail válido' });
-  }
-  // mesma regra da redefinição de senha (reset-password): antes o cadastro
-  // aceitava senha de 6 caracteres que a redefinição depois recusava
-  if (!isValidPassword(password)) {
-    return res
-      .status(400)
-      .json({ error: 'password é obrigatório e deve ter pelo menos 8 caracteres' });
-  }
-  if (!normalizedName) {
-    return res.status(400).json({ error: 'name é obrigatório (até 120 caracteres)' });
-  }
-
-  try {
-    const user = await authService.signup({
-      email: email.trim(),
-      password,
-      name: normalizedName,
-    });
-    return res.status(201).json(user);
-  } catch (err) {
-    return handleServiceError(res, err);
-  }
+// Token da requisição — só chamado depois do requireAuth, que já garantiu o
+// "Authorization: Bearer <token>".
+function bearerToken(req: Request): string {
+  return (req.headers.authorization ?? '').slice('Bearer '.length).trim();
 }
 
 export async function login(req: Request, res: Response) {
@@ -66,6 +42,13 @@ export async function refresh(req: Request, res: Response) {
   }
 }
 
+// RF12 — "Sair": encerra a sessão também no Supabase, não só no navegador.
+// Sempre 204: o frontend apaga os tokens de qualquer jeito.
+export async function logout(req: Request, res: Response) {
+  await authService.revokeSessions(bearerToken(req), 'local');
+  return res.status(204).send();
+}
+
 export function me(req: Request, res: Response) {
   return res.json(req.user);
 }
@@ -89,7 +72,8 @@ export async function forgotPassword(req: Request, res: Response) {
   return res.json({ message: 'Se o e-mail existir, enviamos um link de redefinição de senha.' });
 }
 
-// RF12 — troca a senha a partir do token de recuperação recebido por e-mail.
+// RF12 — define a senha a partir do token do link recebido por e-mail
+// (redefinição de senha ou convite).
 export async function resetPassword(req: Request, res: Response) {
   const { accessToken, newPassword } = req.body ?? {};
 
@@ -130,7 +114,7 @@ export async function changePassword(req: Request, res: Response) {
   }
 
   try {
-    await authService.changePassword(req.user!, currentPassword, newPassword);
+    await authService.changePassword(req.user!, currentPassword, newPassword, bearerToken(req));
     return res.json({ message: 'Senha alterada com sucesso.' });
   } catch (err) {
     return handleServiceError(res, err);
@@ -143,6 +127,42 @@ export async function listUsers(_req: Request, res: Response) {
   try {
     const users = await authService.listUsersWithProfiles();
     return res.json(users);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF12 — convida uma pessoa por e-mail (contas só por convite). Admin only.
+export async function inviteUser(req: Request, res: Response) {
+  const { email, name, role } = req.body ?? {};
+  const normalizedName = normalizeName(name);
+
+  if (!isValidEmail(email)) {
+    return res.status(400).json({ error: 'email é obrigatório e deve ser um e-mail válido' });
+  }
+  if (!normalizedName) {
+    return res.status(400).json({ error: 'name é obrigatório (até 120 caracteres)' });
+  }
+  if (!isValidRole(role)) {
+    return res.status(400).json({ error: "role é obrigatório e deve ser 'admin' ou 'usuario'" });
+  }
+
+  try {
+    const user = await authService.inviteUser(
+      { email: email.trim(), name: normalizedName, role },
+      req.user!.id
+    );
+    return res.status(201).json(user);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF12 — cancela um convite ainda não aceito. Admin only.
+export async function cancelInvite(req: Request, res: Response) {
+  try {
+    await authService.cancelInvite(req.params.id as string, req.user!.id);
+    return res.status(204).send();
   } catch (err) {
     return handleServiceError(res, err);
   }
@@ -165,7 +185,7 @@ export async function updateRole(req: Request, res: Response) {
   }
 
   try {
-    const user = await authService.updateUserRole(id, role);
+    const user = await authService.updateUserRole(id, role, req.user!.id);
     return res.json(user);
   } catch (err) {
     return handleServiceError(res, err);

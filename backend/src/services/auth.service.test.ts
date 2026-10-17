@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { login, refreshSession, resetPassword, sessionAuthMethods, signup } from './auth.service';
+import {
+  cancelInvite,
+  inviteUser,
+  login,
+  refreshSession,
+  resetPassword,
+  sessionAuthMethods,
+} from './auth.service';
 
 // login() precisa distinguir "credencial inválida" (4xx do Supabase Auth) de
 // "serviço indisponível" (projeto pausado, 5xx, sem rede) — antes tudo virava
@@ -7,23 +14,38 @@ import { login, refreshSession, resetPassword, sessionAuthMethods, signup } from
 
 const signInWithPassword = vi.fn();
 const refreshSessionMock = vi.fn();
-const createUser = vi.fn();
+const inviteUserByEmail = vi.fn();
 const deleteUser = vi.fn();
-const profileInsert = vi.fn();
+const getUserById = vi.fn();
+const signOut = vi.fn();
 const getUser = vi.fn();
 const updateUserById = vi.fn();
+// escrita em tabelas: [tabela, operação, dados]
+const writes: unknown[][] = [];
+const profileUpsert = vi.fn();
 
 vi.mock('../lib/supabase', () => ({
   supabase: {
     auth: {
       getUser: (...a: unknown[]) => getUser(...a),
       admin: {
-        createUser: (...a: unknown[]) => createUser(...a),
+        inviteUserByEmail: (...a: unknown[]) => inviteUserByEmail(...a),
         deleteUser: (...a: unknown[]) => deleteUser(...a),
+        getUserById: (...a: unknown[]) => getUserById(...a),
+        signOut: (...a: unknown[]) => signOut(...a),
         updateUserById: (...a: unknown[]) => updateUserById(...a),
       },
     },
-    from: () => ({ insert: (...a: unknown[]) => profileInsert(...a) }),
+    from: (table: string) => ({
+      insert: async (row: unknown) => {
+        writes.push([table, 'insert', row]);
+        return { error: null };
+      },
+      upsert: (row: unknown) => {
+        writes.push([table, 'upsert', row]);
+        return profileUpsert(row);
+      },
+    }),
   },
   createUserAuthClient: () => ({
     auth: { signInWithPassword, refreshSession: refreshSessionMock },
@@ -144,58 +166,122 @@ describe('refreshSession', () => {
   });
 });
 
-// RF12 — criação de conta pela aba Admin: toda conta nasce como `usuario`;
-// só um admin promove depois (updateUserRole, rota admin-only).
-describe('signup', () => {
+// RF12 — contas só por convite: o e-mail vai para a pessoa, que define a
+// senha pelo link; o perfil nasce com o papel escolhido por quem convidou.
+describe('inviteUser', () => {
+  const pending = { id: 'user-9', email: 'nova@example.com', email_confirmed_at: null };
+
   beforeEach(() => {
-    createUser.mockReset();
-    deleteUser.mockReset();
-    profileInsert.mockReset().mockResolvedValue({ error: null });
+    inviteUserByEmail.mockReset().mockResolvedValue({ data: { user: pending }, error: null });
+    deleteUser.mockReset().mockResolvedValue({ data: {}, error: null });
+    profileUpsert.mockReset().mockResolvedValue({ error: null });
+    writes.length = 0;
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  it('cria o usuário no Auth e o perfil com papel usuario', async () => {
-    createUser.mockResolvedValue({ data: { user }, error: null });
-
+  it('manda o convite, cria o perfil e registra na auditoria quem convidou', async () => {
     await expect(
-      signup({ email: 'fulano@example.com', password: 'senha-forte-1', name: 'Fulano' })
+      inviteUser({ email: 'nova@example.com', name: 'Nova', role: 'admin' }, 'admin-1')
     ).resolves.toEqual({
-      id: 'user-1',
-      email: 'fulano@example.com',
-      name: 'Fulano',
-      role: 'usuario',
+      id: 'user-9',
+      email: 'nova@example.com',
+      name: 'Nova',
+      role: 'admin',
+      invitePending: true,
     });
 
-    expect(profileInsert).toHaveBeenCalledWith({ id: 'user-1', name: 'Fulano', role: 'usuario' });
-  });
-
-  it('e-mail já cadastrado vira 409 com mensagem em português', async () => {
-    createUser.mockResolvedValue({
-      data: { user: null },
-      error: {
-        code: 'email_exists',
-        status: 422,
-        message: 'A user with this email address has already been registered',
+    expect(writes).toContainEqual([
+      'profiles',
+      'upsert',
+      { id: 'user-9', name: 'Nova', role: 'admin' },
+    ]);
+    expect(writes).toContainEqual([
+      'admin_audit_log',
+      'insert',
+      {
+        actor_id: 'admin-1',
+        action: 'convite_enviado',
+        target_id: 'user-9',
+        details: { email: 'nova@example.com', role: 'admin' },
       },
-    });
-
-    await expect(
-      signup({ email: 'fulano@example.com', password: 'senha-forte-1', name: 'Fulano' })
-    ).rejects.toMatchObject({
-      statusCode: 409,
-      message: expect.stringMatching(/Já existe uma conta/),
-    });
-    expect(profileInsert).not.toHaveBeenCalled();
+    ]);
   });
 
-  it('se o perfil não puder ser criado, apaga o usuário do Auth (sem conta órfã)', async () => {
-    createUser.mockResolvedValue({ data: { user }, error: null });
-    profileInsert.mockResolvedValue({ error: { message: 'boom' } });
+  it('se o perfil não puder ser criado, desfaz o convite (sem conta órfã)', async () => {
+    profileUpsert.mockResolvedValue({ error: { message: 'boom' } });
 
     await expect(
-      signup({ email: 'fulano@example.com', password: 'senha-forte-1', name: 'Fulano' })
+      inviteUser({ email: 'nova@example.com', name: 'Nova', role: 'admin' }, 'admin-1')
     ).rejects.toMatchObject({ statusCode: 500 });
-    expect(deleteUser).toHaveBeenCalledWith('user-1');
+    expect(deleteUser).toHaveBeenCalledWith('user-9');
+  });
+
+  it('limite de e-mails do Supabase vira 429 com mensagem clara', async () => {
+    inviteUserByEmail.mockResolvedValue({
+      data: { user: null },
+      error: { status: 429, code: 'over_email_send_rate_limit', message: 'rate limit' },
+    });
+
+    await expect(
+      inviteUser({ email: 'nova@example.com', name: 'Nova', role: 'usuario' }, 'admin-1')
+    ).rejects.toMatchObject({ statusCode: 429, message: expect.stringMatching(/limite/) });
+    expect(writes).toEqual([]);
+  });
+
+  // SMTP padrão do Supabase: só entrega para membros da equipe do projeto
+  it('e-mail fora da equipe sem SMTP próprio explica o que configurar', async () => {
+    inviteUserByEmail.mockResolvedValue({
+      data: { user: null },
+      error: { status: 400, code: 'email_address_not_authorized', message: 'not authorized' },
+    });
+
+    await expect(
+      inviteUser({ email: 'ciae@example.com', name: 'CIAE', role: 'admin' }, 'admin-1')
+    ).rejects.toMatchObject({ statusCode: 503, message: expect.stringMatching(/SMTP próprio/) });
+    expect(writes).toEqual([]);
+  });
+});
+
+describe('cancelInvite', () => {
+  beforeEach(() => {
+    getUserById.mockReset();
+    deleteUser.mockReset().mockResolvedValue({ data: {}, error: null });
+    writes.length = 0;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('apaga o convite pendente e registra na auditoria', async () => {
+    getUserById.mockResolvedValue({
+      data: { user: { id: 'user-9', email: 'nova@example.com', email_confirmed_at: null } },
+      error: null,
+    });
+
+    await cancelInvite('user-9', 'admin-1');
+
+    expect(deleteUser).toHaveBeenCalledWith('user-9');
+    expect(writes).toContainEqual([
+      'admin_audit_log',
+      'insert',
+      expect.objectContaining({ action: 'convite_cancelado', target_id: 'user-9' }),
+    ]);
+  });
+
+  it('conta que já aceitou o convite não é apagada (409)', async () => {
+    getUserById.mockResolvedValue({
+      data: { user: { id: 'user-1', email_confirmed_at: '2026-09-01T00:00:00Z' } },
+      error: null,
+    });
+
+    await expect(cancelInvite('user-1', 'admin-1')).rejects.toMatchObject({ statusCode: 409 });
+    expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it('id que o Auth não conhece é 404', async () => {
+    getUserById.mockResolvedValue({ data: { user: null }, error: { status: 404 } });
+
+    await expect(cancelInvite('nao-existe', 'admin-1')).rejects.toMatchObject({
+      statusCode: 404,
+    });
   });
 });
 
@@ -213,14 +299,17 @@ describe('resetPassword', () => {
   beforeEach(() => {
     getUser.mockReset().mockResolvedValue({ data: { user }, error: null });
     updateUserById.mockReset().mockResolvedValue({ data: {}, error: null });
+    signOut.mockReset().mockResolvedValue({ data: null, error: null });
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  it('token do link de recuperação (amr otp) troca a senha', async () => {
+  it('token do link de recuperação (amr otp) troca a senha e derruba todas as sessões', async () => {
     const token = jwtWithAmr([{ method: 'otp', timestamp: 1 }]);
 
     await expect(resetPassword(token, 'senha-nova-123')).resolves.toBeUndefined();
     expect(updateUserById).toHaveBeenCalledWith('user-1', { password: 'senha-nova-123' });
+    // quem tinha uma sessão aberta com a senha antiga (inclusive roubada) cai
+    expect(signOut).toHaveBeenCalledWith(token, 'global');
   });
 
   it('token da sessão do painel (amr password) é recusado — sem trocar a senha', async () => {
