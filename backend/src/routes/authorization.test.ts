@@ -1318,3 +1318,21 @@ describe('usuário logado com papel "admin"', () => {
     expect(res.status).toBe(400);
   });
 });
+
+// RNF Segurança — cabeçalhos de toda resposta da API
+describe('cabeçalhos de segurança', () => {
+  it('não anuncia o Express e proíbe cache, sniffing e moldura', async () => {
+    const res = await call('get', '/health');
+    expect(res.headers['x-powered-by']).toBeUndefined();
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+  });
+
+  it('vale também para erro e rota inexistente', async () => {
+    const res = await call('get', '/nao-existe');
+    expect(res.status).toBe(404);
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+});
