@@ -24,6 +24,13 @@ isso não aparecem no histórico de migrations do Supabase
 (índice `menu_entries_created_by_id_idx` e as duas policies reescritas).
 A 011 (`notifications` + `push_subscriptions`, RF15) foi aplicada pelo MCP.
 
+A 022 (papel `nutricionista` + `profiles.permissions`, RF12) foi aplicada
+pelo MCP em 23/10/2026, **antes** do deploy do código que lê a coluna.
+Conferido no catálogo: `profiles_role_check` aceita os três papéis, os 4
+perfis existentes ficaram com `permissions = '{}'` e `update_report` aceita
+nutricionista com a aba Denúncias, continuando executável só pela
+`service_role`.
+
 ## 2. Deploy do backend na Vercel
 
 Ver o raciocínio completo em
