@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import app from '../index';
 import { authLimiter } from '../middleware/rateLimit';
 import { todayInRuTimeZone } from '../utils/dates';
+import { ADMIN_PERMISSIONS, AdminPermission, UserRole } from '../types/profile';
 
 // Testes de integração da "parede" de autorização (RNF Segurança): sobem o app
 // Express de verdade (rotas + middleware requireAuth/requireAdmin) via
@@ -127,12 +128,12 @@ function call(method: Method, path: string) {
   return request(app)[method](path);
 }
 
-function authenticateAs(role: 'admin' | 'usuario') {
+function authenticateAs(role: UserRole, permissions: AdminPermission[] = []) {
   mocks.getUser.mockResolvedValue({
     data: { user: { id: 'user-1', email: 'fulano@example.com' } },
     error: null,
   });
-  mocks.single.mockResolvedValue({ data: { name: 'Fulano', role }, error: null });
+  mocks.single.mockResolvedValue({ data: { name: 'Fulano', role, permissions }, error: null });
 }
 
 // Toda rota que exige papel admin, com o método/path/body que passaria da
@@ -232,7 +233,46 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
     okStatus: 201,
   },
   { method: 'delete', path: '/notifications/aviso-1', okStatus: 204 },
+  { method: 'get', path: '/auth/assignees', okStatus: 200 },
 ];
+
+// RF12 — aba do painel que libera cada rota para a nutricionista (qualquer
+// uma da lista basta). 'admin' = só admin, nunca liberável.
+const routePermissions: Record<string, AdminPermission[] | 'admin'> = {
+  'post /menu': ['cardapio'],
+  'post /menu/bulk': ['cardapio'],
+  'delete /menu/entrada-1': ['cardapio'],
+  'put /menu/settings': ['cardapio'],
+  'get /evaluations': ['historico', 'denuncias'],
+  'get /evaluations/report': ['dashboard'],
+  'get /evaluations/export': ['historico', 'denuncias'],
+  'patch /evaluations/ev-1/treatment': ['denuncias'],
+  'get /evaluations/ev-1/report-events': ['denuncias'],
+  'get /questions': ['dashboard', 'historico', 'denuncias', 'perguntas'],
+  'post /questions': ['perguntas'],
+  'patch /questions/q-1': ['perguntas'],
+  'post /questions/q-1/reasons': ['perguntas'],
+  'patch /questions/reasons/r-1': ['perguntas'],
+  'get /questions/settings': ['dashboard', 'perguntas'],
+  'put /questions/settings': ['perguntas'], // body manda retroDays
+  'get /answer-types': ['dashboard', 'historico', 'denuncias', 'perguntas'],
+  'post /answer-types': ['perguntas'],
+  'patch /answer-types/t-1': ['perguntas'],
+  'delete /answer-types/t-1': ['perguntas'],
+  'post /answer-types/t-1/options': ['perguntas'],
+  'patch /answer-types/options/o-1': ['perguntas'],
+  'get /auth/users': 'admin',
+  'post /auth/users/invite': 'admin',
+  'delete /auth/users/user-3/invite': 'admin',
+  'patch /auth/users/user-2/role': 'admin',
+  'get /notifications/admin': ['avisos'],
+  'post /notifications': ['avisos'],
+  'delete /notifications/aviso-1': ['avisos'],
+  'get /auth/assignees': ['denuncias'],
+};
+
+const permissionOf = (route: (typeof adminRoutes)[number]) =>
+  routePermissions[`${route.method} ${route.path}`];
 
 function send(route: (typeof adminRoutes)[number]) {
   const req = call(route.method, route.path);
@@ -937,6 +977,144 @@ describe('usuário logado com papel "usuario"', () => {
   });
 });
 
+describe('usuário logado com papel "nutricionista" (RF12 — abas liberadas pelo admin)', () => {
+  it('toda rota do painel tem a sua aba mapeada', () => {
+    for (const route of adminRoutes) expect(permissionOf(route)).toBeDefined();
+  });
+
+  it.each(adminRoutes)('$method $path sem nenhuma aba liberada devolve 403', async (route) => {
+    authenticateAs('nutricionista', []);
+    const res = await send(route).set('Authorization', 'Bearer token-valido');
+    expect(res.status).toBe(403);
+  });
+
+  const releasable = adminRoutes.filter((r) => permissionOf(r) !== 'admin');
+
+  it.each(releasable)('$method $path passa com a aba certa', async (route) => {
+    authenticateAs('nutricionista', [(permissionOf(route) as AdminPermission[])[0]]);
+    const res = await send(route).set('Authorization', 'Bearer token-valido');
+    expect(res.status).toBe(route.okStatus);
+  });
+
+  it.each(releasable)('$method $path devolve 403 só com as outras abas', async (route) => {
+    const allowed = permissionOf(route) as AdminPermission[];
+    authenticateAs(
+      'nutricionista',
+      ADMIN_PERMISSIONS.filter((p) => !allowed.includes(p))
+    );
+    const res = await send(route).set('Authorization', 'Bearer token-valido');
+    expect(res.status).toBe(403);
+  });
+
+  it.each(adminRoutes.filter((r) => permissionOf(r) === 'admin'))(
+    '$method $path continua só admin, mesmo com todas as abas',
+    async (route) => {
+      authenticateAs('nutricionista', [...ADMIN_PERMISSIONS]);
+      const res = await send(route).set('Authorization', 'Bearer token-valido');
+      expect(res.status).toBe(403);
+    }
+  );
+
+  it('PATCH /auth/users/:id/permissions é só admin', async () => {
+    authenticateAs('nutricionista', [...ADMIN_PERMISSIONS]);
+    const res = await call('patch', '/auth/users/user-1/permissions')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ permissions: [...ADMIN_PERMISSIONS] });
+    expect(res.status).toBe(403);
+  });
+
+  it('PUT /questions/settings: meta do índice exige Dashboard, janela retroativa exige Perguntas', async () => {
+    authenticateAs('nutricionista', ['dashboard']);
+    const auth = (path: string) => call('put', path).set('Authorization', 'Bearer token-valido');
+
+    expect((await auth('/questions/settings').send({ retroDays: 5 })).status).toBe(403);
+    expect(
+      (await auth('/questions/settings').send({ retroDays: 5, satisfactionTarget: 80 })).status
+    ).toBe(403);
+    expect((await auth('/questions/settings').send({ satisfactionTarget: 80 })).status).toBe(200);
+  });
+
+  it('GET /auth/me devolve as abas liberadas (só códigos conhecidos)', async () => {
+    mocks.getUser.mockResolvedValue({
+      data: { user: { id: 'user-1', email: 'fulano@example.com' } },
+      error: null,
+    });
+    mocks.single.mockResolvedValue({
+      data: { name: 'Fulana', role: 'nutricionista', permissions: ['cardapio', 'usuarios'] },
+      error: null,
+    });
+
+    const res = await call('get', '/auth/me').set('Authorization', 'Bearer token-valido');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ role: 'nutricionista', permissions: ['cardapio'] });
+  });
+});
+
+describe('PATCH /auth/users/:id/permissions (admin libera abas para a nutricionista)', () => {
+  const auth = () =>
+    call('patch', '/auth/users/user-2/permissions').set('Authorization', 'Bearer token-valido');
+
+  beforeEach(() => {
+    mocks.getUser.mockResolvedValue({
+      data: { user: { id: 'user-1', email: 'fulano@example.com' } },
+      error: null,
+    });
+  });
+
+  it('grava as abas de uma nutricionista', async () => {
+    mocks.single
+      .mockResolvedValueOnce({ data: { name: 'Fulano', role: 'admin' }, error: null })
+      .mockResolvedValueOnce({ data: { role: 'nutricionista' }, error: null })
+      .mockResolvedValueOnce({
+        data: {
+          id: 'user-2',
+          name: 'Ana',
+          role: 'nutricionista',
+          permissions: ['cardapio', 'avisos'],
+        },
+        error: null,
+      });
+
+    const res = await auth().send({ permissions: ['cardapio', 'avisos'] });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      id: 'user-2',
+      email: 'fulano@example.com',
+      name: 'Ana',
+      role: 'nutricionista',
+      // o mock do Auth devolve o usuário sem e-mail confirmado
+      invitePending: true,
+      permissions: ['cardapio', 'avisos'],
+    });
+  });
+
+  it('recusa quem não é nutricionista (409)', async () => {
+    mocks.single
+      .mockResolvedValueOnce({ data: { name: 'Fulano', role: 'admin' }, error: null })
+      .mockResolvedValueOnce({ data: { role: 'usuario' }, error: null });
+
+    const res = await auth().send({ permissions: ['cardapio'] });
+    expect(res.status).toBe(409);
+  });
+
+  it.each([
+    ['aba desconhecida', { permissions: ['usuarios'] }],
+    ['repetida', { permissions: ['cardapio', 'cardapio'] }],
+    ['não é lista', { permissions: 'cardapio' }],
+    ['ausente', {}],
+  ])('%s devolve 400', async (_label, body) => {
+    authenticateAs('admin');
+    const res = await auth().send(body);
+    expect(res.status).toBe(400);
+  });
+
+  it('usuário comum devolve 403', async () => {
+    authenticateAs('usuario');
+    const res = await auth().send({ permissions: [] });
+    expect(res.status).toBe(403);
+  });
+});
+
 describe('usuário logado com papel "admin"', () => {
   beforeEach(() => authenticateAs('admin'));
 
@@ -1364,7 +1542,7 @@ describe('usuário logado com papel "admin"', () => {
         assigneeId: '22222222-2222-4222-8222-222222222222',
       });
       expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/administrador/);
+      expect(res.body.error).toMatch(/responsável precisa ser/);
     });
 
     it('GET /evaluations/:id/report-events devolve a linha do tempo com o nome de quem agiu', async () => {

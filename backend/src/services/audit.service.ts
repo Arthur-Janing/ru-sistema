@@ -5,7 +5,12 @@ import { supabase } from '../lib/supabase';
 // Login, logout e troca de senha já ficam no log de auditoria do próprio
 // Supabase Auth. Melhor esforço: uma falha ao registrar é logada, mas não
 // desfaz a ação que já aconteceu.
-export type AuditAction = 'convite_enviado' | 'convite_cancelado' | 'papel_alterado';
+export type AuditAction =
+  | 'convite_enviado'
+  | 'convite_cancelado'
+  | 'papel_alterado'
+  // abas do painel liberadas para a nutricionista (RF12)
+  | 'abas_alteradas';
 
 export async function recordAudit(
   actorId: string,

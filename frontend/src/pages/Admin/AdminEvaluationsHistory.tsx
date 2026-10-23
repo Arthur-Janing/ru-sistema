@@ -23,6 +23,9 @@ interface Props {
   filters: EvaluationFilters;
   onFiltersChange: (filters: EvaluationFilters) => void;
   questions: Question[];
+  // tratar denúncia (PATCH /evaluations/:id/treatment) exige a aba Denúncias;
+  // a nutricionista pode ter o Histórico sem ela (RF12)
+  canTreat?: boolean;
 }
 
 function plural(n: number, one: string, many: string) {
@@ -34,7 +37,12 @@ function plural(n: number, one: string, many: string) {
 // das negativas e os comentários. RF08 — nas denúncias, o admin registra a
 // situação do tratamento e o que foi feito (também pela aba Denúncias,
 // AdminReports, que mostra só elas).
-export function AdminEvaluationsHistory({ filters, onFiltersChange, questions }: Props) {
+export function AdminEvaluationsHistory({
+  filters,
+  onFiltersChange,
+  questions,
+  canTreat = true,
+}: Props) {
   const [loaded, setLoaded] = useState<{ query: string; rows: EvaluationRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -259,7 +267,7 @@ export function AdminEvaluationsHistory({ filters, onFiltersChange, questions }:
                     <EvaluationComment comment={row.comment} kind={row.comment_kind} />
                   )}
                   <EvaluationAttachments attachments={row.attachments} />
-                  {row.treatment && (
+                  {canTreat && row.treatment && (
                     <TreatmentPanel
                       evaluationId={row.id}
                       treatment={row.treatment}

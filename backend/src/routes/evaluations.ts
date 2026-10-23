@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as evaluationsController from '../controllers/evaluations.controller';
-import { requireAdmin, requireAuth } from '../middleware/auth';
+import { requireAuth, requirePermission } from '../middleware/auth';
 import { requireCleanupSecret } from '../middleware/internalAuth';
 import { evaluationsLimiter } from '../middleware/rateLimit';
 
@@ -12,23 +12,40 @@ export const evaluationsRouter = Router();
 evaluationsRouter.get('/form', evaluationsController.form);
 evaluationsRouter.post('/', evaluationsLimiter, evaluationsController.create);
 
-// Admin: histórico, relatório e exportação (RF09/RF10/RF11/RF13/RF16).
-evaluationsRouter.get('/', requireAuth, requireAdmin, evaluationsController.list);
-evaluationsRouter.get('/report', requireAuth, requireAdmin, evaluationsController.report);
-evaluationsRouter.get('/export', requireAuth, requireAdmin, evaluationsController.exportCsv);
+// Painel: histórico, relatório e exportação (RF09/RF10/RF11/RF13/RF16). Cada
+// rota exige a aba que a usa (admin tem todas; nutricionista, as liberadas —
+// RF12). A lista e o CSV servem tanto ao Histórico quanto às Denúncias.
+evaluationsRouter.get(
+  '/',
+  requireAuth,
+  requirePermission('historico', 'denuncias'),
+  evaluationsController.list
+);
+evaluationsRouter.get(
+  '/report',
+  requireAuth,
+  requirePermission('dashboard'),
+  evaluationsController.report
+);
+evaluationsRouter.get(
+  '/export',
+  requireAuth,
+  requirePermission('historico', 'denuncias'),
+  evaluationsController.exportCsv
+);
 // RF08 — gestão da denúncia: situação (recebida/em apuração/resolvida),
 // prioridade, categoria, responsável e anotação do que foi feito, com a
-// linha do tempo de cada mudança. Só admin.
+// linha do tempo de cada mudança. Só quem tem a aba Denúncias.
 evaluationsRouter.patch(
   '/:id/treatment',
   requireAuth,
-  requireAdmin,
+  requirePermission('denuncias'),
   evaluationsController.updateTreatment
 );
 evaluationsRouter.get(
   '/:id/report-events',
   requireAuth,
-  requireAdmin,
+  requirePermission('denuncias'),
   evaluationsController.reportEvents
 );
 
