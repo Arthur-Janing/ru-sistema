@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { MailPlus, RotateCw, ShieldCheck, ShieldOff, TriangleAlert, Users, X } from 'lucide-react';
+import { MailPlus, RotateCw, TriangleAlert, Users, X } from 'lucide-react';
 import { ConfirmDialog } from '../../components/Dialog';
 import { api, ApiError } from '../../lib/api';
 import { useAuth } from '../../hooks/useAuth';
-import type { AdminUser, Role } from '../../types';
+import type { AdminPermission, AdminUser, Role } from '../../types';
 
 const ROLE_OPTIONS: { value: Role; label: string; hint: string }[] = [
   {
@@ -12,10 +12,32 @@ const ROLE_OPTIONS: { value: Role; label: string; hint: string }[] = [
     hint: 'Acessa todo o painel: cardápio, avaliações, denúncias, avisos e usuários.',
   },
   {
+    value: 'nutricionista',
+    label: 'Nutricionista',
+    hint: 'Vê só as abas que você marcar na lista de usuários (nasce sem nenhuma). Nunca acessa Usuários.',
+  },
+  {
     value: 'usuario',
     label: 'Usuário',
-    hint: 'Entra com a conta, mas só vê o painel quando a conta for promovida a admin.',
+    hint: 'Entra com a conta, mas só vê o painel quando a conta for promovida.',
   },
+];
+
+const ROLE_BADGES: Record<Role, string> = {
+  admin: 'badge badge--solid badge-mustard',
+  nutricionista: 'badge badge--solid badge-green',
+  usuario: 'badge badge--solid',
+};
+
+// Abas que o admin pode liberar para a nutricionista, na ordem do painel.
+// Usuários não entra: quem gerencia papéis poderia liberar tudo para si.
+const PERMISSION_OPTIONS: { value: AdminPermission; label: string }[] = [
+  { value: 'dashboard', label: 'Dashboard' },
+  { value: 'historico', label: 'Histórico' },
+  { value: 'denuncias', label: 'Denúncias' },
+  { value: 'perguntas', label: 'Perguntas' },
+  { value: 'cardapio', label: 'Cardápio' },
+  { value: 'avisos', label: 'Avisos' },
 ];
 
 interface InviteForm {
@@ -36,10 +58,11 @@ function plural(count: number, one: string, many: string) {
 
 // RF12 Gerenciamento de Usuários — contas só por convite: o admin informa
 // nome, e-mail e papel, e a pessoa recebe um link no e-mail para definir a
-// própria senha. Aqui também se reenvia ou cancela um convite pendente e se
-// promove/rebaixa entre admin/usuario. Toda a checagem de verdade acontece no
-// backend (requireAuth + requireAdmin em /auth/users*), esta tela só chama a
-// API.
+// própria senha. Aqui também se reenvia ou cancela um convite pendente, se
+// troca o papel (admin/nutricionista/usuario) e se escolhe quais abas do
+// painel a nutricionista pode usar. Toda a checagem de verdade acontece no
+// backend (requireAuth + requireAdmin em /auth/users*, requirePermission em
+// cada rota do painel), esta tela só chama a API.
 export function AdminUsers() {
   const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -163,8 +186,31 @@ export function AdminUsers() {
     }
   }
 
+  async function handlePermissionToggle(
+    target: AdminUser,
+    permission: AdminPermission,
+    on: boolean
+  ) {
+    clearFeedback();
+    setBusyId(target.id);
+    const permissions = PERMISSION_OPTIONS.map((o) => o.value).filter((p) =>
+      p === permission ? on : target.permissions.includes(p)
+    );
+    try {
+      const updated = await api.patch<AdminUser>(`/auth/users/${target.id}/permissions`, {
+        permissions,
+      });
+      setUsers((list) => list.map((u) => (u.id === target.id ? updated : u)));
+    } catch (err) {
+      setError(errorMessage(err, 'Não foi possível atualizar as abas liberadas.'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   const active = users.filter((u) => !u.invitePending);
   const admins = active.filter((u) => u.role === 'admin').length;
+  const nutritionists = active.filter((u) => u.role === 'nutricionista').length;
   const pending = users.length - active.length;
   const roleHint = ROLE_OPTIONS.find((option) => option.value === form.role)?.hint;
 
@@ -181,6 +227,7 @@ export function AdminUsers() {
         {!loading && users.length > 0 && (
           <span className="muted small">
             {plural(active.length, 'conta', 'contas')} · {plural(admins, 'admin', 'admins')}
+            {nutritionists > 0 && ` · ${plural(nutritionists, 'nutricionista', 'nutricionistas')}`}
             {pending > 0 && ` · ${plural(pending, 'convite pendente', 'convites pendentes')}`}
           </span>
         )}
@@ -276,6 +323,7 @@ export function AdminUsers() {
                   <th>Nome</th>
                   <th>E-mail</th>
                   <th>Papel</th>
+                  <th>Abas liberadas</th>
                   <th>Ação</th>
                 </tr>
               </thead>
@@ -283,7 +331,6 @@ export function AdminUsers() {
                 {users.map((user) => {
                   const isSelf = user.id === currentUser?.id;
                   const isBusy = busyId === user.id;
-                  const nextRole: Role = user.role === 'admin' ? 'usuario' : 'admin';
 
                   return (
                     <tr key={user.id}>
@@ -293,17 +340,37 @@ export function AdminUsers() {
                       <td data-label="E-mail">{user.email ?? <span className="muted">—</span>}</td>
                       <td data-label="Papel">
                         <span className="row row--wrap row--tight">
-                          <span
-                            className={
-                              user.role === 'admin'
-                                ? 'badge badge--solid badge-mustard'
-                                : 'badge badge--solid'
-                            }
-                          >
-                            {user.role === 'admin' ? 'Admin' : 'Usuário'}
+                          <span className={ROLE_BADGES[user.role]}>
+                            {ROLE_OPTIONS.find((o) => o.value === user.role)?.label}
                           </span>
                           {user.invitePending && <span className="badge">Convite pendente</span>}
                         </span>
+                      </td>
+                      <td data-label="Abas liberadas">
+                        {user.role === 'admin' ? (
+                          <span className="muted small">Todas</span>
+                        ) : user.role === 'usuario' ? (
+                          <span className="muted small">Sem acesso ao painel</span>
+                        ) : (
+                          <fieldset
+                            className="flag-fields"
+                            disabled={isBusy}
+                            aria-label={`Abas liberadas para ${user.name}`}
+                          >
+                            {PERMISSION_OPTIONS.map((o) => (
+                              <label key={o.value} className="checkbox-field">
+                                <input
+                                  type="checkbox"
+                                  checked={user.permissions.includes(o.value)}
+                                  onChange={(e) =>
+                                    handlePermissionToggle(user, o.value, e.target.checked)
+                                  }
+                                />
+                                {o.label}
+                              </label>
+                            ))}
+                          </fieldset>
+                        )}
                       </td>
                       <td data-label="Ação">
                         {isSelf ? (
@@ -328,23 +395,19 @@ export function AdminUsers() {
                             </button>
                           </span>
                         ) : (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-secondary"
+                          <select
+                            className="input role-select"
+                            aria-label={`Papel de ${user.name}`}
+                            value={user.role}
                             disabled={isBusy}
-                            onClick={() => handleRoleChange(user.id, nextRole)}
+                            onChange={(e) => handleRoleChange(user.id, e.target.value as Role)}
                           >
-                            {user.role === 'admin' ? (
-                              <ShieldOff size={16} />
-                            ) : (
-                              <ShieldCheck size={16} />
-                            )}
-                            {isBusy
-                              ? 'Salvando…'
-                              : user.role === 'admin'
-                                ? 'Rebaixar a usuário'
-                                : 'Promover a admin'}
-                          </button>
+                            {ROLE_OPTIONS.map((o) => (
+                              <option key={o.value} value={o.value}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
                         )}
                       </td>
                     </tr>

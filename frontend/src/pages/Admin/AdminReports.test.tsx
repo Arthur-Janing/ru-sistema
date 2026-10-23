@@ -109,11 +109,10 @@ const events: ReportEvent[] = [
 function mockApi(list: EvaluationRow[] = rows) {
   get.mockImplementation((path: string) => {
     if (path.startsWith('/evaluations?')) return Promise.resolve(list);
-    if (path === '/auth/users') {
+    if (path === '/auth/assignees') {
       return Promise.resolve([
-        { id: 'admin-ana', name: 'Ana', role: 'admin' },
-        { id: ME.id, name: ME.name, role: 'admin' },
-        { id: 'user-1', name: 'Estudante', role: 'usuario' },
+        { id: 'admin-ana', name: 'Ana' },
+        { id: ME.id, name: ME.name },
       ]);
     }
     if (path.endsWith('/report-events')) return Promise.resolve(events);

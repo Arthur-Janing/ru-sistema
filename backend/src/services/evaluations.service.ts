@@ -446,7 +446,10 @@ export async function updateTreatment(
       throw new ServiceError(404, 'Denúncia não encontrada');
     }
     if (error.code === INVALID_ASSIGNEE) {
-      throw new ServiceError(400, 'O responsável precisa ser um administrador');
+      throw new ServiceError(
+        400,
+        'O responsável precisa ser um admin ou uma nutricionista com a aba Denúncias'
+      );
     }
     console.error('Erro ao registrar tratamento da denúncia:', error);
     throw new ServiceError(500, 'Não foi possível registrar o tratamento da denúncia');

@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import { supabase } from '../lib/supabase';
-import { UserRole } from '../types/profile';
+import { AdminPermission, effectivePermissions, UserRole } from '../types/profile';
 // Aumento do Express.Request (req.user) está em types/express.d.ts
 
 const SERVICE_UNAVAILABLE_MESSAGE =
@@ -11,7 +11,8 @@ const PROFILE_NOT_FOUND_CODE = 'PGRST116';
 
 /**
  * Valida o token Supabase enviado em "Authorization: Bearer <token>"
- * e carrega o papel (admin/usuario) da tabela profiles.
+ * e carrega o papel (admin/nutricionista/usuario) e as abas liberadas da
+ * tabela profiles.
  * Toda rota protegida deve usar este middleware — nunca confiar em
  * esconder botões/rotas só no frontend (RNF Segurança).
  */
@@ -48,7 +49,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
-    .select('name, role')
+    .select('name, role, permissions')
     .eq('id', authData.user.id)
     .single();
 
@@ -63,11 +64,13 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     return res.status(403).json({ error: 'Perfil do usuário não encontrado' });
   }
 
+  const role = profile.role as UserRole;
   req.user = {
     id: authData.user.id,
     email: authData.user.email,
     name: profile.name,
-    role: profile.role as UserRole,
+    role,
+    permissions: effectivePermissions(role, profile.permissions),
   };
 
   next();
@@ -92,3 +95,26 @@ export function requireRole(...roles: UserRole[]) {
 }
 
 export const requireAdmin = requireRole('admin');
+
+export function hasPermission(user: Request['user'], ...permissions: AdminPermission[]): boolean {
+  return !!user && permissions.some((p) => user.permissions.includes(p));
+}
+
+/**
+ * Exige acesso a pelo menos uma das abas informadas (RF12). Admin passa
+ * sempre; nutricionista só se o admin liberou a aba; usuario nunca. Usar
+ * depois de requireAuth: requireAuth, requirePermission('cardapio')
+ */
+export function requirePermission(...permissions: AdminPermission[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Não autenticado' });
+    }
+
+    if (!hasPermission(req.user, ...permissions)) {
+      return res.status(403).json({ error: 'Acesso negado a esta seção do painel' });
+    }
+
+    next();
+  };
+}

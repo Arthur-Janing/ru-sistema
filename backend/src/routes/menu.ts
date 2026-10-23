@@ -1,16 +1,19 @@
 import { Router } from 'express';
 import * as menuController from '../controllers/menu.controller';
-import { requireAdmin, requireAuth } from '../middleware/auth';
+import { requireAuth, requirePermission } from '../middleware/auth';
 
 export const menuRouter = Router();
 
-menuRouter.post('/', requireAuth, requireAdmin, menuController.create);
+// Escrita do cardápio: aba Cardápio (admin ou nutricionista liberada, RF12).
+const canEditMenu = [requireAuth, requirePermission('cardapio')];
+
+menuRouter.post('/', ...canEditMenu, menuController.create);
 // RF01/RF02 — várias refeições de uma vez (semana inteira no painel)
-menuRouter.post('/bulk', requireAuth, requireAdmin, menuController.createMany);
+menuRouter.post('/bulk', ...canEditMenu, menuController.createMany);
 menuRouter.get('/', menuController.list);
 menuRouter.get('/latest', menuController.latest);
 // RF03 — itens fixos, nutricionista responsável e aviso: públicos (aparecem
-// no cardápio); só admin altera.
+// no cardápio); só quem tem a aba Cardápio altera.
 menuRouter.get('/settings', menuController.getSettings);
-menuRouter.put('/settings', requireAuth, requireAdmin, menuController.updateSettings);
-menuRouter.delete('/:id', requireAuth, requireAdmin, menuController.remove);
+menuRouter.put('/settings', ...canEditMenu, menuController.updateSettings);
+menuRouter.delete('/:id', ...canEditMenu, menuController.remove);

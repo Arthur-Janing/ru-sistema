@@ -1,7 +1,14 @@
 import { Request, Response } from 'express';
 import * as authService from '../services/auth.service';
 import { handleServiceError } from '../utils/service-error';
-import { isValidEmail, isValidPassword, isValidRole, normalizeName } from '../utils/validation';
+import {
+  isValidEmail,
+  isValidPassword,
+  isValidPermissionList,
+  isValidRole,
+  normalizeName,
+} from '../utils/validation';
+import { ADMIN_PERMISSIONS } from '../types/profile';
 
 // Token da requisição — só chamado depois do requireAuth, que já garantiu o
 // "Authorization: Bearer <token>".
@@ -144,7 +151,9 @@ export async function inviteUser(req: Request, res: Response) {
     return res.status(400).json({ error: 'name é obrigatório (até 120 caracteres)' });
   }
   if (!isValidRole(role)) {
-    return res.status(400).json({ error: "role é obrigatório e deve ser 'admin' ou 'usuario'" });
+    return res
+      .status(400)
+      .json({ error: "role é obrigatório e deve ser 'admin', 'nutricionista' ou 'usuario'" });
   }
 
   try {
@@ -168,13 +177,15 @@ export async function cancelInvite(req: Request, res: Response) {
   }
 }
 
-// RF12 — promove/rebaixa um usuário (admin/usuario). Admin only.
+// RF12 — troca o papel de um usuário (admin/nutricionista/usuario). Admin only.
 export async function updateRole(req: Request, res: Response) {
   const id = req.params.id as string;
   const { role } = req.body ?? {};
 
   if (!isValidRole(role)) {
-    return res.status(400).json({ error: "role é obrigatório e deve ser 'admin' ou 'usuario'" });
+    return res
+      .status(400)
+      .json({ error: "role é obrigatório e deve ser 'admin', 'nutricionista' ou 'usuario'" });
   }
 
   // O painel já esconde o botão na própria linha; aqui é a garantia de
@@ -187,6 +198,34 @@ export async function updateRole(req: Request, res: Response) {
   try {
     const user = await authService.updateUserRole(id, role, req.user!.id);
     return res.json(user);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF12 — abas do painel liberadas para a nutricionista. Admin only.
+export async function updatePermissions(req: Request, res: Response) {
+  const id = req.params.id as string;
+  const { permissions } = req.body ?? {};
+
+  if (!isValidPermissionList(permissions)) {
+    return res.status(400).json({
+      error: `permissions deve ser uma lista sem repetição com: ${ADMIN_PERMISSIONS.join(', ')}`,
+    });
+  }
+
+  try {
+    const user = await authService.updateUserPermissions(id, permissions, req.user!.id);
+    return res.json(user);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF08 — responsáveis possíveis por uma denúncia (id + nome).
+export async function listAssignees(_req: Request, res: Response) {
+  try {
+    return res.json(await authService.listAssignees());
   } catch (err) {
     return handleServiceError(res, err);
   }
