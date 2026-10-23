@@ -4615,6 +4615,24 @@ details > summary {
   font-size: var(--text-sm);
 }
 
+/* abas liberadas para a nutricionista (AdminUsers) — fieldset para poder
+   desabilitar o grupo inteiro enquanto salva */
+fieldset.flag-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+fieldset.flag-fields:disabled {
+  opacity: 0.6;
+}
+
+/* papel na aba Usuários: largo o bastante para "Nutricionista" */
+.role-select {
+  min-width: 11rem;
+}
+
 @media (min-width: 720px) {
   .week-meal {
     grid-template-columns: 7rem repeat(4, 1fr);

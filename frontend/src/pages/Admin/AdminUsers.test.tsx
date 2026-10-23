@@ -7,7 +7,8 @@ import type { AdminUser } from '../../types';
 import { AdminUsers } from './AdminUsers';
 
 // RF12 — contas só por convite: o admin convida, reenvia ou cancela o
-// convite e promove/rebaixa entre admin e usuário.
+// convite, troca o papel (admin/nutricionista/usuário) e marca as abas do
+// painel liberadas para a nutricionista.
 
 const get = vi.fn();
 const post = vi.fn();
@@ -33,6 +34,7 @@ const eu: AdminUser = {
   email: 'eu@ufsc.br',
   role: 'admin',
   invitePending: false,
+  permissions: ['dashboard', 'historico', 'denuncias', 'perguntas', 'cardapio', 'avisos'],
 };
 const ativo: AdminUser = {
   id: 'u-ativo',
@@ -40,6 +42,7 @@ const ativo: AdminUser = {
   email: 'fulana@ufsc.br',
   role: 'usuario',
   invitePending: false,
+  permissions: [],
 };
 const pendente: AdminUser = {
   id: 'u-pendente',
@@ -47,6 +50,15 @@ const pendente: AdminUser = {
   email: 'beltrano@ufsc.br',
   role: 'admin',
   invitePending: true,
+  permissions: ['dashboard', 'historico', 'denuncias', 'perguntas', 'cardapio', 'avisos'],
+};
+const nutri: AdminUser = {
+  id: 'u-nutri',
+  name: 'Ana Nutri',
+  email: 'ana@ufsc.br',
+  role: 'nutricionista',
+  invitePending: false,
+  permissions: ['cardapio'],
 };
 
 function rowOf(name: string) {
@@ -196,22 +208,22 @@ describe('AdminUsers', () => {
     expect(screen.getByText('Beltrano Convidado')).toBeTruthy();
   });
 
-  it('convite pendente não tem promover/rebaixar; conta ativa tem', async () => {
+  it('convite pendente não troca de papel; conta ativa troca pelo seletor', async () => {
     patch.mockResolvedValue({ ...ativo, role: 'admin' });
     const user = userEvent.setup();
     render(<AdminUsers />);
     await screen.findByText('Beltrano Convidado');
 
-    expect(
-      within(rowOf('Beltrano Convidado')).queryByRole('button', { name: /rebaixar|promover/i })
-    ).toBeNull();
+    expect(within(rowOf('Beltrano Convidado')).queryByRole('combobox')).toBeNull();
+    expect(within(rowOf('Eu Mesmo')).queryByRole('combobox')).toBeNull();
 
-    await user.click(within(rowOf('Fulana Ativa')).getByRole('button', { name: /promover/i }));
+    await user.selectOptions(
+      within(rowOf('Fulana Ativa')).getByRole('combobox', { name: 'Papel de Fulana Ativa' }),
+      'admin'
+    );
 
     expect(patch).toHaveBeenCalledWith('/auth/users/u-ativo/role', { role: 'admin' });
-    expect(
-      await within(rowOf('Fulana Ativa')).findByRole('button', { name: /rebaixar/i })
-    ).toBeTruthy();
+    expect(await within(rowOf('Fulana Ativa')).findByText('Todas')).toBeTruthy();
   });
 
   it('erro ao mudar o papel aparece acima da lista (ex.: último admin)', async () => {
@@ -223,8 +235,90 @@ describe('AdminUsers', () => {
     render(<AdminUsers />);
     await screen.findByText('Fulana Ativa');
 
-    await user.click(within(rowOf('Fulana Ativa')).getByRole('button', { name: /rebaixar/i }));
+    await user.selectOptions(
+      within(rowOf('Fulana Ativa')).getByRole('combobox', { name: 'Papel de Fulana Ativa' }),
+      'usuario'
+    );
 
     expect(await screen.findByText(/único admin ativo/)).toBeTruthy();
+  });
+
+  describe('nutricionista', () => {
+    beforeEach(() => get.mockResolvedValue([eu, ativo, nutri]));
+
+    it('mostra as abas liberadas dela; Usuários nunca aparece', async () => {
+      render(<AdminUsers />);
+
+      const ana = within(
+        await screen.findByRole('group', { name: 'Abas liberadas para Ana Nutri' })
+      );
+      expect((ana.getByRole('checkbox', { name: 'Cardápio' }) as HTMLInputElement).checked).toBe(
+        true
+      );
+      expect((ana.getByRole('checkbox', { name: 'Dashboard' }) as HTMLInputElement).checked).toBe(
+        false
+      );
+      expect(ana.queryByRole('checkbox', { name: 'Usuários' })).toBeNull();
+      expect(within(rowOf('Eu Mesmo')).getByText('Todas')).toBeTruthy();
+      expect(within(rowOf('Fulana Ativa')).getByText('Sem acesso ao painel')).toBeTruthy();
+      expect(screen.getByText(/1 nutricionista/)).toBeTruthy();
+    });
+
+    it('marcar uma aba grava a lista inteira na ordem do painel', async () => {
+      patch.mockResolvedValue({ ...nutri, permissions: ['dashboard', 'cardapio'] });
+      const user = userEvent.setup();
+      render(<AdminUsers />);
+
+      const ana = within(
+        await screen.findByRole('group', { name: 'Abas liberadas para Ana Nutri' })
+      );
+      await user.click(ana.getByRole('checkbox', { name: 'Dashboard' }));
+
+      expect(patch).toHaveBeenCalledWith('/auth/users/u-nutri/permissions', {
+        permissions: ['dashboard', 'cardapio'],
+      });
+      expect(
+        ((await ana.findByRole('checkbox', { name: 'Dashboard' })) as HTMLInputElement).checked
+      ).toBe(true);
+    });
+
+    it('trocar o papel para nutricionista mostra as abas, todas desmarcadas', async () => {
+      patch.mockResolvedValue({ ...ativo, role: 'nutricionista', permissions: [] });
+      const user = userEvent.setup();
+      render(<AdminUsers />);
+      await screen.findByText('Fulana Ativa');
+
+      await user.selectOptions(
+        within(rowOf('Fulana Ativa')).getByRole('combobox', { name: 'Papel de Fulana Ativa' }),
+        'nutricionista'
+      );
+
+      expect(patch).toHaveBeenCalledWith('/auth/users/u-ativo/role', { role: 'nutricionista' });
+      const fulana = within(
+        await screen.findByRole('group', { name: 'Abas liberadas para Fulana Ativa' })
+      );
+      const boxes = fulana.getAllByRole('checkbox') as HTMLInputElement[];
+      expect(boxes).toHaveLength(6);
+      expect(boxes.every((b) => !b.checked)).toBe(true);
+    });
+
+    it('convida já como nutricionista', async () => {
+      post.mockResolvedValue({ ...nutri, id: 'u-novo', invitePending: true, permissions: [] });
+      const user = userEvent.setup();
+      render(<AdminUsers />);
+      await screen.findByText('Ana Nutri');
+
+      await user.type(screen.getByLabelText('Nome'), 'Ciclana');
+      await user.type(screen.getByLabelText('E-mail'), 'ciclana@ufsc.br');
+      await user.click(screen.getByRole('button', { name: 'Nutricionista' }));
+      expect(screen.getByText(/Vê só as abas que você marcar/)).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Enviar convite' }));
+
+      expect(post).toHaveBeenCalledWith('/auth/users/invite', {
+        name: 'Ciclana',
+        email: 'ciclana@ufsc.br',
+        role: 'nutricionista',
+      });
+    });
   });
 });

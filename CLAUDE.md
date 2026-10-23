@@ -109,7 +109,8 @@ modernos + mobile).
 
 ```
 auth.users  { id, email, ... }  -- gerenciado pelo Supabase Auth, não recriar
-Profile     { id (= auth.users.id), name, role: 'admin' | 'usuario', createdAt }
+Profile     { id (= auth.users.id), name, role: 'admin' | 'nutricionista' | 'usuario',
+              permissions text[] (abas liberadas p/ nutricionista), createdAt }
 MenuEntry   { id, date, meal: 'cafe' | 'almoco' | 'jantar', mainDish, sides, dessert,
               nutritionInfo? (jsonb), createdById (-> Profile.id), updatedAt }
 AnswerType  { id, code (estável), name, position }   -- tipo de resposta (escala),
