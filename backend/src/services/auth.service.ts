@@ -1,5 +1,5 @@
 import { createUserAuthClient, supabase } from '../lib/supabase';
-import { UserRole } from '../types/profile';
+import { AdminPermission, effectivePermissions, UserRole } from '../types/profile';
 import { INVALID_ID, ServiceError } from '../utils/service-error';
 import { recordAudit } from './audit.service';
 
@@ -250,12 +250,29 @@ export interface UserWithProfile {
   role: UserRole;
   // convidado que ainda não abriu o link do e-mail
   invitePending: boolean;
+  // abas efetivas (admin = todas, nutricionista = as liberadas, usuario = nenhuma)
+  permissions: AdminPermission[];
 }
 
 interface AuthUserSummary {
   id: string;
   email?: string;
   email_confirmed_at?: string | null;
+}
+
+function toUserWithProfile(
+  profile: { id: string; name: string; role: string; permissions?: unknown },
+  authUser: { email?: string; email_confirmed_at?: string | null } | null | undefined
+): UserWithProfile {
+  const role = profile.role as UserRole;
+  return {
+    id: profile.id,
+    email: authUser?.email,
+    name: profile.name,
+    role,
+    invitePending: !authUser?.email_confirmed_at,
+    permissions: effectivePermissions(role, profile.permissions),
+  };
 }
 
 // Usuários do Supabase Auth. MVP: uma única página (perPage alto) —
@@ -278,7 +295,7 @@ export async function listUsersWithProfiles(): Promise<UserWithProfile[]> {
 
   const { data: profiles, error: profilesError } = await supabase
     .from('profiles')
-    .select('id, name, role');
+    .select('id, name, role, permissions');
 
   if (profilesError) {
     console.error('Erro ao listar perfis:', profilesError);
@@ -291,13 +308,7 @@ export async function listUsersWithProfiles(): Promise<UserWithProfile[]> {
     .map((authUser) => {
       const profile = profileById.get(authUser.id);
       if (!profile) return null; // auth sem profile — não deveria acontecer, ver inviteUser()
-      return {
-        id: authUser.id,
-        email: authUser.email,
-        name: profile.name,
-        role: profile.role as UserRole,
-        invitePending: !authUser.email_confirmed_at,
-      };
+      return toUserWithProfile(profile, authUser);
     })
     .filter((u): u is UserWithProfile => u !== null)
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -373,6 +384,8 @@ export async function inviteUser(input: InviteInput, actorId: string): Promise<U
     name: input.name,
     role: input.role,
     invitePending: !invited.email_confirmed_at,
+    // convite novo de nutricionista nasce sem abas: o admin marca na lista
+    permissions: effectivePermissions(input.role, []),
   };
 }
 
@@ -407,7 +420,7 @@ export async function cancelInvite(id: string, actorId: string): Promise<void> {
   await recordAudit(actorId, 'convite_cancelado', id, { email: data.user.email });
 }
 
-// RF12 — promove/rebaixa um usuário (troca o papel em profiles). Chamado só
+// RF12 — troca o papel (admin/nutricionista/usuario) em profiles. Chamado só
 // por rotas admin-only (requireAuth + requireAdmin, ver middleware/auth.ts);
 // usa o cliente de service role, já que anon/authenticated não têm nenhum
 // privilégio nas tabelas (ver sql/020 e sql/021).
@@ -419,7 +432,7 @@ export async function updateUserRole(
   // Sempre resta pelo menos um admin: o controller já impede alterar o
   // próprio papel, mas dois admins poderiam rebaixar um ao outro e ninguém
   // mais conseguiria entrar no painel (o papel só muda por aqui).
-  if (role === 'usuario') {
+  if (role !== 'admin') {
     const { data: admins, error: adminsError } = await supabase
       .from('profiles')
       .select('id')
@@ -443,7 +456,7 @@ export async function updateUserRole(
     if (isTargetAdmin && othersCount === 0) {
       throw new ServiceError(
         409,
-        'Este é o único admin ativo do sistema. Promova outra pessoa antes de rebaixá-lo.'
+        'Este é o único admin ativo do sistema. Promova outra pessoa antes de mudar o papel dele.'
       );
     }
   }
@@ -452,7 +465,7 @@ export async function updateUserRole(
     .from('profiles')
     .update({ role })
     .eq('id', id)
-    .select('id, name, role')
+    .select('id, name, role, permissions')
     .maybeSingle();
 
   if (error) {
@@ -467,18 +480,96 @@ export async function updateUserRole(
 
   await recordAudit(actorId, 'papel_alterado', id, { role });
 
-  const { data: authUser, error: authError } = await supabase.auth.admin.getUserById(id);
+  return toUserWithProfile(
+    profile,
+    await authUserOf(id, 'Não foi possível atualizar o papel do usuário')
+  );
+}
 
-  if (authError) {
-    console.error('Erro ao buscar e-mail do usuário:', authError);
-    throw new ServiceError(500, 'Não foi possível atualizar o papel do usuário');
+async function authUserOf(id: string, failMessage: string) {
+  const { data, error } = await supabase.auth.admin.getUserById(id);
+
+  if (error) {
+    console.error('Erro ao buscar e-mail do usuário:', error);
+    throw new ServiceError(500, failMessage);
   }
 
-  return {
-    id: profile.id,
-    email: authUser.user?.email,
-    name: profile.name,
-    role: profile.role as UserRole,
-    invitePending: !authUser.user?.email_confirmed_at,
-  };
+  return data.user;
+}
+
+// RF12 — define quais abas do painel a nutricionista pode usar. Só vale para
+// o papel nutricionista: admin tem todas e usuario nenhuma, então gravar
+// abas neles daria a impressão de um controle que não existe.
+export async function updateUserPermissions(
+  id: string,
+  permissions: AdminPermission[],
+  actorId: string
+): Promise<UserWithProfile> {
+  const failMessage = 'Não foi possível atualizar as abas liberadas';
+
+  const { data: current, error: currentError } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', id)
+    .maybeSingle();
+
+  if (currentError) {
+    if (currentError.code === INVALID_ID) throw new ServiceError(404, 'Usuário não encontrado');
+    console.error('Erro ao buscar perfil:', currentError);
+    throw new ServiceError(500, failMessage);
+  }
+
+  if (!current) {
+    throw new ServiceError(404, 'Usuário não encontrado');
+  }
+
+  if (current.role !== 'nutricionista') {
+    throw new ServiceError(409, 'Só a nutricionista tem abas configuráveis');
+  }
+
+  const { data: profile, error } = await supabase
+    .from('profiles')
+    .update({ permissions })
+    .eq('id', id)
+    .eq('role', 'nutricionista')
+    .select('id, name, role, permissions')
+    .maybeSingle();
+
+  if (error) {
+    console.error('Erro ao atualizar abas liberadas:', error);
+    throw new ServiceError(500, failMessage);
+  }
+
+  if (!profile) {
+    // papel mudou entre a leitura e a gravação
+    throw new ServiceError(409, 'Só a nutricionista tem abas configuráveis');
+  }
+
+  await recordAudit(actorId, 'abas_alteradas', id, { permissions });
+
+  return toUserWithProfile(profile, await authUserOf(id, failMessage));
+}
+
+export interface Assignee {
+  id: string;
+  name: string;
+}
+
+// RF08 — quem pode ser responsável por uma denúncia: admins e nutricionistas
+// com a aba Denúncias (mesma regra da RPC update_report, sql/022).
+export async function listAssignees(): Promise<Assignee[]> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, name, role, permissions')
+    .in('role', ['admin', 'nutricionista']);
+
+  if (error) {
+    console.error('Erro ao listar responsáveis:', error);
+    throw new ServiceError(500, 'Não foi possível listar os responsáveis');
+  }
+
+  return (data ?? [])
+    .filter((p) => effectivePermissions(p.role as UserRole, p.permissions).includes('denuncias'))
+    .map(({ id, name }) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }

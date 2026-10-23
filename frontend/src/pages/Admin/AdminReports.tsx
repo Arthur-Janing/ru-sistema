@@ -28,13 +28,7 @@ import {
   treatmentOf,
   type ReportFilters,
 } from '../../lib/reports';
-import type {
-  AdminUser,
-  EvaluationRow,
-  Question,
-  ReportTreatment,
-  ReportTreatmentStatus,
-} from '../../types';
+import type { EvaluationRow, Question, ReportTreatment, ReportTreatmentStatus } from '../../types';
 import { filtersQuery } from './filters';
 import { ReportBoard } from './ReportBoard';
 import { ReportDrawer, type AdminOption } from './ReportDrawer';
@@ -114,16 +108,14 @@ export function AdminReports({ questions, currentUser }: Props) {
     };
   }, [query]);
 
-  // admins que podem ser responsáveis; sem a lista, a ficha ainda oferece
-  // "eu" e o responsável atual
+  // quem pode ser responsável (admins e nutricionistas com a aba Denúncias,
+  // RF12); sem a lista, a ficha ainda oferece "eu" e o responsável atual
   useEffect(() => {
     let cancelled = false;
     api
-      .get<AdminUser[]>('/auth/users')
-      .then((users) => {
-        if (!cancelled) {
-          setAdmins(users.filter((u) => u.role === 'admin').map(({ id, name }) => ({ id, name })));
-        }
+      .get<AdminOption[]>('/auth/assignees')
+      .then((assignees) => {
+        if (!cancelled) setAdmins(assignees);
       })
       .catch(() => undefined);
     return () => {

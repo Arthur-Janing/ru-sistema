@@ -1,7 +1,12 @@
 // Ordem do dia e rótulos em lib/meals.ts
 export type Meal = 'cafe' | 'almoco' | 'jantar';
 
-export type Role = 'admin' | 'usuario';
+export type Role = 'admin' | 'nutricionista' | 'usuario';
+
+// Abas do painel que o admin pode liberar para a nutricionista (RF12) —
+// mesmos códigos do backend (types/profile.ts). Usuários nunca é liberável.
+export type AdminPermission =
+  'dashboard' | 'historico' | 'denuncias' | 'perguntas' | 'cardapio' | 'avisos';
 
 // Espelha a tabela profiles / resposta de GET /auth/me
 export interface Profile {
@@ -9,6 +14,8 @@ export interface Profile {
   email?: string;
   name: string;
   role: Role;
+  // abas efetivas: admin = todas, nutricionista = as liberadas, usuario = nenhuma
+  permissions: AdminPermission[];
 }
 
 // Informação nutricional opcional (coluna jsonb nutrition_info) — mesma forma
@@ -72,6 +79,7 @@ export interface AdminUser {
   role: Role;
   // convidado que ainda não abriu o link do e-mail (sem senha, não entra)
   invitePending: boolean;
+  permissions: AdminPermission[];
 }
 
 // ---------- Avaliação por dimensões (backend/src/types/evaluation.ts) ----------

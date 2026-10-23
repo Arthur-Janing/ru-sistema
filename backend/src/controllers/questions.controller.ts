@@ -1,10 +1,11 @@
 import { Request, Response } from 'express';
+import { hasPermission } from '../middleware/auth';
 import * as questionsService from '../services/questions.service';
 import { MAX_RETRO_DAYS } from '../services/questions.service';
 import { handleServiceError } from '../utils/service-error';
 
-// Gestão das perguntas, motivos e configurações da avaliação — tudo só
-// admin (requireAdmin na rota). Permite ajustar a metodologia sem código.
+// Gestão das perguntas, motivos e configurações da avaliação — aba
+// Perguntas (requirePermission na rota). Permite ajustar a metodologia sem código.
 
 function text(value: unknown, max: number): string | null {
   if (typeof value !== 'string') return null;
@@ -189,6 +190,14 @@ export async function updateSettings(req: Request, res: Response) {
 
   if (retroDays === undefined && satisfactionTarget === undefined) {
     return res.status(400).json({ error: 'Informe retroDays e/ou satisfactionTarget' });
+  }
+  // a rota deixa entrar quem tem Dashboard ou Perguntas (RF12); cada campo
+  // exige a aba onde ele é editado
+  if (
+    (retroDays !== undefined && !hasPermission(req.user, 'perguntas')) ||
+    (satisfactionTarget !== undefined && !hasPermission(req.user, 'dashboard'))
+  ) {
+    return res.status(403).json({ error: 'Acesso negado a esta seção do painel' });
   }
   if (
     retroDays !== undefined &&

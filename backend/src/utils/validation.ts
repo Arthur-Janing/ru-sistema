@@ -1,5 +1,5 @@
 import { MEALS, Meal, MenuItemFlags, NutritionInfo } from '../types/menu';
-import { UserRole } from '../types/profile';
+import { ADMIN_PERMISSIONS, AdminPermission, USER_ROLES, UserRole } from '../types/profile';
 
 // Validações de input compartilhadas entre menu e avaliações.
 
@@ -8,7 +8,17 @@ export function isValidMeal(meal: unknown): meal is Meal {
 }
 
 export function isValidRole(role: unknown): role is UserRole {
-  return role === 'admin' || role === 'usuario';
+  return (USER_ROLES as readonly unknown[]).includes(role);
+}
+
+// Lista de abas liberadas para a nutricionista (RF12): só códigos conhecidos,
+// sem repetição. Lista vazia é válida (nenhuma aba).
+export function isValidPermissionList(value: unknown): value is AdminPermission[] {
+  return (
+    Array.isArray(value) &&
+    value.every((p) => (ADMIN_PERMISSIONS as readonly unknown[]).includes(p)) &&
+    new Set(value).size === value.length
+  );
 }
 
 // Data de calendário real no formato YYYY-MM-DD. Só o regex deixaria passar

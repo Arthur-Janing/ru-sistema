@@ -61,7 +61,7 @@ export function parseReportUpdate(body: unknown): ReportUpdate | string {
   }
   if (assigneeId !== undefined) {
     if (assigneeId !== null && !isId(assigneeId)) {
-      return 'assigneeId deve ser null ou o id de um administrador';
+      return 'assigneeId deve ser null ou o id de um administrador ou nutricionista';
     }
     update.assigneeId = assigneeId;
   }

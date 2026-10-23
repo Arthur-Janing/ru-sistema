@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as notificationsController from '../controllers/notifications.controller';
-import { requireAdmin, requireAuth } from '../middleware/auth';
+import { requireAuth, requirePermission } from '../middleware/auth';
 import { pushSubscriptionLimiter } from '../middleware/rateLimit';
 
 export const notificationsRouter = Router();
@@ -21,7 +21,22 @@ notificationsRouter.delete(
   notificationsController.unsubscribe
 );
 
-// Admin: escrever/enviar, histórico e remoção.
-notificationsRouter.get('/admin', requireAuth, requireAdmin, notificationsController.listAll);
-notificationsRouter.post('/', requireAuth, requireAdmin, notificationsController.create);
-notificationsRouter.delete('/:id', requireAuth, requireAdmin, notificationsController.remove);
+// Painel (aba Avisos): escrever/enviar, histórico e remoção.
+notificationsRouter.get(
+  '/admin',
+  requireAuth,
+  requirePermission('avisos'),
+  notificationsController.listAll
+);
+notificationsRouter.post(
+  '/',
+  requireAuth,
+  requirePermission('avisos'),
+  notificationsController.create
+);
+notificationsRouter.delete(
+  '/:id',
+  requireAuth,
+  requirePermission('avisos'),
+  notificationsController.remove
+);

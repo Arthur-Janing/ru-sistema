@@ -14,7 +14,7 @@ import {
 import { useAuth } from '../../hooks/useAuth';
 import { api, ApiError } from '../../lib/api';
 import { initials } from '../../lib/text';
-import type { AnswerType, EvaluationFilters, Question } from '../../types';
+import type { AdminPermission, AnswerType, EvaluationFilters, Question } from '../../types';
 import { AdminLogin } from './AdminLogin';
 import { AdminMenuManager } from './AdminMenuManager';
 import { AdminDashboard } from './AdminDashboard';
@@ -43,13 +43,19 @@ const TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'usuarios', label: 'Usuários', icon: Users },
 ];
 
-// RF12 Gerenciamento de Usuários (gate por papel) + RF01/02/09/10/11/13/15/16.
-// A checagem de papel aqui é só conveniência de UI — toda rota sensível
-// (POST/DELETE /menu, /evaluations de admin, /questions, /notifications de admin) já exige admin no
-// backend (requireAdmin).
+// abas que usam as perguntas da avaliação (filtros, rótulos, edição)
+const QUESTION_TABS: AdminPermission[] = ['dashboard', 'historico', 'denuncias', 'perguntas'];
+
+const ROLE_LABELS = { admin: 'Administrador', nutricionista: 'Nutricionista' } as const;
+
+// RF12 Gerenciamento de Usuários (gate por papel e abas liberadas) +
+// RF01/02/09/10/11/13/15/16. Admin vê todas as abas; a nutricionista só as que
+// um admin liberou (permissions de GET /auth/me); Usuários é só admin. Isso
+// aqui é só conveniência de UI — o backend confere a mesma aba em cada rota
+// (requirePermission/requireAdmin).
 export function AdminPage() {
   const { user, loading, logout } = useAuth();
-  const [tab, setTab] = useState<AdminTab>('dashboard');
+  const [selectedTab, setSelectedTab] = useState<AdminTab>('dashboard');
   // filtros compartilhados entre Dashboard e Histórico, e as perguntas
   // (com motivos) usadas nos filtros, nos rótulos e na aba Perguntas
   const [filters, setFilters] = useState<EvaluationFilters>(defaultFilters);
@@ -59,9 +65,19 @@ export function AdminPage() {
   const [questionsError, setQuestionsError] = useState<string | null>(null);
   const [changingPassword, setChangingPassword] = useState(false);
   const isAdmin = user?.role === 'admin';
+  const hasPanelAccess = isAdmin || user?.role === 'nutricionista';
+  const permissions = user?.permissions ?? [];
+  const visibleTabs = TABS.filter(({ id }) =>
+    id === 'usuarios' ? isAdmin : permissions.includes(id)
+  );
+  // aba escolhida, ou a primeira liberada se ela sumiu/nunca esteve liberada
+  const tab = visibleTabs.some((t) => t.id === selectedTab)
+    ? selectedTab
+    : (visibleTabs[0]?.id ?? null);
+  const needsQuestions = hasPanelAccess && QUESTION_TABS.some((p) => permissions.includes(p));
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!needsQuestions) return;
     Promise.all([api.get<Question[]>('/questions'), api.get<AnswerType[]>('/answer-types')])
       .then(([loadedQuestions, loadedTypes]) => {
         setQuestions(loadedQuestions);
@@ -72,7 +88,7 @@ export function AdminPage() {
           err instanceof ApiError ? err.message : 'Não foi possível carregar as perguntas'
         )
       );
-  }, [isAdmin]);
+  }, [needsQuestions]);
 
   if (loading) {
     return (
@@ -88,7 +104,7 @@ export function AdminPage() {
 
   // Conta sem papel admin (convidada como "Usuário" ou rebaixada): explica o
   // próximo passo em vez de só negar — só um admin libera o acesso.
-  if (user.role !== 'admin') {
+  if (!hasPanelAccess) {
     return (
       <div className="auth">
         <div className="auth__head">
@@ -132,7 +148,7 @@ export function AdminPage() {
           </span>
           <div className="admin-head__who">
             <strong>{user.name}</strong>
-            <span>Administrador</span>
+            <span>{ROLE_LABELS[user.role as keyof typeof ROLE_LABELS]}</span>
           </div>
           <div className="admin-head__actions">
             <button
@@ -153,12 +169,17 @@ export function AdminPage() {
 
       {/* .admin-tabs rola na horizontal no celular (todas as abas alcançáveis
           com um deslize, ícone sobre o rótulo) e vira linha de abas no desktop */}
-      <div className="admin-tabs" role="group" aria-label="Seções do painel">
-        {TABS.map(({ id, label, icon: Icon }) => (
+      <div
+        className="admin-tabs"
+        role="group"
+        aria-label="Seções do painel"
+        hidden={visibleTabs.length === 0}
+      >
+        {visibleTabs.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
-            onClick={() => setTab(id)}
+            onClick={() => setSelectedTab(id)}
             aria-pressed={tab === id}
             className="admin-tabs__tab"
           >
@@ -167,13 +188,26 @@ export function AdminPage() {
         ))}
       </div>
 
-      {questionsError && !STANDALONE_TABS.includes(tab) && (
+      {!tab && (
+        <div className="panel panel--accent stack">
+          <p className="notice">
+            <ShieldAlert size={18} />
+            Nenhuma seção do painel foi liberada para a sua conta ainda.
+          </p>
+          <p className="muted">
+            Peça a um administrador para marcar as abas que você vai usar em{' '}
+            <strong>Usuários</strong>. Depois disso, é só recarregar a página.
+          </p>
+        </div>
+      )}
+
+      {tab && questionsError && !STANDALONE_TABS.includes(tab) && (
         <p className="notice notice--error">
           <TriangleAlert size={18} />
           {questionsError}
         </p>
       )}
-      {!questions && !questionsError && !STANDALONE_TABS.includes(tab) && (
+      {tab && !questions && !questionsError && !STANDALONE_TABS.includes(tab) && (
         <div className="skeleton" style={{ height: 160 }} aria-busy="true" />
       )}
 
@@ -182,7 +216,10 @@ export function AdminPage() {
           filters={filters}
           onFiltersChange={setFilters}
           questions={questions}
-          onOpenReports={() => setTab('denuncias')}
+          // atalho para Denúncias só se a aba estiver liberada (RF12)
+          onOpenReports={
+            permissions.includes('denuncias') ? () => setSelectedTab('denuncias') : undefined
+          }
         />
       )}
       {questions && tab === 'historico' && (
@@ -190,6 +227,7 @@ export function AdminPage() {
           filters={filters}
           onFiltersChange={setFilters}
           questions={questions}
+          canTreat={permissions.includes('denuncias')}
         />
       )}
       {questions && tab === 'denuncias' && (

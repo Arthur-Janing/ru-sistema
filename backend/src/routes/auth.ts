@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as authController from '../controllers/auth.controller';
-import { requireAdmin, requireAuth } from '../middleware/auth';
+import { requireAdmin, requireAuth, requirePermission } from '../middleware/auth';
 import { authLimiter } from '../middleware/rateLimit';
 
 export const authRouter = Router();
@@ -29,9 +29,26 @@ authRouter.post('/reset-password', authLimiter, authController.resetPassword);
 // o login.
 authRouter.post('/change-password', authLimiter, requireAuth, authController.changePassword);
 
-// RF12 — gerenciamento de usuários: convidar, cancelar convite pendente e
-// promover/rebaixar. Admin only.
+// RF12 — gerenciamento de usuários: convidar, cancelar convite pendente,
+// trocar o papel (admin/nutricionista/usuario) e liberar abas para a
+// nutricionista. Só admin — nunca liberável como aba: quem muda papéis
+// poderia liberar tudo para si mesmo.
 authRouter.get('/users', requireAuth, requireAdmin, authController.listUsers);
 authRouter.post('/users/invite', requireAuth, requireAdmin, authController.inviteUser);
 authRouter.delete('/users/:id/invite', requireAuth, requireAdmin, authController.cancelInvite);
 authRouter.patch('/users/:id/role', requireAuth, requireAdmin, authController.updateRole);
+authRouter.patch(
+  '/users/:id/permissions',
+  requireAuth,
+  requireAdmin,
+  authController.updatePermissions
+);
+// RF08 — quem pode ser responsável por uma denúncia (admins e nutricionistas
+// com a aba Denúncias). Só id e nome: a aba Denúncias não dá acesso à lista
+// completa de usuários.
+authRouter.get(
+  '/assignees',
+  requireAuth,
+  requirePermission('denuncias'),
+  authController.listAssignees
+);
