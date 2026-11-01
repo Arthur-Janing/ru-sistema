@@ -31,6 +31,14 @@ perfis existentes ficaram com `permissions = '{}'` e `update_report` aceita
 nutricionista com a aba Denúncias, continuando executável só pela
 `service_role`.
 
+A 023 (`profiles.is_super_admin` + `admin_audit_log.actor_name`, RF12) foi
+aplicada pelo MCP em 01/11/2026, **antes** do deploy do código que lê a
+coluna. Conferido no catálogo: check `profiles_super_admin_is_admin_check`,
+coluna `actor_name` e índice `admin_audit_log_action_created_at_idx` criados;
+`anon` continua sem acesso a `admin_audit_log`. Uma conta marcada como super
+admin (promovida a admin junto, como o check exige) — para marcar outra, ver
+"Super admin e log do painel" em [decisoes-tecnicas.md](decisoes-tecnicas.md).
+
 ## 2. Deploy do backend na Vercel
 
 Ver o raciocínio completo em
