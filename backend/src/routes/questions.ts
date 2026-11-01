@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as questionsController from '../controllers/questions.controller';
 import { requireAuth, requirePermission } from '../middleware/auth';
+import { audit } from '../middleware/audit';
 
 export const questionsRouter = Router();
 
@@ -17,9 +18,24 @@ const canEdit = requirePermission('perguntas');
 const canUseSettings = requirePermission('dashboard', 'perguntas');
 
 questionsRouter.get('/', canRead, questionsController.list);
-questionsRouter.post('/', canEdit, questionsController.create);
+questionsRouter.post('/', canEdit, audit('pergunta_criada'), questionsController.create);
 questionsRouter.get('/settings', canUseSettings, questionsController.getSettings);
-questionsRouter.put('/settings', canUseSettings, questionsController.updateSettings);
-questionsRouter.patch('/reasons/:reasonId', canEdit, questionsController.updateReason);
-questionsRouter.patch('/:id', canEdit, questionsController.update);
-questionsRouter.post('/:id/reasons', canEdit, questionsController.createReason);
+questionsRouter.put(
+  '/settings',
+  canUseSettings,
+  audit('avaliacao_config_alterada'),
+  questionsController.updateSettings
+);
+questionsRouter.patch(
+  '/reasons/:reasonId',
+  canEdit,
+  audit('motivo_alterado'),
+  questionsController.updateReason
+);
+questionsRouter.patch('/:id', canEdit, audit('pergunta_alterada'), questionsController.update);
+questionsRouter.post(
+  '/:id/reasons',
+  canEdit,
+  audit('motivo_criado'),
+  questionsController.createReason
+);

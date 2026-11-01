@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as notificationsController from '../controllers/notifications.controller';
 import { requireAuth, requirePermission } from '../middleware/auth';
+import { audit } from '../middleware/audit';
 import { pushSubscriptionLimiter } from '../middleware/rateLimit';
 
 export const notificationsRouter = Router();
@@ -32,11 +33,13 @@ notificationsRouter.post(
   '/',
   requireAuth,
   requirePermission('avisos'),
+  audit('aviso_enviado'),
   notificationsController.create
 );
 notificationsRouter.delete(
   '/:id',
   requireAuth,
   requirePermission('avisos'),
+  audit('aviso_removido'),
   notificationsController.remove
 );

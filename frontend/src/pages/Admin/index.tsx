@@ -5,6 +5,7 @@ import {
   ListChecks,
   LayoutDashboard,
   LogOut,
+  ScrollText,
   ShieldAlert,
   TriangleAlert,
   UtensilsCrossed,
@@ -23,14 +24,22 @@ import { AdminQuestions } from './AdminQuestions';
 import { AdminReports } from './AdminReports';
 import { AdminUsers } from './AdminUsers';
 import { AdminNotifications } from './AdminNotifications';
+import { AdminAuditLog } from './AdminAuditLog';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { defaultFilters } from './filters';
 
 type AdminTab =
-  'dashboard' | 'historico' | 'denuncias' | 'perguntas' | 'cardapio' | 'avisos' | 'usuarios';
+  | 'dashboard'
+  | 'historico'
+  | 'denuncias'
+  | 'perguntas'
+  | 'cardapio'
+  | 'avisos'
+  | 'usuarios'
+  | 'logs';
 
 // abas que não dependem das perguntas da avaliação (não esperam carregá-las)
-const STANDALONE_TABS: AdminTab[] = ['cardapio', 'avisos', 'usuarios'];
+const STANDALONE_TABS: AdminTab[] = ['cardapio', 'avisos', 'usuarios', 'logs'];
 
 const TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -41,6 +50,8 @@ const TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'cardapio', label: 'Cardápio', icon: UtensilsCrossed },
   { id: 'avisos', label: 'Avisos', icon: Bell },
   { id: 'usuarios', label: 'Usuários', icon: Users },
+  // RF12 / RNF Segurança — tudo o que foi feito no painel, só super admin
+  { id: 'logs', label: 'Logs', icon: ScrollText },
 ];
 
 // abas que usam as perguntas da avaliação (filtros, rótulos, edição)
@@ -50,9 +61,10 @@ const ROLE_LABELS = { admin: 'Administrador', nutricionista: 'Nutricionista' } a
 
 // RF12 Gerenciamento de Usuários (gate por papel e abas liberadas) +
 // RF01/02/09/10/11/13/15/16. Admin vê todas as abas; a nutricionista só as que
-// um admin liberou (permissions de GET /auth/me); Usuários é só admin. Isso
+// um admin liberou (permissions de GET /auth/me); Usuários é só admin e Logs
+// só super admin (isSuperAdmin de GET /auth/me, marcado por SQL). Isso
 // aqui é só conveniência de UI — o backend confere a mesma aba em cada rota
-// (requirePermission/requireAdmin).
+// (requirePermission/requireAdmin/requireSuperAdmin).
 export function AdminPage() {
   const { user, loading, logout } = useAuth();
   const [selectedTab, setSelectedTab] = useState<AdminTab>('dashboard');
@@ -67,8 +79,9 @@ export function AdminPage() {
   const isAdmin = user?.role === 'admin';
   const hasPanelAccess = isAdmin || user?.role === 'nutricionista';
   const permissions = user?.permissions ?? [];
+  const isSuperAdmin = isAdmin && user?.isSuperAdmin === true;
   const visibleTabs = TABS.filter(({ id }) =>
-    id === 'usuarios' ? isAdmin : permissions.includes(id)
+    id === 'usuarios' ? isAdmin : id === 'logs' ? isSuperAdmin : permissions.includes(id)
   );
   // aba escolhida, ou a primeira liberada se ela sumiu/nunca esteve liberada
   const tab = visibleTabs.some((t) => t.id === selectedTab)
@@ -148,7 +161,9 @@ export function AdminPage() {
           </span>
           <div className="admin-head__who">
             <strong>{user.name}</strong>
-            <span>{ROLE_LABELS[user.role as keyof typeof ROLE_LABELS]}</span>
+            <span>
+              {isSuperAdmin ? 'Super admin' : ROLE_LABELS[user.role as keyof typeof ROLE_LABELS]}
+            </span>
           </div>
           <div className="admin-head__actions">
             <button
@@ -244,6 +259,7 @@ export function AdminPage() {
       {tab === 'cardapio' && <AdminMenuManager />}
       {tab === 'avisos' && <AdminNotifications />}
       {tab === 'usuarios' && <AdminUsers />}
+      {tab === 'logs' && <AdminAuditLog />}
     </div>
   );
 }

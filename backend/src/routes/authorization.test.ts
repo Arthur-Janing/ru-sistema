@@ -43,11 +43,14 @@ const mocks = vi.hoisted(() => {
     signOut: vi.fn(),
     listUsers: vi.fn(),
     getUserById: vi.fn(),
+    // toda escrita, com a tabela: o log do painel (admin_audit_log) é
+    // conferido por aqui
+    insert: vi.fn(),
   };
 });
 
 vi.mock('../lib/supabase', () => {
-  function makeBuilder() {
+  function makeBuilder(table: string) {
     const builder: Record<string, unknown> = {};
 
     for (const method of [
@@ -60,7 +63,7 @@ vi.mock('../lib/supabase', () => {
       'or',
       'in',
       'range',
-      'insert',
+      'lt',
       'update',
       'upsert',
       'delete',
@@ -68,6 +71,10 @@ vi.mock('../lib/supabase', () => {
       builder[method] = () => builder;
     }
 
+    builder.insert = (payload: unknown) => {
+      mocks.insert(table, payload);
+      return builder;
+    };
     builder.single = () => mocks.single();
     builder.maybeSingle = () => mocks.single();
     // consultas de lista terminam sem single(): o builder é "thenable".
@@ -79,7 +86,7 @@ vi.mock('../lib/supabase', () => {
 
   return {
     supabase: {
-      from: () => makeBuilder(),
+      from: (table: string) => makeBuilder(table),
       rpc: mocks.rpc,
       storage: {
         from: (bucket: string) => {
@@ -128,12 +135,15 @@ function call(method: Method, path: string) {
   return request(app)[method](path);
 }
 
-function authenticateAs(role: UserRole, permissions: AdminPermission[] = []) {
+function authenticateAs(role: UserRole, permissions: AdminPermission[] = [], isSuperAdmin = false) {
   mocks.getUser.mockResolvedValue({
     data: { user: { id: 'user-1', email: 'fulano@example.com' } },
     error: null,
   });
-  mocks.single.mockResolvedValue({ data: { name: 'Fulano', role, permissions }, error: null });
+  mocks.single.mockResolvedValue({
+    data: { name: 'Fulano', role, permissions, is_super_admin: isSuperAdmin },
+    error: null,
+  });
 }
 
 // Toda rota que exige papel admin, com o método/path/body que passaria da
@@ -290,6 +300,7 @@ beforeEach(() => {
   mocks.single.mockResolvedValue({ data: { id: 'registro-1' }, error: null });
   mocks.list.mockReset();
   mocks.list.mockReturnValue({ data: [], error: null });
+  mocks.insert.mockReset();
   mocks.rpc.mockReset();
   // nome diferente por chamada: check_and_increment_daily_limit (RF14, limite
   // diário por aparelho e teto por IP) decide passo a passo antes de
@@ -1085,6 +1096,7 @@ describe('PATCH /auth/users/:id/permissions (admin libera abas para a nutricioni
       // o mock do Auth devolve o usuário sem e-mail confirmado
       invitePending: true,
       permissions: ['cardapio', 'avisos'],
+      isSuperAdmin: false,
     });
   });
 
@@ -1656,5 +1668,138 @@ describe('usuário logado com papel "admin"', () => {
       .set('Authorization', 'Bearer token-valido')
       .send({ role: 'superadmin' });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('log do painel (RF12 — aba Logs do super admin)', () => {
+  const auth = (path: string) => call('get', path).set('Authorization', 'Bearer token-valido');
+  const auditInserts = () =>
+    mocks.insert.mock.calls.filter(([table]) => table === 'admin_audit_log');
+
+  it('GET /audit-log sem token devolve 401', async () => {
+    expect((await call('get', '/audit-log')).status).toBe(401);
+  });
+
+  it.each([
+    ['usuario', [] as AdminPermission[]],
+    ['nutricionista', [...ADMIN_PERMISSIONS]],
+    ['admin', [] as AdminPermission[]],
+  ] as const)('GET /audit-log com %s (sem super admin) devolve 403', async (role, permissions) => {
+    authenticateAs(role, permissions);
+    expect((await auth('/audit-log')).status).toBe(403);
+  });
+
+  it('marcação de super admin em quem não é admin não vale (403)', async () => {
+    authenticateAs('nutricionista', [...ADMIN_PERMISSIONS], true);
+    expect((await auth('/audit-log')).status).toBe(403);
+  });
+
+  it('GET /auth/me diz se é super admin (o painel mostra a aba Logs)', async () => {
+    authenticateAs('admin', [], true);
+    const res = await auth('/auth/me');
+    expect(res.body).toMatchObject({ role: 'admin', isSuperAdmin: true });
+  });
+
+  it('super admin lê o log, mais recentes primeiro, com o nome de quem fez', async () => {
+    authenticateAs('admin', [], true);
+    mocks.list.mockReturnValue({
+      data: [
+        {
+          id: 9,
+          created_at: '2026-10-30T12:00:00Z',
+          action: 'cardapio_salvo',
+          actor_id: 'user-2',
+          actor_name: 'Nome antigo',
+          target_id: null,
+          details: { body: { mainDish: 'Feijoada' } },
+          actor: { name: 'Beltrana' },
+        },
+        {
+          id: 7,
+          created_at: '2026-10-29T12:00:00Z',
+          action: 'aviso_removido',
+          actor_id: null,
+          actor_name: 'Conta apagada',
+          target_id: null,
+          details: null,
+          actor: null,
+        },
+      ],
+      error: null,
+    });
+
+    const res = await auth('/audit-log?limit=1');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      entries: [
+        {
+          id: 9,
+          createdAt: '2026-10-30T12:00:00Z',
+          action: 'cardapio_salvo',
+          actorId: 'user-2',
+          actorName: 'Beltrana',
+          targetId: null,
+          details: { body: { mainDish: 'Feijoada' } },
+        },
+      ],
+      // veio uma a mais que o limite: tem próxima página
+      nextBefore: 9,
+    });
+  });
+
+  it.each([
+    '/audit-log?from=ontem',
+    '/audit-log?from=2026-10-31&to=2026-10-01',
+    '/audit-log?actions=apagou_tudo',
+    '/audit-log?actorId=fulano',
+    '/audit-log?before=-1',
+    '/audit-log?limit=500',
+  ])('GET %s devolve 400', async (path) => {
+    authenticateAs('admin', [], true);
+    expect((await auth(path)).status).toBe(400);
+  });
+
+  const writes = adminRoutes.filter(
+    (r) => (r.method !== 'get' || r.path === '/evaluations/export') && !r.path.startsWith('/auth/')
+  );
+
+  it.each(writes)('$method $path grava quem fez no log', async (route) => {
+    authenticateAs('admin');
+    const res = await send(route).set('Authorization', 'Bearer token-valido');
+    expect(res.status).toBe(route.okStatus);
+    expect(auditInserts()).toEqual([
+      [
+        'admin_audit_log',
+        expect.objectContaining({
+          actor_id: 'user-1',
+          actor_name: 'Fulano',
+          action: expect.any(String),
+        }),
+      ],
+    ]);
+  });
+
+  it('ação recusada (403) não entra no log', async () => {
+    authenticateAs('nutricionista', []);
+    const res = await call('delete', '/menu/entrada-1').set('Authorization', 'Bearer token-valido');
+    expect(res.status).toBe(403);
+    expect(auditInserts()).toEqual([]);
+  });
+
+  it('rebaixar um super admin pelo painel devolve 409 (só sai por SQL)', async () => {
+    authenticateAs('admin');
+    mocks.list.mockReturnValue({ data: [{ id: 'user-1' }, { id: 'user-2' }], error: null });
+    mocks.single
+      .mockResolvedValueOnce({
+        data: { name: 'Fulano', role: 'admin', permissions: [] },
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: null, error: { code: '23514', message: 'check' } });
+
+    const res = await call('patch', '/auth/users/user-2/role')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ role: 'usuario' });
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/super admin/);
   });
 });
