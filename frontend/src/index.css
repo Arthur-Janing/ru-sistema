@@ -5173,3 +5173,40 @@ fieldset.flag-fields:disabled {
 .mural > li p {
   margin: 0;
 }
+
+/* ---------- Produção e resto-ingesta (Cardápio → Produção, dashboard) ---------- */
+
+.production-table .input--number {
+  width: 100%;
+  min-width: 5.5rem;
+  min-height: var(--control-h-sm);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.production-table th[scope='row'] {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.production-table__day {
+  display: block;
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--color-ink-soft);
+}
+
+.production-meals > li {
+  padding-block: var(--space-2);
+}
+
+.production-dish--alert td:first-child .badge {
+  margin-left: var(--space-2);
+}
+
+.table__caption {
+  caption-side: top;
+  padding-bottom: var(--space-2);
+  text-align: left;
+  font-weight: 600;
+}

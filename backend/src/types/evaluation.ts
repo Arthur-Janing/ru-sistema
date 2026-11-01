@@ -1,4 +1,5 @@
 import { Meal } from './menu';
+import type { ProductionReport } from './production';
 
 // Tipos da avaliação contínua por dimensões (RF05–RF11, RF13, RF14, RF16).
 // Espelha as tabelas de sql/007_create_evaluations.sql e sql/018_answer_types.sql.
@@ -400,6 +401,9 @@ export interface EvaluationReport {
     sameDay: number;
     answersPerEvaluation: number | null;
   };
+  // refeições servidas e resto-ingesta (sql/026); null sem registro no
+  // período, ausente nos relatórios montados direto das linhas (testes)
+  production?: ProductionReport | null;
 }
 
 // Somas e contagens do relatório, por grupo — o que a RPC

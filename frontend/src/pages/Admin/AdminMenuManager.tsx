@@ -15,6 +15,7 @@ import {
   type NutritionFormFields,
 } from '../../lib/nutrition';
 import type { DishFlags, GarnishFlags, Meal, MenuEntry, MenuSettings } from '../../types';
+import { AdminMenuProduction } from './AdminMenuProduction';
 import { AdminMenuSettings } from './AdminMenuSettings';
 import { AdminMenuWeek } from './AdminMenuWeek';
 import { FixedItemsField } from './FixedItemsField';
@@ -46,11 +47,12 @@ const NUTRITION_AMOUNT_INPUTS: {
   { key: 'gorduras', label: 'Gorduras (g)' },
 ];
 
-type Mode = 'uma' | 'semana' | 'config';
+type Mode = 'uma' | 'semana' | 'producao' | 'config';
 
 const MODE_OPTIONS: { value: Mode; label: string }[] = [
   { value: 'uma', label: 'Uma refeição' },
   { value: 'semana', label: 'Semana inteira' },
+  { value: 'producao', label: 'Produção e resto' },
   { value: 'config', label: 'Configurações' },
 ];
 
@@ -262,6 +264,15 @@ export function AdminMenuManager() {
       <div className="stack">
         {modeSwitch}
         <AdminMenuWeek onSaved={loadEntries} />
+      </div>
+    );
+  }
+
+  if (mode === 'producao') {
+    return (
+      <div className="stack">
+        {modeSwitch}
+        <AdminMenuProduction />
       </div>
     );
   }

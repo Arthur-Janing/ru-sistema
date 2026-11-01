@@ -381,7 +381,7 @@ export function weekdayOf(isoDate: string) {
 
 // Agrupa pratos iguais escritos com variações de caixa/espaço ("Frango
 // assado" e "frango assado  " são o mesmo prato no quadro).
-function dishKey(mainDish: string) {
+export function dishKey(mainDish: string) {
   return mainDish.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
 }
 
