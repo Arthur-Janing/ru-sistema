@@ -130,10 +130,17 @@ describe('AvaliarPage', () => {
     get.mockReset();
     post.mockReset();
     get.mockImplementation((path: string) =>
-      Promise.resolve(path.startsWith('/evaluations/form') ? form : menu)
+      Promise.resolve(
+        path.startsWith('/evaluations/form')
+          ? form
+          : path === '/evaluations/improvements'
+            ? []
+            : menu
+      )
     );
     post.mockResolvedValue({ id: 'nova' });
     touch.value = true;
+    localStorage.clear();
   });
   afterEach(() => {
     cleanup();
@@ -268,6 +275,23 @@ describe('AvaliarPage', () => {
     await user.click(screen.getByLabelText('Hoje – Almoço'));
     await user.click(within(group(/Como foi sua experiência/)).getByLabelText('Regular'));
   }
+
+  it('denúncia enviada mostra o código de acompanhamento e guarda neste aparelho', async () => {
+    const user = userEvent.setup();
+    post.mockResolvedValue({ id: 'nova', trackingCode: 'K7Q2-MX9P-4T0B' });
+    render(<AvaliarPage />);
+    await fillRequired(user);
+
+    await user.click(screen.getByLabelText('Denúncia'));
+    await user.type(screen.getByLabelText(/Descreva a denúncia/), 'Barata perto do buffet');
+    await user.click(screen.getByRole('button', { name: 'Enviar avaliação e denúncia' }));
+
+    expect(await screen.findByText('Código para acompanhar a denúncia')).toBeTruthy();
+    expect(screen.getAllByText('K7Q2-MX9P-4T0B').length).toBeGreaterThan(0);
+    expect(JSON.parse(localStorage.getItem('ru-sistema:denuncias') ?? '[]')).toEqual([
+      'K7Q2-MX9P-4T0B',
+    ]);
+  });
 
   it('denúncia exige descrição e vai com o tipo "denuncia" e as fotos', async () => {
     const user = userEvent.setup();

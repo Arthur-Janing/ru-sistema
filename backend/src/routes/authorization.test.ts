@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => {
     // toda escrita, com a tabela: o log do painel (admin_audit_log) é
     // conferido por aqui
     insert: vi.fn(),
+    update: vi.fn(),
   };
 });
 
@@ -64,7 +65,6 @@ vi.mock('../lib/supabase', () => {
       'in',
       'range',
       'lt',
-      'update',
       'upsert',
       'delete',
     ]) {
@@ -73,6 +73,10 @@ vi.mock('../lib/supabase', () => {
 
     builder.insert = (payload: unknown) => {
       mocks.insert(table, payload);
+      return builder;
+    };
+    builder.update = (payload: unknown) => {
+      mocks.update(table, payload);
       return builder;
     };
     builder.single = () => mocks.single();
@@ -329,6 +333,7 @@ beforeEach(() => {
   mocks.list.mockReset();
   mocks.list.mockReturnValue({ data: [], error: null });
   mocks.insert.mockReset();
+  mocks.update.mockReset();
   mocks.rpc.mockReset();
   // nome diferente por chamada: check_and_increment_daily_limit (RF14, limite
   // diário por aparelho e teto por IP) decide passo a passo antes de
@@ -1504,6 +1509,9 @@ describe('usuário logado com papel "admin"', () => {
         assignee: { id: '11111111-1111-4111-8111-111111111111', name: 'Ana' },
         firstActionAt: '2026-10-14T12:00:00Z',
         resolvedAt: null,
+        publicResponse: null,
+        publicResponseAt: null,
+        onMural: false,
       });
     });
 
@@ -1682,8 +1690,13 @@ describe('usuário logado com papel "admin"', () => {
         assignee: null,
         firstActionAt: null,
         resolvedAt: null,
+        publicResponse: null,
+        publicResponseAt: null,
+        onMural: false,
       });
       expect(res.body.items[1].treatment).toBeNull();
+      // o HMAC do código de acompanhamento nunca sai para o painel
+      expect(JSON.stringify(res.body)).not.toContain('tracking');
       expect(JSON.stringify(res.body)).not.toContain('treatment_status');
       expect(JSON.stringify(res.body)).not.toContain('report_assignee');
     });
@@ -1832,5 +1845,177 @@ describe('log do painel (RF12 — aba Logs do super admin)', () => {
       .send({ role: 'usuario' });
     expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/super admin/);
+  });
+});
+
+describe('acompanhamento da denúncia pelo código (RF08, RF14)', () => {
+  const CODE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+
+  it('denúncia enviada devolve um código e grava só o HMAC dele', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+    const res = await call('post', '/evaluations').send(
+      evaluation({ comment: 'Cabelo na comida do almoço.', commentKind: 'denuncia' })
+    );
+    expect(res.status).toBe(201);
+    expect(res.body.trackingCode).toMatch(CODE);
+
+    const writes = mocks.update.mock.calls.filter(([table]) => table === 'evaluations');
+    expect(writes).toHaveLength(1);
+    const hash = (writes[0][1] as { report_tracking_hash: string }).report_tracking_hash;
+    expect(hash).toBeTruthy();
+    expect(hash).not.toContain(res.body.trackingCode.replace(/-/g, ''));
+  });
+
+  it('avaliação sem denúncia não gera código', async () => {
+    mocks.list.mockReturnValue({ data: [comida], error: null });
+    const res = await call('post', '/evaluations').send(evaluation());
+    expect(res.status).toBe(201);
+    expect(res.body.trackingCode).toBeUndefined();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it('GET /evaluations/track/:code mostra situação, datas e resposta — nada interno', async () => {
+    mocks.single.mockResolvedValueOnce({
+      data: {
+        id: 'ev-1',
+        created_at: '2026-10-20T15:00:00Z',
+        treatment_status: 'resolvida',
+        report_number: 42,
+        report_category: 'higiene',
+        report_resolved_at: '2026-10-22T13:00:00Z',
+        report_public_response: 'Reforçamos o uso de touca na cozinha.',
+        report_public_response_at: '2026-10-22T13:05:00Z',
+      },
+      error: null,
+    });
+    mocks.list.mockReturnValueOnce({
+      data: [
+        { to_value: 'em_apuracao', created_at: '2026-10-21T12:00:00Z' },
+        { to_value: 'resolvida', created_at: '2026-10-22T13:00:00Z' },
+      ],
+      error: null,
+    });
+
+    // traço, minúsculas e O no lugar de 0 também valem
+    const res = await call('get', '/evaluations/track/k7q2-mx9p-4tOb');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      protocol: 'DEN-0042',
+      status: 'resolvida',
+      category: 'Higiene e limpeza',
+      receivedOn: '2026-10-20',
+      resolvedOn: '2026-10-22',
+      response: { text: 'Reforçamos o uso de touca na cozinha.', on: '2026-10-22' },
+      updates: [
+        { status: 'em_apuracao', on: '2026-10-21' },
+        { status: 'resolvida', on: '2026-10-22' },
+      ],
+    });
+  });
+
+  it.each(['abc', 'K7Q2-MX9P-4T0', 'U7Q2-MX9P-4T0B'])(
+    'código mal formado (%s) responde 404, igual a inexistente',
+    async (code) => {
+      const res = await call('get', `/evaluations/track/${code}`);
+      expect(res.status).toBe(404);
+      expect(mocks.single).not.toHaveBeenCalled();
+    }
+  );
+
+  it('código que não existe responde 404', async () => {
+    mocks.single.mockResolvedValueOnce({ data: null, error: null });
+    const res = await call('get', '/evaluations/track/K7Q2-MX9P-4T0B');
+    expect(res.status).toBe(404);
+  });
+
+  it('GET /evaluations/improvements devolve só categoria e resposta', async () => {
+    mocks.list.mockReturnValueOnce({
+      data: [
+        {
+          report_category: 'estrutura',
+          report_public_response: 'Trocamos o balcão térmico.',
+          report_resolved_at: '2026-10-25T12:00:00Z',
+        },
+      ],
+      error: null,
+    });
+    const res = await call('get', '/evaluations/improvements');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([
+      {
+        category: 'Estrutura e equipamentos',
+        response: 'Trocamos o balcão térmico.',
+        resolvedOn: '2026-10-25',
+      },
+    ]);
+  });
+});
+
+describe('PATCH /evaluations/:id/public-response (resposta pública e mural, RF08)', () => {
+  const ID = '22222222-2222-4222-8222-222222222222';
+  const patch = (body: object) =>
+    call('patch', `/evaluations/${ID}/public-response`)
+      .set('Authorization', 'Bearer token-valido')
+      .send(body);
+
+  it('sem token devolve 401; sem a aba Denúncias, 403', async () => {
+    expect((await call('patch', `/evaluations/${ID}/public-response`)).status).toBe(401);
+    authenticateAs('nutricionista', ['cardapio']);
+    expect((await patch({ response: 'Ok' })).status).toBe(403);
+  });
+
+  it('grava a resposta e publica no mural uma denúncia resolvida', async () => {
+    authenticateAs('admin');
+    mocks.single
+      .mockResolvedValueOnce({
+        data: { name: 'Fulano', role: 'admin', permissions: [] },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          comment_kind: 'denuncia',
+          treatment_status: 'resolvida',
+          report_public_response: null,
+          report_public_response_at: null,
+        },
+        error: null,
+      });
+
+    const res = await patch({ response: '  Trocamos o balcão térmico.  ', mural: true });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ publicResponse: 'Trocamos o balcão térmico.', onMural: true });
+    expect(mocks.update).toHaveBeenCalledWith(
+      'evaluations',
+      expect.objectContaining({
+        report_public_response: 'Trocamos o balcão térmico.',
+        report_on_mural: true,
+      })
+    );
+  });
+
+  it('mural com denúncia ainda aberta devolve 409', async () => {
+    authenticateAs('admin');
+    mocks.single
+      .mockResolvedValueOnce({
+        data: { name: 'Fulano', role: 'admin', permissions: [] },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { comment_kind: 'denuncia', treatment_status: 'em_apuracao' },
+        error: null,
+      });
+    const res = await patch({ response: 'Estamos apurando.', mural: true });
+    expect(res.status).toBe(409);
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ response: 'x'.repeat(601) }],
+    [{ response: 123 }],
+    [{ response: 'Ok', mural: 'sim' }],
+    [{ response: '', mural: true }],
+  ])('body inválido %o devolve 400', async (body) => {
+    authenticateAs('admin');
+    expect((await patch(body)).status).toBe(400);
   });
 });

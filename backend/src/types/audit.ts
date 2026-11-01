@@ -31,6 +31,7 @@ export const AUDIT_ACTIONS = [
   'aviso_removido',
   // denúncias (RF08)
   'denuncia_tratada',
+  'denuncia_resposta_publica',
   // exportação de dados (RF13) — não muda nada, mas tira dados do sistema
   'avaliacoes_exportadas',
 ] as const;

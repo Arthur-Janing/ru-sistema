@@ -6,6 +6,7 @@ import {
   EvaluationListItem,
   EvaluationReport,
   EvaluationRow,
+  isTreatmentStatus,
   MenuDish,
   Question,
   REPORT_CATEGORY_LABELS,
@@ -14,14 +15,17 @@ import {
   ReportEvent,
   ReportEventKind,
   ReportFacts,
+  MuralItem,
   ReportTreatment,
   ReportUpdate,
+  TrackedReport,
 } from '../types/evaluation';
 import { ParsedAttachment } from '../utils/attachments';
 import { MEAL_LABELS } from '../types/menu';
 import { buildCsv } from '../utils/csv';
 import { addDays, todayInRuTimeZone } from '../utils/dates';
-import { dedupeKey, ipHashKey } from '../utils/dedupe';
+import { dedupeKey, ipHashKey, trackingHash } from '../utils/dedupe';
+import { formatTrackingCode, generateTrackingCode, normalizeTrackingCode } from '../utils/tracking';
 import { ServiceError } from '../utils/service-error';
 import {
   filterEvaluations,
@@ -277,14 +281,29 @@ export async function submitEvaluation(body: unknown, userId: string | null, ip:
     throw new ServiceError(500, 'Não foi possível registrar a avaliação');
   }
 
-  return { id: data as string };
+  const id = data as string;
+  if (commentKind !== 'denuncia') return { id };
+
+  // RF08/RF14 — código para quem denunciou acompanhar (sql/025). Melhor
+  // esforço: se não gravar, a denúncia já está registrada e a resposta só
+  // sai sem código (a tela explica).
+  const code = generateTrackingCode();
+  const { error: trackingError } = await supabase
+    .from('evaluations')
+    .update({ report_tracking_hash: trackingHash(code) })
+    .eq('id', id);
+  if (trackingError) {
+    console.error('Erro ao gravar o código de acompanhamento:', trackingError);
+    return { id, trackingCode: null };
+  }
+  return { id, trackingCode: formatTrackingCode(code) };
 }
 
 // Campos do tratamento da denúncia (sql/014 + sql/019). Os nomes de quem
 // tratou e do responsável vêm do profiles pelas FKs — são admins, nunca quem
 // denunciou (RF14).
 const TREATMENT_SELECT =
-  'treatment_status, treatment_note, treatment_updated_at, treatment_updated_by:profiles!evaluations_treatment_updated_by_id_fkey(name), report_number, report_priority, report_category, report_assignee_id, report_assignee:profiles!evaluations_report_assignee_id_fkey(name), report_first_action_at, report_resolved_at';
+  'treatment_status, treatment_note, treatment_updated_at, treatment_updated_by:profiles!evaluations_treatment_updated_by_id_fkey(name), report_number, report_priority, report_category, report_assignee_id, report_assignee:profiles!evaluations_report_assignee_id_fkey(name), report_first_action_at, report_resolved_at, report_public_response, report_public_response_at, report_on_mural';
 
 // embed to-one do profiles: objeto em runtime, lista só nos tipos do cliente
 function embeddedName(embed: { name: string } | { name: string }[] | null | undefined) {
@@ -309,6 +328,9 @@ function treatmentOf(row: EvaluationRow): ReportTreatment | null {
       : null,
     firstActionAt: row.report_first_action_at ?? null,
     resolvedAt: row.report_resolved_at ?? null,
+    publicResponse: row.report_public_response ?? null,
+    publicResponseAt: row.report_public_response_at ?? null,
+    onMural: row.report_on_mural === true,
   };
 }
 
@@ -730,5 +752,150 @@ export async function exportCsv(filters: EvaluationFilters) {
     filename: `avaliacoes-${filters.from}-a-${filters.to}.csv`,
     // mais avaliações no período do que o teto: o painel avisa (X-Truncated)
     truncated,
+  };
+}
+
+// Data de um instante no calendário do RU (o acompanhamento mostra dias,
+// não horas).
+function ruDay(iso: string | null | undefined): string | null {
+  return iso ? todayInRuTimeZone(new Date(iso)) : null;
+}
+
+const NOT_FOUND_TRACKING = 'Código não encontrado. Confira se digitou igual ao que recebeu.';
+
+// RF08/RF14 — quem denunciou acompanha pelo código. Só a situação, as datas
+// das mudanças e a resposta pública: nada interno (anotação, responsável,
+// prioridade). Código mal formado responde igual a código inexistente (404),
+// sem dar pista de qual é o caso.
+export async function trackReport(rawCode: unknown): Promise<TrackedReport> {
+  const code = normalizeTrackingCode(rawCode);
+  if (!code) throw new ServiceError(404, NOT_FOUND_TRACKING);
+
+  const { data: row, error } = await supabase
+    .from('evaluations')
+    .select(
+      'id, created_at, treatment_status, report_number, report_category, report_resolved_at, report_public_response, report_public_response_at'
+    )
+    .eq('report_tracking_hash', trackingHash(code))
+    .eq('comment_kind', 'denuncia')
+    .maybeSingle();
+
+  if (error) {
+    console.error('Erro ao consultar denúncia pelo código:', error);
+    throw new ServiceError(500, 'Não foi possível consultar a denúncia');
+  }
+  if (!row) throw new ServiceError(404, NOT_FOUND_TRACKING);
+
+  const { data: events, error: eventsError } = await supabase
+    .from('report_events')
+    .select('to_value, created_at')
+    .eq('evaluation_id', row.id)
+    .eq('kind', 'situacao')
+    .order('created_at', { ascending: true })
+    .limit(50);
+
+  if (eventsError) {
+    console.error('Erro ao consultar as mudanças da denúncia:', eventsError);
+    throw new ServiceError(500, 'Não foi possível consultar a denúncia');
+  }
+
+  const category = row.report_category as keyof typeof REPORT_CATEGORY_LABELS | null;
+  return {
+    protocol: row.report_number ? reportProtocol(row.report_number) : null,
+    status: row.treatment_status ?? 'recebida',
+    category: category ? REPORT_CATEGORY_LABELS[category] : null,
+    receivedOn: ruDay(row.created_at) as string,
+    resolvedOn: row.treatment_status === 'resolvida' ? ruDay(row.report_resolved_at) : null,
+    response: row.report_public_response
+      ? { text: row.report_public_response, on: ruDay(row.report_public_response_at) }
+      : null,
+    updates: (events ?? [])
+      .filter((e) => isTreatmentStatus(e.to_value))
+      .map((e) => ({ status: e.to_value, on: ruDay(e.created_at) as string })),
+  };
+}
+
+const MURAL_LIMIT = 20;
+
+// RF08/RF16 — mural "você falou, nós fizemos": denúncias resolvidas cuja
+// resposta pública o painel publicou. Sai só a categoria e essa resposta —
+// nunca o texto da denúncia.
+export async function listImprovements(): Promise<MuralItem[]> {
+  const { data, error } = await supabase
+    .from('evaluations')
+    .select('report_category, report_public_response, report_resolved_at')
+    .eq('report_on_mural', true)
+    .eq('treatment_status', 'resolvida')
+    .order('report_resolved_at', { ascending: false })
+    .limit(MURAL_LIMIT);
+
+  if (error) {
+    console.error('Erro ao consultar o mural de melhorias:', error);
+    throw new ServiceError(500, 'Não foi possível carregar o mural');
+  }
+
+  return (data ?? []).map((row) => {
+    const category = row.report_category as keyof typeof REPORT_CATEGORY_LABELS | null;
+    return {
+      category: category ? REPORT_CATEGORY_LABELS[category] : null,
+      response: row.report_public_response as string,
+      resolvedOn: ruDay(row.report_resolved_at),
+    };
+  });
+}
+
+export interface PublicResponseInput {
+  // null = apagar a resposta (e tirar do mural)
+  response: string | null;
+  mural: boolean;
+}
+
+// RF08 — resposta para quem denunciou, escrita pelo painel. O mural só
+// aceita denúncia resolvida com resposta (o banco também confere a resposta,
+// sql/025); se ela voltar a ficar em aberto, sai do mural sozinha (a consulta
+// do mural filtra por resolvida).
+export async function updatePublicResponse(
+  id: string,
+  input: PublicResponseInput
+): Promise<Pick<ReportTreatment, 'publicResponse' | 'publicResponseAt' | 'onMural'>> {
+  const { data: current, error: currentError } = await supabase
+    .from('evaluations')
+    .select('comment_kind, treatment_status, report_public_response, report_public_response_at')
+    .eq('id', id)
+    .maybeSingle();
+
+  if (currentError) {
+    if (currentError.code === INVALID_UUID) throw new ServiceError(404, 'Denúncia não encontrada');
+    console.error('Erro ao consultar a denúncia:', currentError);
+    throw new ServiceError(500, 'Não foi possível salvar a resposta');
+  }
+  if (!current || current.comment_kind !== 'denuncia') {
+    throw new ServiceError(404, 'Denúncia não encontrada');
+  }
+  if (input.mural && (current.treatment_status ?? 'recebida') !== 'resolvida') {
+    throw new ServiceError(409, 'Só denúncia resolvida vai para o mural de melhorias.');
+  }
+
+  const changed = input.response !== current.report_public_response;
+  const update = {
+    report_public_response: input.response,
+    report_public_response_at: changed
+      ? input.response === null
+        ? null
+        : new Date().toISOString()
+      : current.report_public_response_at,
+    report_on_mural: input.mural && input.response !== null,
+  };
+
+  const { error } = await supabase.from('evaluations').update(update).eq('id', id);
+  if (error) {
+    console.error('Erro ao salvar a resposta pública:', error);
+    throw new ServiceError(500, 'Não foi possível salvar a resposta');
+  }
+
+  return {
+    publicResponse: update.report_public_response,
+    publicResponseAt: update.report_public_response_at ?? null,
+    onMural: update.report_on_mural,
   };
 }
