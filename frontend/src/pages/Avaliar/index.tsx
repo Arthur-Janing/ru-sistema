@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CircleCheckBig, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
-import { getDeviceId, isNegativeAnswer, type MealOption } from '../../lib/evaluation';
+import {
+  getDeviceId,
+  isNegativeAnswer,
+  mealFromLink,
+  type MealLink,
+  type MealOption,
+} from '../../lib/evaluation';
 import type { PreparedImage } from '../../lib/images';
 import type { CommentKind, EvaluationForm, Question } from '../../types';
 import { FinalNote } from './FinalNote';
@@ -90,7 +96,9 @@ function StepHead({
 // RF08 Comentários / RF14 Pesquisa Anônima — avaliação por dimensões em
 // poucos toques, pensada para abrir pelo QR Code no RU. Três passos
 // numerados: refeição, perguntas (com progresso) e comentário/denúncia.
-export function AvaliarPage() {
+// initialMeal: refeição do link do cartaz (?refeicao=agora|cafe|almoco|jantar)
+// — já vem marcada no passo 1, e a pessoa pode trocar.
+export function AvaliarPage({ initialMeal }: { initialMeal?: MealLink | null } = {}) {
   const [form, setForm] = useState<EvaluationForm | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [meal, setMeal] = useState<MealOption | null>(null);
@@ -109,7 +117,11 @@ export function AvaliarPage() {
     api
       .get<EvaluationForm>('/evaluations/form', { auth: false })
       .then((data) => {
-        if (!cancelled) setForm(data);
+        if (cancelled) return;
+        setForm(data);
+        if (initialMeal) {
+          setMeal(mealFromLink(initialMeal, data.today, new Date().getHours(), data.retroDays));
+        }
       })
       .catch((err) => {
         if (!cancelled) {
@@ -121,7 +133,7 @@ export function AvaliarPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialMeal]);
 
   function updateAnswer(questionId: string, answer: AnswerDraft) {
     setAnswers((current) => ({ ...current, [questionId]: answer }));

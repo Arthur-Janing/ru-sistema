@@ -1261,3 +1261,31 @@ saber se cortou, a consulta pede uma linha além do teto.
 
 `questionId` e `reasonId` nos filtros agora precisam ser uuid (400 se não
 forem): vão para a RPC, numa coluna uuid.
+
+## Cartaz com QR code para as mesas (RF05)
+
+A avaliação dependia de a pessoa lembrar de abrir o app; o push quase não
+é usado (1 aparelho inscrito em 01/11/2026). O cartaz põe a avaliação na
+mesa: quem lê o QR cai no Avaliar com a refeição já marcada e avalia
+enquanto ainda lembra da comida.
+
+- **O QR não leva data.** Um cartaz impresso fica semanas na mesa e serve
+  ao café, ao almoço e ao jantar. O link é `/?aba=avaliar&refeicao=agora`
+  (a refeição provável pela hora em que é lido) ou `refeicao=cafe|almoco|jantar`
+  para um cartaz de fila ou balcão — aí vale a vez mais recente em que essa
+  refeição foi servida (`mealFromLink`, `lib/evaluation.ts`). Fora da janela
+  retroativa não marca nada e a pessoa escolhe como sempre; a escolha
+  continua editável.
+- **Gerado no navegador, sem serviço externo.** `qrcode-generator` (MIT,
+  sem dependências) monta a matriz e `components/QrCode.tsx` desenha em
+  SVG — nítido em qualquer tamanho de impressão, preto no branco e com a
+  margem de 4 módulos que os leitores precisam; correção de erro M (~15%,
+  aguenta cartaz sujo ou amassado). Conferido antes de subir: os 4 links
+  rasterizados no Chrome e lidos por um decodificador independente (jsQR),
+  inclusive a 180 px.
+- **Imprime só o cartaz.** "Imprimir cartaz" põe `printing-poster` no
+  `body` e o CSS de impressão esconde o resto da página; o cartaz leva o
+  aviso de protótipo acadêmico, como o rodapé do app.
+- **Não grava de onde veio a avaliação.** Saber quantas vieram pelo QR
+  pediria uma coluna nova em `evaluations` e mudar a RPC de envio; fica
+  para quando a CIAE quiser medir o efeito dos cartazes.
