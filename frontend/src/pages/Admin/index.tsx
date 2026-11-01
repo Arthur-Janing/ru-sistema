@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Bell,
+  FileText,
   KeyRound,
   ListChecks,
   LayoutDashboard,
@@ -11,6 +12,7 @@ import {
   UtensilsCrossed,
   Users,
   History,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { api, ApiError } from '../../lib/api';
@@ -27,11 +29,20 @@ import { AdminNotifications } from './AdminNotifications';
 import { AdminAuditLog } from './AdminAuditLog';
 import { AdminQrPoster } from './AdminQrPoster';
 import { AdminCommentThemes } from './AdminCommentThemes';
+import { AdminMonthlyReport } from './AdminMonthlyReport';
+import { todayISO } from '../../lib/dates';
+import {
+  lastClosedMonth,
+  markReportNoticeSeen,
+  monthLabel,
+  shouldShowReportNotice,
+} from '../../lib/monthly';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { defaultFilters } from './filters';
 
 type AdminTab =
   | 'dashboard'
+  | 'relatorio'
   | 'historico'
   | 'denuncias'
   | 'perguntas'
@@ -41,10 +52,12 @@ type AdminTab =
   | 'logs';
 
 // abas que não dependem das perguntas da avaliação (não esperam carregá-las)
-const STANDALONE_TABS: AdminTab[] = ['cardapio', 'avisos', 'usuarios', 'logs'];
+const STANDALONE_TABS: AdminTab[] = ['relatorio', 'cardapio', 'avisos', 'usuarios', 'logs'];
 
 const TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  // RF10 — o mês numa página para a CIAE (mesma permissão do Dashboard)
+  { id: 'relatorio', label: 'Relatório mensal', icon: FileText },
   { id: 'historico', label: 'Histórico', icon: History },
   // RF08 — gestão das denúncias (CRM: quadro, responsável, prazo, histórico)
   { id: 'denuncias', label: 'Denúncias', icon: ShieldAlert },
@@ -83,8 +96,22 @@ export function AdminPage() {
   const permissions = user?.permissions ?? [];
   const isSuperAdmin = isAdmin && user?.isSuperAdmin === true;
   const visibleTabs = TABS.filter(({ id }) =>
-    id === 'usuarios' ? isAdmin : id === 'logs' ? isSuperAdmin : permissions.includes(id)
+    id === 'usuarios'
+      ? isAdmin
+      : id === 'logs'
+        ? isSuperAdmin
+        : permissions.includes(id === 'relatorio' ? 'dashboard' : id)
   );
+  // RF10 — nos primeiros dias do mês, avisa que o relatório do mês fechado
+  // está pronto (até abrir ou dispensar, neste navegador)
+  const today = todayISO();
+  const [reportNotice, setReportNotice] = useState(() => shouldShowReportNotice(today));
+  const showReportNotice = reportNotice && visibleTabs.some((t) => t.id === 'relatorio');
+  function dismissReportNotice(open: boolean) {
+    markReportNoticeSeen(today);
+    setReportNotice(false);
+    if (open) setSelectedTab('relatorio');
+  }
   // aba escolhida, ou a primeira liberada se ela sumiu/nunca esteve liberada
   const tab = visibleTabs.some((t) => t.id === selectedTab)
     ? selectedTab
@@ -205,6 +232,30 @@ export function AdminPage() {
         ))}
       </div>
 
+      {showReportNotice && (
+        <div className="notice report-notice no-print" role="status">
+          <FileText size={18} aria-hidden="true" />
+          <span>
+            O relatório mensal de <strong>{monthLabel(lastClosedMonth(today))}</strong> está pronto.
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => dismissReportNotice(true)}
+          >
+            Ver relatório
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost btn-icon"
+            aria-label="Dispensar aviso do relatório"
+            onClick={() => dismissReportNotice(false)}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
       {!tab && (
         <div className="panel panel--accent stack">
           <p className="notice">
@@ -262,6 +313,7 @@ export function AdminPage() {
           <AdminCommentThemes />
         </div>
       )}
+      {tab === 'relatorio' && <AdminMonthlyReport />}
       {tab === 'cardapio' && <AdminMenuManager />}
       {tab === 'avisos' && (
         <div className="stack">

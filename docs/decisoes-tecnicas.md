@@ -1407,3 +1407,29 @@ saem para quem já lê comentários (aba Histórico ou Denúncias) — a
 nutricionista só com o Dashboard vê os números, não os textos. O cálculo é
 sob demanda, sem guardar classificação no banco: mudar uma palavra-chave
 vale na hora para todo o histórico.
+
+## Relatório mensal para a CIAE, com aviso no painel (RF10)
+
+A aba **Relatório mensal** (mesma permissão do Dashboard) põe o mês numa
+página: frases de resumo tiradas dos números, índice e avaliações contra o
+mês anterior, denúncias (resolvidas, em aberto, fora do prazo), taxa de
+participação e resto-ingesta (quando há produção registrada), dimensões
+com variação e motivo mais citado, melhores e piores pratos, principais
+problemas, temas dos comentários e refeições críticas. "Salvar em PDF" usa
+a impressão do navegador, como o Dashboard. Abre no último mês fechado;
+o mês em andamento aparece marcado como parcial.
+
+**Monta-se no navegador, com os mesmos relatórios do Dashboard**
+(`/evaluations/report` do mês e do anterior, `/comment-themes/report`),
+então os números batem com o painel e não há cálculo duplicado.
+
+**Aviso sem job agendado.** Do dia 1 ao dia 7 de cada mês, quem tem o
+Dashboard vê no painel "O relatório mensal de outubro está pronto", até
+abrir ou dispensar (guardado no navegador). A primeira ideia era um job no
+dia 1º, mas como o relatório é calculado na hora a partir dos dados, o job
+não acrescentaria nada além de um cron, um segredo e uma tabela. Se a CIAE
+quiser um registro **congelado** do mês (números que não mudam se alguém
+editar algo depois), aí vale um job que grave um snapshot.
+
+E-mail ficou de fora por decisão do projeto: depende de um serviço de
+envio (SMTP ou Resend) que ainda não existe.

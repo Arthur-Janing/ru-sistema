@@ -23,6 +23,9 @@ vi.mock('./AdminMenuManager', () => ({ AdminMenuManager: () => <p>conteúdo card
 vi.mock('./AdminNotifications', () => ({ AdminNotifications: () => <p>conteúdo avisos</p> }));
 vi.mock('./AdminUsers', () => ({ AdminUsers: () => <p>conteúdo usuários</p> }));
 vi.mock('./AdminAuditLog', () => ({ AdminAuditLog: () => <p>conteúdo logs</p> }));
+vi.mock('./AdminMonthlyReport', () => ({
+  AdminMonthlyReport: () => <p>conteúdo relatório mensal</p>,
+}));
 
 const ALL: AdminPermission[] = [
   'dashboard',
@@ -57,6 +60,7 @@ describe('AdminPage — abas por papel', () => {
 
     expect(tabNames()).toEqual([
       'Dashboard',
+      'Relatório mensal',
       'Histórico',
       'Denúncias',
       'Perguntas',
@@ -103,7 +107,8 @@ describe('AdminPage — abas por papel', () => {
     as('nutricionista', ['dashboard']);
     render(<AdminPage />);
 
-    expect(tabNames()).toEqual(['Dashboard']);
+    // o relatório mensal vem junto com o Dashboard (mesma permissão)
+    expect(tabNames()).toEqual(['Dashboard', 'Relatório mensal']);
     expect(await screen.findByText('conteúdo dashboard')).toBeTruthy();
     expect(get).toHaveBeenCalledWith('/questions');
   });
@@ -121,5 +126,48 @@ describe('AdminPage — abas por papel', () => {
     render(<AdminPage />);
 
     expect(screen.getByRole('heading', { name: 'Acesso pendente' })).toBeTruthy();
+  });
+});
+
+describe('AdminPage — aviso do relatório mensal (RF10)', () => {
+  beforeEach(() => {
+    get.mockReset();
+    get.mockResolvedValue([]);
+    localStorage.clear();
+    vi.useFakeTimers({ toFake: ['Date'] });
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it('nos primeiros dias do mês, avisa e abre o relatório do mês fechado', async () => {
+    vi.setSystemTime(new Date(2026, 10, 3, 10, 0)); // 03/11
+    as('admin', ALL);
+    render(<AdminPage />);
+
+    expect(screen.getByText(/O relatório mensal de/).textContent).toContain('outubro de 2026');
+    screen.getByRole('button', { name: 'Ver relatório' }).click();
+    expect(await screen.findByText('conteúdo relatório mensal')).toBeTruthy();
+    expect(screen.queryByText(/O relatório mensal de/)).toBeNull();
+
+    // não volta no mesmo mês
+    cleanup();
+    render(<AdminPage />);
+    expect(screen.queryByText(/O relatório mensal de/)).toBeNull();
+  });
+
+  it('depois do dia 7, sem aviso', () => {
+    vi.setSystemTime(new Date(2026, 10, 12, 10, 0));
+    as('admin', ALL);
+    render(<AdminPage />);
+    expect(screen.queryByText(/O relatório mensal de/)).toBeNull();
+  });
+
+  it('sem a aba Dashboard, sem aviso', () => {
+    vi.setSystemTime(new Date(2026, 10, 3, 10, 0));
+    as('nutricionista', ['cardapio']);
+    render(<AdminPage />);
+    expect(screen.queryByText(/O relatório mensal de/)).toBeNull();
   });
 });
