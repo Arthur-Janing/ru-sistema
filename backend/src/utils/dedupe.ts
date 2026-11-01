@@ -33,3 +33,9 @@ export function ipHashKey(ip: string): string {
   const digest = createHmac('sha256', secret()).update(`ip:${ip}`).digest('base64url');
   return `ip:${digest}`;
 }
+
+// Código de acompanhamento da denúncia (utils/tracking.ts, sql/025): no banco
+// só este HMAC, então quem tem o banco não chega ao código.
+export function trackingHash(code: string): string {
+  return createHmac('sha256', secret()).update(`denuncia:${code}`).digest('base64url');
+}

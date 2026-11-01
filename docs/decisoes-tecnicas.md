@@ -1289,3 +1289,47 @@ enquanto ainda lembra da comida.
 - **Não grava de onde veio a avaliação.** Saber quantas vieram pelo QR
   pediria uma coluna nova em `evaluations` e mudar a RPC de envio; fica
   para quando a CIAE quiser medir o efeito dos cartazes.
+
+## Quem denunciou acompanha a denúncia, sem se identificar (RF08, RF14, RF16)
+
+O quadro de denúncias do painel tinha situação, prazo e linha do tempo, mas
+quem denunciou nunca sabia o que tinha acontecido — e sem retorno a pessoa
+não denuncia de novo.
+
+**Código de acompanhamento.** Ao enviar uma denúncia, `POST /evaluations`
+devolve um código aleatório (`XXXX-XXXX-XXXX`, 12 símbolos do alfabeto de
+Crockford = 60 bits; sem I, L, O, U, então ninguém confunde 0 com O ao
+copiar). Ele aparece uma única vez na tela de sucesso e fica guardado só no
+aparelho (`localStorage`, `lib/trackingCodes.ts`), com opção de remover.
+
+- **No banco, só o HMAC** (`report_tracking_hash`, mesmo segredo da
+  deduplicação — `utils/dedupe.ts`). Quem tem o banco não chega ao código,
+  e o código não diz nada sobre quem denunciou: o anonimato do RF14
+  continua.
+- **O protocolo DEN-0042 não serve para isso**: é sequencial, qualquer um
+  adivinharia o dos outros.
+- **Consulta pública** em `GET /evaluations/track/:code`, com limite de 30
+  consultas a cada 15 minutos por IP (`trackLimiter`). Com 60 bits,
+  adivinhar o código de outra pessoa não é viável. Código mal formado
+  responde 404, igual a inexistente, sem pista de qual é o caso. A entrada
+  aceita minúsculas, traços, espaços e os enganos O→0, I/L→1.
+- **O que sai**: protocolo, situação, categoria, datas das mudanças de
+  situação (só o dia) e a resposta pública. Nunca a anotação interna, o
+  responsável ou a prioridade.
+- **Melhor esforço**: o código é gravado depois da RPC de envio (para não
+  mexer na assinatura de `submit_evaluation_v2`). Se essa gravação falhar,
+  a denúncia já está registrada e a tela avisa que não houve código.
+
+**Resposta pública e mural.** Na ficha da denúncia, "Resposta pública" é
+um texto separado da anotação interna (até 600 caracteres), escrito para
+quem denunciou. Com a denúncia resolvida, dá para publicar no mural
+"Você falou, nós fizemos", que aparece no Avaliar. O mural mostra só a
+categoria e essa resposta — o texto da denúncia pode ter nome, horário ou
+descrição de alguém e nunca sai. Se a denúncia voltar a ficar em aberto,
+sai do mural sozinha (a consulta filtra por resolvida); o banco recusa
+mural sem resposta (`evaluations_report_on_mural_check`). A mudança entra
+no log do super admin (`denuncia_resposta_publica`).
+
+Não há push quando a denúncia é resolvida: ligar a inscrição de push do
+aparelho à denúncia criaria um elo entre um identificador de aparelho e a
+denúncia, o que o RF14 evita.

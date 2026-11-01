@@ -112,6 +112,7 @@ export type AuditAction =
   | 'aviso_enviado'
   | 'aviso_removido'
   | 'denuncia_tratada'
+  | 'denuncia_resposta_publica'
   | 'avaliacoes_exportadas';
 
 // Uma linha de GET /audit-log
@@ -228,6 +229,36 @@ export interface ReportTreatment {
   assignee: { id: string; name: string } | null;
   firstActionAt: string | null;
   resolvedAt: string | null;
+  // RF08 — resposta pública (sql/025): quem denunciou vê pelo código e, com
+  // onMural, vai para o mural do app
+  publicResponse?: string | null;
+  publicResponseAt?: string | null;
+  onMural?: boolean;
+}
+
+// GET /evaluations/track/:code — o que quem denunciou vê (nada interno)
+export interface TrackedReport {
+  protocol: string | null;
+  status: ReportTreatmentStatus;
+  category: string | null;
+  receivedOn: string;
+  resolvedOn: string | null;
+  response: { text: string; on: string | null } | null;
+  updates: { status: ReportTreatmentStatus; on: string }[];
+}
+
+// GET /evaluations/improvements — mural "você falou, nós fizemos"
+export interface MuralItem {
+  category: string | null;
+  response: string;
+  resolvedOn: string | null;
+}
+
+// Resposta de POST /evaluations: denúncia ganha o código de acompanhamento
+// (null se não deu para gravar; ausente quando não é denúncia)
+export interface EvaluationCreated {
+  id: string;
+  trackingCode?: string | null;
 }
 
 // Corpo de PATCH /evaluations/:id/treatment: ausente = não mexer, null = limpar

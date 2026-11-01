@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CircleCheckBig, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheckBig, Copy, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import {
   getDeviceId,
@@ -9,11 +9,14 @@ import {
   type MealOption,
 } from '../../lib/evaluation';
 import type { PreparedImage } from '../../lib/images';
-import type { CommentKind, EvaluationForm, Question } from '../../types';
+import { saveCode } from '../../lib/trackingCodes';
+import type { CommentKind, EvaluationCreated, EvaluationForm, Question } from '../../types';
 import { FinalNote } from './FinalNote';
+import { ImprovementsWall } from './ImprovementsWall';
 import { MealPicker } from './MealPicker';
 import { emptyAnswer, REPORT_MIN, type AnswerDraft } from './draft';
 import { QuestionField } from './QuestionField';
+import { ReportTracker } from './ReportTracker';
 
 type Errors = {
   meal?: string;
@@ -105,6 +108,10 @@ export function AvaliarPage({ initialMeal }: { initialMeal?: MealLink | null } =
   const [answers, setAnswers] = useState<Record<string, AnswerDraft>>({});
   const [note, setNote] = useState<Note>(emptyNote);
   const [sentReport, setSentReport] = useState(false);
+  // código para acompanhar a denúncia (undefined = não é denúncia; null =
+  // a denúncia foi registrada, mas o código não pôde ser gravado)
+  const [trackingCode, setTrackingCode] = useState<string | null | undefined>();
+  const [copied, setCopied] = useState(false);
   const [errors, setErrors] = useState<Errors | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -162,7 +169,7 @@ export function AvaliarPage({ initialMeal }: { initialMeal?: MealLink | null } =
 
     setSubmitting(true);
     try {
-      await api.post('/evaluations', {
+      const created = await api.post<EvaluationCreated>('/evaluations', {
         mealDate: meal.date,
         meal: meal.meal,
         deviceId: getDeviceId(),
@@ -183,6 +190,8 @@ export function AvaliarPage({ initialMeal }: { initialMeal?: MealLink | null } =
           }),
       });
       setSentReport(note.kind === 'denuncia');
+      setTrackingCode(created?.trackingCode);
+      if (created?.trackingCode) saveCode(created.trackingCode);
       setDone(true);
     } catch (err) {
       setSubmitError(
@@ -201,6 +210,8 @@ export function AvaliarPage({ initialMeal }: { initialMeal?: MealLink | null } =
     setErrors(null);
     setSubmitError(null);
     setDone(false);
+    setTrackingCode(undefined);
+    setCopied(false);
     setAttempt((n) => n + 1);
   }
 
@@ -238,11 +249,40 @@ export function AvaliarPage({ initialMeal }: { initialMeal?: MealLink | null } =
                 ? 'A equipe que acompanha o RU vai analisar — obrigado por avisar!'
                 : 'Obrigado por ajudar a melhorar o RU!'}
             </p>
+            {trackingCode && (
+              <div className="tracking-code">
+                <span className="muted small">Código para acompanhar a denúncia</span>
+                <strong className="tracking-code__value">{trackingCode}</strong>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
+                  onClick={() =>
+                    navigator.clipboard
+                      ?.writeText(trackingCode)
+                      .then(() => setCopied(true))
+                      .catch(() => setCopied(false))
+                  }
+                >
+                  <Copy size={16} /> {copied ? 'Copiado' : 'Copiar código'}
+                </button>
+                <span className="muted small">
+                  Guardamos neste aparelho. Anote se for consultar de outro: não há como recuperar o
+                  código, porque não sabemos quem denunciou.
+                </span>
+              </div>
+            )}
+            {trackingCode === null && (
+              <p className="muted small">
+                A denúncia foi registrada, mas não conseguimos gerar o código de acompanhamento
+                agora.
+              </p>
+            )}
             <button type="button" className="btn btn-secondary" onClick={reset}>
               Avaliar outra refeição
             </button>
           </div>
         </div>
+        {trackingCode && <ReportTracker key={trackingCode} initialCode={trackingCode} />}
       </div>
     );
   }
@@ -358,6 +398,10 @@ export function AvaliarPage({ initialMeal }: { initialMeal?: MealLink | null } =
           </p>
         </div>
       </form>
+
+      {/* RF08 — o que já mudou por causa das denúncias, e o acompanhamento */}
+      <ImprovementsWall />
+      <ReportTracker />
     </div>
   );
 }

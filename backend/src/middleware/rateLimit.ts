@@ -38,3 +38,14 @@ export const pushSubscriptionLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Muitas tentativas. Tente novamente mais tarde.' },
 });
+
+// RF08/RF14 — consulta pública da denúncia pelo código. O código tem 60 bits;
+// o limite garante que tentar adivinhar o de outra pessoa não chega a lugar
+// nenhum, sem atrapalhar quem confere a própria algumas vezes por dia.
+export const trackLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutos
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Muitas consultas. Tente novamente em alguns minutos.' },
+});

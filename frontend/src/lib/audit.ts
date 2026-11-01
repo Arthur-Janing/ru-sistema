@@ -36,6 +36,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   aviso_enviado: 'Aviso enviado',
   aviso_removido: 'Aviso removido',
   denuncia_tratada: 'Denúncia atualizada',
+  denuncia_resposta_publica: 'Resposta pública da denúncia',
   avaliacoes_exportadas: 'Avaliações exportadas (CSV)',
 };
 
@@ -68,7 +69,11 @@ export const AUDIT_AREAS: { id: string; label: string; actions: AuditAction[] }[
       'opcao_removida',
     ],
   },
-  { id: 'denuncias', label: 'Denúncias', actions: ['denuncia_tratada'] },
+  {
+    id: 'denuncias',
+    label: 'Denúncias',
+    actions: ['denuncia_tratada', 'denuncia_resposta_publica'],
+  },
   { id: 'avisos', label: 'Avisos', actions: ['aviso_enviado', 'aviso_removido'] },
   {
     id: 'usuarios',
@@ -202,6 +207,12 @@ export function summarizeAudit(entry: AuditEntry): string {
       break;
     case 'aviso_enviado':
       parts.push(str(body.title));
+      break;
+    case 'denuncia_resposta_publica':
+      parts.push(
+        body.response ? 'resposta escrita' : 'resposta apagada',
+        body.mural ? 'no mural' : null
+      );
       break;
     case 'denuncia_tratada': {
       const status = REPORT_TREATMENT_LABELS[body.status as ReportTreatmentStatus];
