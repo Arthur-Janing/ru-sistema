@@ -25,6 +25,7 @@ import { AdminReports } from './AdminReports';
 import { AdminUsers } from './AdminUsers';
 import { AdminNotifications } from './AdminNotifications';
 import { AdminAuditLog } from './AdminAuditLog';
+import { AdminQrPoster } from './AdminQrPoster';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { defaultFilters } from './filters';
 
@@ -257,7 +258,13 @@ export function AdminPage() {
         />
       )}
       {tab === 'cardapio' && <AdminMenuManager />}
-      {tab === 'avisos' && <AdminNotifications />}
+      {tab === 'avisos' && (
+        <div className="stack">
+          <AdminNotifications />
+          {/* RF05 — divulgação: cartaz com QR code para as mesas do RU */}
+          <AdminQrPoster />
+        </div>
+      )}
       {tab === 'usuarios' && <AdminUsers />}
       {tab === 'logs' && <AdminAuditLog />}
     </div>

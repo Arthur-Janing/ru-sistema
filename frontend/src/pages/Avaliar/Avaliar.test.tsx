@@ -161,6 +161,21 @@ describe('AvaliarPage', () => {
     expect(await screen.findByText('Frango grelhado')).toBeTruthy();
   });
 
+  it('aberto pelo QR code (?refeicao=), já vem com a refeição marcada', async () => {
+    render(<AvaliarPage initialMeal="agora" />);
+
+    const refeicoes = await screen.findByRole('group', { name: /Qual refeição/ });
+    expect(within(refeicoes).getByLabelText<HTMLInputElement>('Hoje – Almoço').checked).toBe(true);
+    expect(await screen.findByText('Frango grelhado')).toBeTruthy();
+  });
+
+  it('QR da fila do jantar lido no almoço marca o jantar de ontem', async () => {
+    render(<AvaliarPage initialMeal="jantar" />);
+
+    const refeicoes = await screen.findByRole('group', { name: /Qual refeição/ });
+    expect(within(refeicoes).getByLabelText<HTMLInputElement>('Ontem – Jantar').checked).toBe(true);
+  });
+
   it('Ruim abre "O que aconteceu?" e exige motivo antes de enviar', async () => {
     const user = userEvent.setup();
     render(<AvaliarPage />);
