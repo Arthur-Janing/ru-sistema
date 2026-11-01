@@ -16,6 +16,8 @@ export interface Profile {
   role: Role;
   // abas efetivas: admin = todas, nutricionista = as liberadas, usuario = nenhuma
   permissions: AdminPermission[];
+  // admin que também vê a aba Logs (sql/023 — só muda por SQL)
+  isSuperAdmin?: boolean;
 }
 
 // Informação nutricional opcional (coluna jsonb nutrition_info) — mesma forma
@@ -80,6 +82,57 @@ export interface AdminUser {
   // convidado que ainda não abriu o link do e-mail (sem senha, não entra)
   invitePending: boolean;
   permissions: AdminPermission[];
+  // super admin: o papel não muda pelo painel (sql/023)
+  isSuperAdmin?: boolean;
+}
+
+// ---------- Log do painel (backend/src/types/audit.ts) ----------
+
+// Rótulos e áreas em lib/audit.ts
+export type AuditAction =
+  | 'convite_enviado'
+  | 'convite_cancelado'
+  | 'papel_alterado'
+  | 'abas_alteradas'
+  | 'cardapio_salvo'
+  | 'cardapio_lote_salvo'
+  | 'cardapio_removido'
+  | 'cardapio_config_alterada'
+  | 'pergunta_criada'
+  | 'pergunta_alterada'
+  | 'motivo_criado'
+  | 'motivo_alterado'
+  | 'avaliacao_config_alterada'
+  | 'tipo_resposta_criado'
+  | 'tipo_resposta_alterado'
+  | 'tipo_resposta_removido'
+  | 'opcao_criada'
+  | 'opcao_alterada'
+  | 'opcao_removida'
+  | 'aviso_enviado'
+  | 'aviso_removido'
+  | 'denuncia_tratada'
+  | 'avaliacoes_exportadas';
+
+// Uma linha de GET /audit-log
+export interface AuditEntry {
+  id: number;
+  createdAt: string;
+  // string: uma ação gravada por uma versão mais nova do backend ainda
+  // aparece, só sem rótulo
+  action: AuditAction | string;
+  actorId: string | null;
+  actorName: string | null;
+  targetId: string | null;
+  // o que foi enviado: params da URL, body (o que mudou), query (filtros da
+  // exportação) e createdId — ou, nas ações de usuários, e-mail/papel/abas
+  details: Record<string, unknown>;
+}
+
+export interface AuditLogPage {
+  entries: AuditEntry[];
+  // id para pedir a próxima página (?before=), ou null se acabou
+  nextBefore: number | null;
 }
 
 // ---------- Avaliação por dimensões (backend/src/types/evaluation.ts) ----------

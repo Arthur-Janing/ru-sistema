@@ -1,6 +1,6 @@
 import { createUserAuthClient, supabase } from '../lib/supabase';
 import { AdminPermission, effectivePermissions, UserRole } from '../types/profile';
-import { INVALID_ID, ServiceError } from '../utils/service-error';
+import { CHECK_VIOLATION, INVALID_ID, ServiceError } from '../utils/service-error';
 import { recordAudit } from './audit.service';
 
 export interface LoginResult {
@@ -252,6 +252,8 @@ export interface UserWithProfile {
   invitePending: boolean;
   // abas efetivas (admin = todas, nutricionista = as liberadas, usuario = nenhuma)
   permissions: AdminPermission[];
+  // super admin (sql/023): a tela Usuários não deixa mudar o papel dele
+  isSuperAdmin: boolean;
 }
 
 interface AuthUserSummary {
@@ -261,7 +263,13 @@ interface AuthUserSummary {
 }
 
 function toUserWithProfile(
-  profile: { id: string; name: string; role: string; permissions?: unknown },
+  profile: {
+    id: string;
+    name: string;
+    role: string;
+    permissions?: unknown;
+    is_super_admin?: boolean | null;
+  },
   authUser: { email?: string; email_confirmed_at?: string | null } | null | undefined
 ): UserWithProfile {
   const role = profile.role as UserRole;
@@ -272,6 +280,7 @@ function toUserWithProfile(
     role,
     invitePending: !authUser?.email_confirmed_at,
     permissions: effectivePermissions(role, profile.permissions),
+    isSuperAdmin: role === 'admin' && profile.is_super_admin === true,
   };
 }
 
@@ -295,7 +304,7 @@ export async function listUsersWithProfiles(): Promise<UserWithProfile[]> {
 
   const { data: profiles, error: profilesError } = await supabase
     .from('profiles')
-    .select('id, name, role, permissions');
+    .select('id, name, role, permissions, is_super_admin');
 
   if (profilesError) {
     console.error('Erro ao listar perfis:', profilesError);
@@ -386,6 +395,8 @@ export async function inviteUser(input: InviteInput, actorId: string): Promise<U
     invitePending: !invited.email_confirmed_at,
     // convite novo de nutricionista nasce sem abas: o admin marca na lista
     permissions: effectivePermissions(input.role, []),
+    // super admin só se marca por SQL (sql/023)
+    isSuperAdmin: false,
   };
 }
 
@@ -465,11 +476,19 @@ export async function updateUserRole(
     .from('profiles')
     .update({ role })
     .eq('id', id)
-    .select('id, name, role, permissions')
+    .select('id, name, role, permissions, is_super_admin')
     .maybeSingle();
 
   if (error) {
     if (error.code === INVALID_ID) throw new ServiceError(404, 'Usuário não encontrado');
+    // profiles_super_admin_is_admin_check (sql/023): super admin é sempre
+    // admin, e a marcação só sai por SQL — nenhum admin rebaixa outro aqui
+    if (error.code === CHECK_VIOLATION) {
+      throw new ServiceError(
+        409,
+        'Esta conta é de super admin e não pode deixar de ser admin pelo painel.'
+      );
+    }
     console.error('Erro ao atualizar papel do usuário:', error);
     throw new ServiceError(500, 'Não foi possível atualizar o papel do usuário');
   }
@@ -532,7 +551,7 @@ export async function updateUserPermissions(
     .update({ permissions })
     .eq('id', id)
     .eq('role', 'nutricionista')
-    .select('id, name, role, permissions')
+    .select('id, name, role, permissions, is_super_admin')
     .maybeSingle();
 
   if (error) {
@@ -560,7 +579,7 @@ export interface Assignee {
 export async function listAssignees(): Promise<Assignee[]> {
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, name, role, permissions')
+    .select('id, name, role, permissions, is_super_admin')
     .in('role', ['admin', 'nutricionista']);
 
   if (error) {

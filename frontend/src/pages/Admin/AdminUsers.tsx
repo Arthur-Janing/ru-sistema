@@ -343,6 +343,9 @@ export function AdminUsers() {
                           <span className={ROLE_BADGES[user.role]}>
                             {ROLE_OPTIONS.find((o) => o.value === user.role)?.label}
                           </span>
+                          {user.isSuperAdmin && (
+                            <span className="badge badge-blue">Super admin</span>
+                          )}
                           {user.invitePending && <span className="badge">Convite pendente</span>}
                         </span>
                       </td>
@@ -375,6 +378,9 @@ export function AdminUsers() {
                       <td data-label="Ação">
                         {isSelf ? (
                           <span className="muted small">Sua conta</span>
+                        ) : user.isSuperAdmin ? (
+                          // o backend recusa (409): super admin só muda por SQL (sql/023)
+                          <span className="muted small">Papel fixo (super admin)</span>
                         ) : user.invitePending ? (
                           <span className="row row--wrap row--tight">
                             <button

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as evaluationsController from '../controllers/evaluations.controller';
 import { requireAuth, requirePermission } from '../middleware/auth';
+import { audit } from '../middleware/audit';
 import { requireCleanupSecret } from '../middleware/internalAuth';
 import { evaluationsLimiter } from '../middleware/rateLimit';
 
@@ -31,6 +32,7 @@ evaluationsRouter.get(
   '/export',
   requireAuth,
   requirePermission('historico', 'denuncias'),
+  audit('avaliacoes_exportadas'),
   evaluationsController.exportCsv
 );
 // RF08 — gestão da denúncia: situação (recebida/em apuração/resolvida),
@@ -40,6 +42,7 @@ evaluationsRouter.patch(
   '/:id/treatment',
   requireAuth,
   requirePermission('denuncias'),
+  audit('denuncia_tratada'),
   evaluationsController.updateTreatment
 );
 evaluationsRouter.get(
