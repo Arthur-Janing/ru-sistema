@@ -1371,3 +1371,39 @@ cair inteiro.
 A importação da catraca ficou de fora: o formato do arquivo da catraca do
 RU ainda não é conhecido. Quando for, é um parser que gera o mesmo `PUT
 /production`.
+
+## Temas dos comentários por regras locais, não por IA (RF08, RF09)
+
+Ninguém lê centenas de comentários um por um. O Dashboard ganhou "Temas dos
+comentários": quantos comentários do período caíram em cada tema, a
+variação contra o período anterior de mesmo tamanho e até 2 trechos de
+exemplo por tema.
+
+**Por que regras locais.** Decisão do projeto (11/2026): classificar com um
+modelo de IA mandaria o texto anônimo para um serviço externo, o que pediria
+aval da CIAE e menção na política de privacidade (LGPD). Com palavras-chave
+no próprio backend (`utils/themes.ts`), nenhum texto sai do sistema e não
+há custo. Nos 298 comentários de produção (01/11/2026), os 9 temas
+iniciais da `027` classificaram 72%.
+
+**Como casa.** Sem acento e sem diferenciar maiúsculas; cada palavra-chave
+casa com o **começo** de uma palavra do comentário ("salgad" pega "salgado"
+e "salgada"; frases como "sem sal" também valem). Palavras curtas que
+começam outras viram frase ("dura" pegaria "durante", então entra "carne
+dura"). Limites conhecidos: não entende negação ("não estava frio" conta
+como temperatura) nem ironia. Os temas e as palavras são editáveis em
+Perguntas → Temas dos comentários (auditado como `tema_criado` e
+`tema_alterado`).
+
+**O "tom" vem da avaliação, não do texto.** Em vez de adivinhar se o
+comentário é elogio ou crítica por um dicionário de palavras, o painel diz
+quantos comentários de cada tema vieram de avaliações com algum problema
+relatado (resposta negativa ou denúncia). É o que a pessoa marcou, não uma
+inferência. A variação contra o período anterior fica em cor neutra:
+subir é bom em "Elogio" e ruim em "Temperatura".
+
+**Quem vê o quê.** As contagens são do Dashboard; os trechos de exemplo só
+saem para quem já lê comentários (aba Histórico ou Denúncias) — a
+nutricionista só com o Dashboard vê os números, não os textos. O cálculo é
+sob demanda, sem guardar classificação no banco: mudar uma palavra-chave
+vale na hora para todo o histórico.
