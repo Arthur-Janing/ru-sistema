@@ -34,7 +34,8 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? 'http://localhost:5173')
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-app.use(cors({ origin: allowedOrigins }));
+// X-Truncated: CSV cortado no teto de linhas (o painel lê para avisar)
+app.use(cors({ origin: allowedOrigins, exposedHeaders: ['X-Truncated'] }));
 // POST /evaluations leva até 3 imagens em base64 (já reduzidas no aparelho,
 // máx. 2 MB cada — ver utils/attachments.ts), então aceita um corpo maior só
 // nessa rota; o resto da API continua com o limite padrão de 100 KB. O

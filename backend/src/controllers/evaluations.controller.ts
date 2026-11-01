@@ -85,6 +85,8 @@ const MAX_PERIOD_DAYS = 366;
 
 // Lê os filtros comuns de relatório/histórico/exportação da query string.
 // Devolve uma mensagem de erro (400) ou os filtros normalizados.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function parseFilters(query: Request['query']): EvaluationFilters | string {
   const today = todayInRuTimeZone();
   const to = query.to ?? today;
@@ -113,10 +115,14 @@ export function parseFilters(query: Request['query']): EvaluationFilters | strin
     if (!isValidMeal(query.meal)) return "meal deve ser 'cafe', 'almoco' ou 'jantar'";
     filters.meal = query.meal;
   }
+  // ids vão para a RPC do relatório (coluna uuid): texto qualquer é 400,
+  // não um erro do banco
   if (typeof query.questionId === 'string' && query.questionId !== '') {
+    if (!UUID.test(query.questionId)) return 'questionId deve ser o id de uma pergunta';
     filters.questionId = query.questionId;
   }
   if (typeof query.reasonId === 'string' && query.reasonId !== '') {
+    if (!UUID.test(query.reasonId)) return 'reasonId deve ser o id de um motivo';
     filters.reasonId = query.reasonId;
   }
   if (query.commentKind !== undefined && query.commentKind !== '') {
@@ -225,9 +231,11 @@ export async function exportCsv(req: Request, res: Response) {
   if (typeof filters === 'string') return res.status(400).json({ error: filters });
 
   try {
-    const { csv, filename } = await evaluationsService.exportCsv(filters);
+    const { csv, filename, truncated } = await evaluationsService.exportCsv(filters);
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    // período com mais avaliações que o teto do CSV: o painel avisa
+    if (truncated) res.setHeader('X-Truncated', 'true');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return res.status(200).send(csv);
   } catch (err) {

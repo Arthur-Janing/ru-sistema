@@ -1216,3 +1216,48 @@ continuam gravadas pelo `auth.service.ts`, com detalhes próprios.
 **Nome de quem fez.** O log mostra o nome atual da conta (join com
 `profiles`) e, se a conta tiver sido apagada, o `actor_name` gravado na
 hora pelo middleware.
+
+## Dashboard agregado no banco, e aviso quando a lista é cortada (RF09–RF11, RF13)
+
+**O problema.** O relatório baixava todas as avaliações do período (com
+respostas e motivos aninhados), em páginas de 1000, até um teto de 5000, e
+calculava tudo no Node. Acima de 5000 o dashboard e o CSV saíam calculados
+sobre parte do período, sem aviso — o mesmo tipo de bug do limite de 1000
+linhas do PostgREST, só que mais adiante. Num RU cheio, um relatório de
+semestre passaria do teto.
+
+**Dashboard: agrega no Postgres.** A RPC `evaluation_report_facts`
+(`sql/024`) devolve só somas e contagens por grupo (refeição, pergunta,
+opção, motivo, dia); a divisão, o arredondamento e o formato final
+continuam no backend (`finalizeReport` em `evaluation-rules.ts`). A
+resposta de `GET /evaluations/report` não mudou, então o frontend do
+dashboard ficou igual. Sem teto: o banco soma quantas avaliações houver.
+
+**Por que as somas no SQL e o resto no JS.** Dá para validar uma contra a
+outra. `factsFromRows` calcula em JS as mesmas somas a partir das linhas —
+é a referência executável da RPC, e os testes de regra do relatório passam
+por ela (`buildReport = finalizeReport(factsFromRows(...))`). Antes de
+subir, a RPC foi conferida contra o JS nos dados de produção (1.602
+avaliações, 7 combinações de filtro, cada número com tolerância de 0,0001):
+iguais em tudo. A conferência ficou no repositório:
+
+```
+npm run compare-report -w backend -- 2026-08-01 2026-11-30
+```
+
+Mudou uma métrica? Mudar os dois lados e rodar o comando num banco.
+
+Uma diferença deliberada em relação à versão antiga: quando dois motivos
+empatam como "mais citado" numa refeição crítica, ganha o de rótulo menor
+em ordem alfabética (antes ganhava o que aparecia primeiro nas linhas, uma
+ordem que dependia da consulta).
+
+**Histórico, Denúncias e CSV: avisam.** Esses precisam das linhas, então
+continuam com o teto de 5000 — mas agora a API diz quando cortou:
+`GET /evaluations` devolve `{ items, truncated }` e o CSV vem com o
+cabeçalho `X-Truncated: true` (exposto no CORS). O painel mostra o aviso
+"encurte o período" em vez de exibir uma parte como se fosse tudo. Para
+saber se cortou, a consulta pede uma linha além do teto.
+
+`questionId` e `reasonId` nos filtros agora precisam ser uuid (400 se não
+forem): vão para a RPC, numa coluna uuid.

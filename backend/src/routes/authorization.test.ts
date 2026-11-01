@@ -131,6 +131,34 @@ vi.mock('../lib/supabase', () => {
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
+// RPC do relatório (sql/024) num período sem avaliações
+const EMPTY_FACTS = {
+  total: 0,
+  withComment: 0,
+  answersTotal: 0,
+  withAttachments: 0,
+  attachments: 0,
+  sameDay: 0,
+  indexSum: 0,
+  indexN: 0,
+  treatment: {
+    reports: 0,
+    recebida: 0,
+    em_apuracao: 0,
+    resolvida: 0,
+    withAttachments: 0,
+    resolutionCount: 0,
+    resolutionDaysSum: 0,
+    resolvedWithinSla: 0,
+    open: 0,
+    openOverSla: 0,
+    oldestOpenDays: null,
+  },
+  slots: [],
+  questions: [],
+  dayQuestions: [],
+};
+
 function call(method: Method, path: string) {
   return request(app)[method](path);
 }
@@ -308,7 +336,9 @@ beforeEach(() => {
   mocks.rpc.mockImplementation((fn: string) =>
     fn === 'check_and_increment_daily_limit'
       ? Promise.resolve({ data: true, error: null })
-      : Promise.resolve({ data: 'avaliacao-1', error: null })
+      : fn === 'evaluation_report_facts'
+        ? Promise.resolve({ data: EMPTY_FACTS, error: null })
+        : Promise.resolve({ data: 'avaliacao-1', error: null })
   );
   for (const fn of [mocks.storageFrom, mocks.upload, mocks.remove, mocks.createSignedUrls]) {
     fn.mockReset();
@@ -1179,7 +1209,8 @@ describe('usuário logado com papel "admin"', () => {
       'Bearer token-valido'
     );
     expect(res.status).toBe(200);
-    expect(res.body[0].attachments).toEqual([
+    expect(res.body.truncated).toBe(false);
+    expect(res.body.items[0].attachments).toEqual([
       {
         id: 'a1',
         url: 'https://assinada.example/x.jpg?token=1',
@@ -1640,7 +1671,7 @@ describe('usuário logado com papel "admin"', () => {
 
       const res = await auth(call('get', '/evaluations'));
       expect(res.status).toBe(200);
-      expect(res.body[0].treatment).toEqual({
+      expect(res.body.items[0].treatment).toEqual({
         status: 'recebida',
         note: null,
         updatedAt: null,
@@ -1652,7 +1683,7 @@ describe('usuário logado com papel "admin"', () => {
         firstActionAt: null,
         resolvedAt: null,
       });
-      expect(res.body[1].treatment).toBeNull();
+      expect(res.body.items[1].treatment).toBeNull();
       expect(JSON.stringify(res.body)).not.toContain('treatment_status');
       expect(JSON.stringify(res.body)).not.toContain('report_assignee');
     });

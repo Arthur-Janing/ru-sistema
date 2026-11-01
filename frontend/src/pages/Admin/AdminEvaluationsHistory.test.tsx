@@ -18,7 +18,11 @@ const patch = vi.fn();
 vi.mock('../../lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/api')>()),
   api: {
-    get: (...args: unknown[]) => get(...args),
+    // os testes dão a lista de avaliações; a API embrulha em { items, truncated }
+    get: async (...args: unknown[]) => {
+      const result = await get(...args);
+      return Array.isArray(result) ? { items: result, truncated: false } : result;
+    },
     patch: (...args: unknown[]) => patch(...args),
   },
 }));
@@ -47,6 +51,24 @@ function renderHistory(questions: Question[] = []) {
     />
   );
 }
+
+describe('AdminEvaluationsHistory — período maior que o teto da lista', () => {
+  beforeEach(() => get.mockReset());
+  afterEach(cleanup);
+
+  it('avisa que a lista mostra só as mais recentes, em vez de cortar calado', async () => {
+    get.mockResolvedValue({ items: [row()], truncated: true });
+    renderHistory();
+    expect(await screen.findByText(/mais de 5\.000 avaliações/)).toBeTruthy();
+  });
+
+  it('sem corte, sem aviso', async () => {
+    get.mockResolvedValue([row()]);
+    renderHistory();
+    await screen.findAllByText(/almoço/i);
+    expect(screen.queryByText(/mais de 5\.000 avaliações/)).toBeNull();
+  });
+});
 
 describe('AdminEvaluationsHistory — imagens anexadas', () => {
   beforeEach(() => get.mockReset());

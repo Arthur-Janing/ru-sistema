@@ -252,6 +252,13 @@ export interface ReportEvent {
 }
 
 // Linha de GET /evaluations (histórico)
+// GET /evaluations: truncated = o período passou do teto de linhas e a lista
+// traz só as mais recentes (o painel avisa)
+export interface EvaluationListResponse {
+  items: EvaluationRow[];
+  truncated: boolean;
+}
+
 export interface EvaluationRow {
   id: string;
   meal_date: string;
