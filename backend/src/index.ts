@@ -7,6 +7,7 @@ import { evaluationsRouter } from './routes/evaluations';
 import { questionsRouter } from './routes/questions';
 import { answerTypesRouter } from './routes/answer-types';
 import { notificationsRouter } from './routes/notifications';
+import { auditLogRouter } from './routes/audit-log';
 import { securityHeaders } from './middleware/securityHeaders';
 
 const app = express();
@@ -51,6 +52,7 @@ app.use('/evaluations', evaluationsRouter);
 app.use('/questions', questionsRouter);
 app.use('/answer-types', answerTypesRouter);
 app.use('/notifications', notificationsRouter);
+app.use('/audit-log', auditLogRouter);
 
 // Rota inexistente: JSON como o resto da API, não a página HTML padrão.
 app.use((_req, res) => {

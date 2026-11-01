@@ -75,6 +75,27 @@ describe('AdminUsers', () => {
   });
   afterEach(cleanup);
 
+  it('super admin tem selo e papel fixo (só muda por SQL — sql/023)', async () => {
+    const chefe: AdminUser = {
+      id: 'u-chefe',
+      name: 'Chefe Super',
+      email: 'chefe@ufsc.br',
+      role: 'admin',
+      invitePending: false,
+      permissions: eu.permissions,
+      isSuperAdmin: true,
+    };
+    get.mockResolvedValue([eu, chefe, ativo]);
+    render(<AdminUsers />);
+
+    const row = rowOf(await screen.findByText('Chefe Super').then((el) => el.textContent!));
+    expect(within(row).getByText('Super admin')).toBeTruthy();
+    expect(within(row).getByText('Papel fixo (super admin)')).toBeTruthy();
+    expect(within(row).queryByRole('combobox')).toBeNull();
+    // admin comum continua com o seletor de papel
+    expect(within(rowOf('Fulana Ativa')).getByRole('combobox')).toBeTruthy();
+  });
+
   it('mostra quem tem convite pendente e conta só as contas ativas', async () => {
     render(<AdminUsers />);
 

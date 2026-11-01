@@ -22,6 +22,7 @@ vi.mock('./AdminDashboard', () => ({ AdminDashboard: () => <p>conteúdo dashboar
 vi.mock('./AdminMenuManager', () => ({ AdminMenuManager: () => <p>conteúdo cardápio</p> }));
 vi.mock('./AdminNotifications', () => ({ AdminNotifications: () => <p>conteúdo avisos</p> }));
 vi.mock('./AdminUsers', () => ({ AdminUsers: () => <p>conteúdo usuários</p> }));
+vi.mock('./AdminAuditLog', () => ({ AdminAuditLog: () => <p>conteúdo logs</p> }));
 
 const ALL: AdminPermission[] = [
   'dashboard',
@@ -32,8 +33,8 @@ const ALL: AdminPermission[] = [
   'avisos',
 ];
 
-function as(role: Profile['role'], permissions: AdminPermission[]) {
-  currentUser = { id: 'u-1', name: 'Ana', role, permissions };
+function as(role: Profile['role'], permissions: AdminPermission[], isSuperAdmin = false) {
+  currentUser = { id: 'u-1', name: 'Ana', role, permissions, isSuperAdmin };
 }
 
 function tabNames() {
@@ -63,6 +64,28 @@ describe('AdminPage — abas por papel', () => {
       'Avisos',
       'Usuários',
     ]);
+  });
+
+  it('admin comum não vê a aba Logs', () => {
+    as('admin', ALL);
+    render(<AdminPage />);
+    expect(tabNames()).not.toContain('Logs');
+  });
+
+  it('super admin vê também a aba Logs', async () => {
+    as('admin', ALL, true);
+    render(<AdminPage />);
+
+    expect(tabNames()).toContain('Logs');
+    expect(screen.getByText('Super admin')).toBeTruthy();
+    screen.getByRole('button', { name: /Logs/ }).click();
+    expect(await screen.findByText('conteúdo logs')).toBeTruthy();
+  });
+
+  it('marcação de super admin sem papel admin não mostra Logs', () => {
+    as('nutricionista', ['cardapio'], true);
+    render(<AdminPage />);
+    expect(tabNames()).toEqual(['Cardápio']);
   });
 
   it('nutricionista vê só as abas liberadas e abre na primeira', () => {
