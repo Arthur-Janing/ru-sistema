@@ -110,7 +110,8 @@ modernos + mobile).
 ```
 auth.users  { id, email, ... }  -- gerenciado pelo Supabase Auth, não recriar
 Profile     { id (= auth.users.id), name, role: 'admin' | 'nutricionista' | 'usuario',
-              permissions text[] (abas liberadas p/ nutricionista), createdAt }
+              permissions text[] (abas liberadas p/ nutricionista),
+              isSuperAdmin (só por SQL; vê a aba Logs), createdAt }
 MenuEntry   { id, date, meal: 'cafe' | 'almoco' | 'jantar', mainDish, sides, dessert,
               nutritionInfo? (jsonb), createdById (-> Profile.id), updatedAt }
 AnswerType  { id, code (estável), name, position }   -- tipo de resposta (escala),
@@ -134,6 +135,9 @@ Notification { id, title, body, priority: 'normal' | 'importante',
               createdAt, pushSent, pushFailed }   -- aviso enviado pelo admin
 PushSubscription { id, endpoint (único), p256dh, auth }
               -- aparelho inscrito p/ push, sem identidade (RF14)
+AdminAuditLog { id, actorId, actorName, action, targetId?, details (jsonb), createdAt }
+              -- toda ação feita no painel (middleware audit() nas rotas);
+              lida só pelo super admin (GET /audit-log)
 ```
 
 ## Identidade visual (herdada do protótipo + camada institucional UFSC)

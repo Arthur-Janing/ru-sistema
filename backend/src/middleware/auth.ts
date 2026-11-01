@@ -49,7 +49,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
-    .select('name, role, permissions')
+    .select('name, role, permissions, is_super_admin')
     .eq('id', authData.user.id)
     .single();
 
@@ -71,6 +71,9 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     name: profile.name,
     role,
     permissions: effectivePermissions(role, profile.permissions),
+    // a 023 garante no banco que super admin é admin; conferir o papel aqui
+    // também é o que vale se alguém mexer no check
+    isSuperAdmin: role === 'admin' && profile.is_super_admin === true,
   };
 
   next();
@@ -95,6 +98,23 @@ export function requireRole(...roles: UserRole[]) {
 }
 
 export const requireAdmin = requireRole('admin');
+
+/**
+ * Exige o super admin (admin com profiles.is_super_admin — sql/023): a aba
+ * Logs, com o que todos os outros fizeram no painel. Usar depois de
+ * requireAuth: requireAuth, requireSuperAdmin
+ */
+export function requireSuperAdmin(req: Request, res: Response, next: NextFunction) {
+  if (!req.user) {
+    return res.status(401).json({ error: 'Não autenticado' });
+  }
+
+  if (!req.user.isSuperAdmin) {
+    return res.status(403).json({ error: 'Acesso restrito ao super admin' });
+  }
+
+  next();
+}
 
 export function hasPermission(user: Request['user'], ...permissions: AdminPermission[]): boolean {
   return !!user && permissions.some((p) => user.permissions.includes(p));

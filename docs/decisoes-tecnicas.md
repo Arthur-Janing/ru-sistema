@@ -1120,9 +1120,10 @@ no-store` (resposta com dado de avaliação ou de conta não fica em cache de
 
 **5. Registro das ações de admin (`admin_audit_log`, `sql/021`).** Convite
 enviado, convite cancelado e mudança de papel ficam registrados com quem
-fez, em quem e quando (`backend/src/services/audit.service.ts`). Por
-enquanto sem tela — consulta pelo SQL Editor. O registro é "melhor
-esforço": se a gravação falhar, a ação acontece e o erro vai para o log.
+fez, em quem e quando (`backend/src/services/audit.service.ts`). O registro
+é "melhor esforço": se a gravação falhar, a ação acontece e o erro vai para
+o log. Desde a 023 a tabela recebe toda ação do painel e tem tela — ver
+"Super admin e log do painel" abaixo.
 
 **6. Dependências.**
 
@@ -1150,3 +1151,68 @@ de levar sessões e tokens do Supabase Auth e é criptografado quando o secret
 
 **O que só a equipe faz (painel do Supabase e do GitHub):** ver
 [checklist-deploy.md](checklist-deploy.md), seção 11.
+
+## Super admin e log do painel (RF12, RNF Segurança)
+
+**O que é.** A aba **Logs** do painel mostra tudo o que foi feito nele —
+cardápio, perguntas e motivos, tipos de resposta, avisos, tratamento de
+denúncias, usuários (convites, papéis, abas) e exportações de CSV — com
+quem fez, quando, o alvo e o que foi enviado. Só o **super admin** vê.
+
+**Super admin = admin com uma marcação, não um quarto papel.** A coluna
+`profiles.is_super_admin` (`sql/023`) só muda por SQL; não existe rota para
+ela. Assim:
+
+- nenhum admin consegue se promover a super admin nem tirar a marcação de
+  outro pela tela Usuários (o mesmo raciocínio de a aba Usuários nunca ser
+  liberável para a nutricionista);
+- todo o resto do sistema continua checando `role = 'admin'` sem mudança —
+  um papel novo obrigaria a revisar cada `requireAdmin` e cada RPC;
+- o check `profiles_super_admin_is_admin_check` garante no banco que super
+  admin é sempre admin: rebaixar a conta pela tela Usuários esbarra nele e o
+  backend responde 409. O middleware também confere `role === 'admin'`
+  antes de ler a marcação.
+
+Quem é auditado (o admin comum) não lê nem filtra a própria trilha. Para
+marcar alguém, no SQL Editor:
+
+```sql
+update public.profiles set is_super_admin = true
+where id = (select id from auth.users where email = '<e-mail>');
+```
+
+**Como grava: middleware na rota, não chamada em cada controller.** Cada
+rota de escrita do painel declara `audit('<ação>')` depois de
+`requirePermission` (`backend/src/middleware/audit.ts`). O middleware só
+grava quando a resposta dá certo (status < 400), com o id da URL (ou o id
+criado, que volta na resposta) como alvo e o body/query como detalhes —
+campos com cara de senha ou token saem como `[omitido]`. Ações de usuários
+continuam gravadas pelo `auth.service.ts`, com detalhes próprios.
+
+- **Por que antes de a resposta sair.** O middleware segura o `res.end` até
+  o insert terminar. Na Vercel a função pode ser congelada assim que a
+  resposta é enviada, e um insert disparado "depois" se perderia sem erro.
+  Custa um insert a mais (~dezenas de ms) por escrita do painel, nunca nas
+  rotas públicas.
+- **Por que não esquece rota nova.** `backend/src/routes/audit.test.ts`
+  percorre os routers e falha se aparecer rota de escrita sem `audit()` que
+  não esteja na lista de exceções (com o motivo de cada uma). Os testes de
+  autorização conferem que cada escrita do painel grava de verdade em
+  `admin_audit_log`.
+
+**O que fica de fora, de propósito.**
+
+- Avaliações e inscrições de push: são anônimas (RF14). Gravar quem
+  avaliou, ou IP e horário de cada envio, permitiria cruzar com
+  `evaluations.created_at` e identificar a pessoa.
+- Login, logout e troca de senha: foi escolha do escopo desta entrega (só
+  ações no painel). O log de auditoria do Supabase Auth não grava mais em
+  `auth.audit_log_entries` neste projeto (a tabela está vazia), então hoje
+  essas ações não ficam registradas em lugar nenhum consultável pelo
+  backend — se precisar, é um `recordAudit` em `auth.service.ts`.
+- Leituras comuns (listas, dashboard). A exportação de CSV entra porque
+  tira dados do sistema.
+
+**Nome de quem fez.** O log mostra o nome atual da conta (join com
+`profiles`) e, se a conta tiver sido apagada, o `actor_name` gravado na
+hora pelo middleware.

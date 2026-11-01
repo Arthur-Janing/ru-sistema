@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as answerTypesController from '../controllers/answer-types.controller';
 import { requireAuth, requirePermission } from '../middleware/auth';
+import { audit } from '../middleware/audit';
 
 export const answerTypesRouter = Router();
 
@@ -17,9 +18,17 @@ answerTypesRouter.get(
 );
 
 answerTypesRouter.use(requirePermission('perguntas'));
-answerTypesRouter.post('/', answerTypesController.create);
-answerTypesRouter.patch('/options/:optionId', answerTypesController.updateOption);
-answerTypesRouter.delete('/options/:optionId', answerTypesController.removeOption);
-answerTypesRouter.patch('/:id', answerTypesController.update);
-answerTypesRouter.delete('/:id', answerTypesController.remove);
-answerTypesRouter.post('/:id/options', answerTypesController.createOption);
+answerTypesRouter.post('/', audit('tipo_resposta_criado'), answerTypesController.create);
+answerTypesRouter.patch(
+  '/options/:optionId',
+  audit('opcao_alterada'),
+  answerTypesController.updateOption
+);
+answerTypesRouter.delete(
+  '/options/:optionId',
+  audit('opcao_removida'),
+  answerTypesController.removeOption
+);
+answerTypesRouter.patch('/:id', audit('tipo_resposta_alterado'), answerTypesController.update);
+answerTypesRouter.delete('/:id', audit('tipo_resposta_removido'), answerTypesController.remove);
+answerTypesRouter.post('/:id/options', audit('opcao_criada'), answerTypesController.createOption);

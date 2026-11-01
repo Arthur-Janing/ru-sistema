@@ -26,6 +26,9 @@ export interface AuthenticatedUser {
   // abas que este usuário pode usar: admin = todas, nutricionista = as
   // liberadas pelo admin, usuario = nenhuma
   permissions: AdminPermission[];
+  // admin que também vê a aba Logs (profiles.is_super_admin, só muda por
+  // SQL — ver sql/023)
+  isSuperAdmin: boolean;
 }
 
 // Permissões efetivas a partir do que está gravado em profiles.

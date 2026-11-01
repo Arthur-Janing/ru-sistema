@@ -189,6 +189,7 @@ describe('inviteUser', () => {
       role: 'admin',
       invitePending: true,
       permissions: ['dashboard', 'historico', 'denuncias', 'perguntas', 'cardapio', 'avisos'],
+      isSuperAdmin: false,
     });
 
     expect(writes).toContainEqual([
