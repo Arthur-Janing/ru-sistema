@@ -45,6 +45,7 @@ import type {
 } from '../../types';
 import { EvaluationFiltersBar } from './EvaluationFiltersBar';
 import { ProductionPanel } from './ProductionPanel';
+import { CommentThemesPanel } from './CommentThemesPanel';
 import { filtersQuery, previousPeriod } from './filters';
 
 // Escala divergente do melhor ao pior: dois braços (verde / vermelho, cores
@@ -430,6 +431,8 @@ function DashboardBody({
       <MealsPanel report={report} target={target} />
 
       <DishesPanel report={report} target={target} />
+
+      <CommentThemesPanel filters={filters} />
 
       <ProductionPanel
         production={report.production ?? null}

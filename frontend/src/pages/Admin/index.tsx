@@ -26,6 +26,7 @@ import { AdminUsers } from './AdminUsers';
 import { AdminNotifications } from './AdminNotifications';
 import { AdminAuditLog } from './AdminAuditLog';
 import { AdminQrPoster } from './AdminQrPoster';
+import { AdminCommentThemes } from './AdminCommentThemes';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
 import { defaultFilters } from './filters';
 
@@ -250,12 +251,16 @@ export function AdminPage() {
         <AdminReports questions={questions} currentUser={{ id: user.id, name: user.name }} />
       )}
       {questions && answerTypes && tab === 'perguntas' && (
-        <AdminQuestions
-          questions={questions}
-          onQuestionsChange={setQuestions}
-          answerTypes={answerTypes}
-          onAnswerTypesChange={setAnswerTypes}
-        />
+        <div className="stack">
+          <AdminQuestions
+            questions={questions}
+            onQuestionsChange={setQuestions}
+            answerTypes={answerTypes}
+            onAnswerTypesChange={setAnswerTypes}
+          />
+          {/* RF08/RF09 — palavras-chave dos temas que o Dashboard mostra */}
+          <AdminCommentThemes />
+        </div>
       )}
       {tab === 'cardapio' && <AdminMenuManager />}
       {tab === 'avisos' && (
