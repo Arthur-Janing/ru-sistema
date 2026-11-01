@@ -1333,3 +1333,41 @@ no log do super admin (`denuncia_resposta_publica`).
 Não há push quando a denúncia é resolvida: ligar a inscrição de push do
 aparelho à denúncia criaria um elo entre um identificador de aparelho e a
 denúncia, o que o RF14 evita.
+
+## Refeições servidas e resto-ingesta (RF09–RF11)
+
+O dashboard cruzava prato com satisfação, mas faltavam dois números que a
+gestão de restaurante coletivo usa de verdade:
+
+- **Refeições servidas** → **taxa de participação real** (avaliações ÷
+  refeições servidas). Só entram na conta as refeições com o número de
+  servidas registrado, para não dividir avaliações de um dia por servidas
+  de outro.
+- **Peso distribuído e peso do resto** (o que volta no prato) → **índice
+  de resto-ingesta** (resto ÷ distribuído, em %) e **resto por pessoa**
+  (g). A referência usual em gestão de restaurante coletivo é de até 10%:
+  até ela o card fica verde; até 1,5× a referência, amarelo; acima, vermelho
+  (`REST_INDEX_LIMIT`, `types/production.ts`). Vale conferir o valor com a
+  nutricionista do RU.
+- **Sobra limpa** (produzido e não servido), opcional, por pessoa.
+
+**Entrada.** Cardápio → "Produção e resto": a grade da semana (7 dias × 3
+refeições), com o índice e o resto por pessoa calculados enquanto a pessoa
+digita; vírgula decimal aceita; salva só as refeições que mudaram, e apagar
+todos os campos de uma refeição apaga o registro. Tudo opcional: dá para
+começar só com as servidas. Quem registra é quem tem a aba Cardápio
+(`PUT /production`, auditado como `producao_registrada`); o banco recusa
+resto maior que o distribuído.
+
+**Dashboard.** O relatório ganhou `production` (`buildProductionReport`,
+`production-rules.ts`, regras puras com testes): os 4 números, o recorte
+por refeição e a tabela **pratos: resto × nota**, do maior resto para o
+menor, com o selo "nota baixa e muito resto" quando o índice passa da
+referência e a nota fica abaixo da meta — é o prato que pede revisão do
+cardápio. Sem registro no período, o painel explica onde registrar. Se a
+consulta da produção falhar, o dashboard sai sem esse bloco em vez de
+cair inteiro.
+
+A importação da catraca ficou de fora: o formato do arquivo da catraca do
+RU ainda não é conhecido. Quando for, é um parser que gera o mesmo `PUT
+/production`.

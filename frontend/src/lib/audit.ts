@@ -22,6 +22,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   cardapio_lote_salvo: 'Cardápio da semana salvo',
   cardapio_removido: 'Refeição removida',
   cardapio_config_alterada: 'Configurações do cardápio',
+  producao_registrada: 'Produção e resto registrados',
   pergunta_criada: 'Pergunta criada',
   pergunta_alterada: 'Pergunta alterada',
   motivo_criado: 'Motivo criado',
@@ -50,6 +51,7 @@ export const AUDIT_AREAS: { id: string; label: string; actions: AuditAction[] }[
       'cardapio_lote_salvo',
       'cardapio_removido',
       'cardapio_config_alterada',
+      'producao_registrada',
     ],
   },
   {
@@ -183,6 +185,11 @@ export function summarizeAudit(entry: AuditEntry): string {
         const last = formatDatePtBr(dates[dates.length - 1]).slice(0, 5);
         parts.push(first === last ? first : `${first} a ${last}`);
       }
+      break;
+    }
+    case 'producao_registrada': {
+      const entries = Array.isArray(body.entries) ? body.entries.length : 0;
+      if (entries) parts.push(`${entries} ${entries === 1 ? 'refeição' : 'refeições'}`);
       break;
     }
     case 'pergunta_criada':

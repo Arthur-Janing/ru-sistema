@@ -98,6 +98,7 @@ export type AuditAction =
   | 'cardapio_lote_salvo'
   | 'cardapio_removido'
   | 'cardapio_config_alterada'
+  | 'producao_registrada'
   | 'pergunta_criada'
   | 'pergunta_alterada'
   | 'motivo_criado'
@@ -414,6 +415,49 @@ export interface EvaluationReport {
     sameDay: number;
     answersPerEvaluation: number | null;
   };
+  // refeições servidas e resto-ingesta (sql/026); null sem registro no período
+  production?: ProductionReport | null;
+}
+
+// ---------- Produção e resto-ingesta (backend/src/types/production.ts) ----------
+
+export interface MealProduction {
+  date: string;
+  meal: Meal;
+  servedCount: number | null;
+  distributedKg: number | null;
+  leftoverKg: number | null;
+  surplusKg: number | null;
+}
+
+export interface ProductionReport {
+  slots: number;
+  served: number;
+  participation: { evaluations: number; served: number; rate: number | null } | null;
+  rest: {
+    distributedKg: number;
+    leftoverKg: number;
+    index: number | null;
+    perCapitaG: number | null;
+  } | null;
+  surplus: { kg: number; perCapitaG: number | null } | null;
+  byMeal: {
+    meal: Meal;
+    served: number;
+    participationRate: number | null;
+    restIndex: number | null;
+  }[];
+  dishes: {
+    mainDish: string;
+    slots: number;
+    restIndex: number | null;
+    leftoverPerCapitaG: number | null;
+    average: number | null;
+    answered: number;
+    negatives: number;
+  }[];
+  // referência do índice de resto-ingesta (%)
+  restLimit: number;
 }
 
 // ---------- Notificações (RF15 — backend/src/types/notification.ts) ----------
