@@ -10,7 +10,8 @@
     "start": "node dist/index.js",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "compare-report": "tsx --env-file=.env scripts/compare-report.ts"
   },
   "keywords": [],
   "author": "",

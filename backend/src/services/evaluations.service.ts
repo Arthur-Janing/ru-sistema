@@ -13,6 +13,7 @@ import {
   REPORT_TREATMENT_LABELS,
   ReportEvent,
   ReportEventKind,
+  ReportFacts,
   ReportTreatment,
   ReportUpdate,
 } from '../types/evaluation';
@@ -22,7 +23,13 @@ import { buildCsv } from '../utils/csv';
 import { addDays, todayInRuTimeZone } from '../utils/dates';
 import { dedupeKey, ipHashKey } from '../utils/dedupe';
 import { ServiceError } from '../utils/service-error';
-import { buildReport, filterEvaluations, validateSubmission } from './evaluation-rules';
+import {
+  filterEvaluations,
+  finalizeReport,
+  REPORT_SLA_DAYS,
+  reportQuestions,
+  validateSubmission,
+} from './evaluation-rules';
 import * as questionsService from './questions.service';
 
 // Código do Postgres para violação de unique — aqui, a mesma pessoa
@@ -43,20 +50,24 @@ const PAGE_SIZE = 1000;
 type PageResult = PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>;
 
 // Junta as páginas de uma consulta (montada de novo a cada página com o
-// intervalo .range(from, to)) até a última ou até MAX_ROWS.
+// intervalo .range(from, to)) até a última ou até MAX_ROWS. Pede uma linha
+// a mais que o teto só para saber se sobrou algo: truncated = true quando o
+// período tem mais que MAX_ROWS linhas (o painel avisa em vez de mostrar
+// uma parte calado). O relatório não passa por aqui: agrega no banco.
 async function fetchAllPages(
   page: (from: number, to: number) => PageResult
-): Promise<{ data: unknown[]; error: { message: string } | null }> {
+): Promise<{ data: unknown[]; truncated: boolean; error: { message: string } | null }> {
   const rows: unknown[] = [];
-  for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE) {
-    const to = Math.min(from + PAGE_SIZE, MAX_ROWS) - 1;
+  for (let from = 0; from <= MAX_ROWS; from += PAGE_SIZE) {
+    const to = Math.min(from + PAGE_SIZE, MAX_ROWS + 1) - 1;
     const { data, error } = await page(from, to);
-    if (error) return { data: rows, error };
+    if (error) return { data: rows, truncated: false, error };
     const items = data ?? [];
     rows.push(...items);
     if (items.length < to - from + 1) break;
   }
-  return { data: rows, error: null };
+  const truncated = rows.length > MAX_ROWS;
+  return { data: truncated ? rows.slice(0, MAX_ROWS) : rows, truncated, error: null };
 }
 
 // Bucket PRIVADO do Supabase Storage (sql/009): imagens só saem por URL
@@ -314,8 +325,10 @@ function toAnsweredOption(embed: RawAnswer['answer_options']): AnsweredOption | 
   return option ? { ...option, score: Number(option.score) } : null;
 }
 
-async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationRow[]> {
-  const { data, error } = await fetchAllPages((from, to) => {
+async function fetchEvaluations(
+  filters: EvaluationFilters
+): Promise<{ rows: EvaluationRow[]; truncated: boolean }> {
+  const { data, truncated, error } = await fetchAllPages((from, to) => {
     let query = supabase
       .from('evaluations')
       .select(
@@ -361,7 +374,7 @@ async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationR
       option: toAnsweredOption(answer_options),
     })),
   }));
-  return filterEvaluations(rows, filters);
+  return { rows: filterEvaluations(rows, filters), truncated };
 }
 
 // RF10/RF16 — histórico filtrável (período, refeição, pergunta, motivo,
@@ -369,8 +382,10 @@ async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationR
 // Cada imagem ganha duas URLs: "url" (exibição inline, pro thumbnail) e
 // "downloadUrl" (mesmo arquivo, com Content-Disposition: attachment — a
 // CIAE pediu que a foto possa ser baixada, não só vista na tela).
-export async function listEvaluations(filters: EvaluationFilters): Promise<EvaluationListItem[]> {
-  const rows = await fetchEvaluations(filters);
+export async function listEvaluations(
+  filters: EvaluationFilters
+): Promise<{ items: EvaluationListItem[]; truncated: boolean }> {
+  const { rows, truncated } = await fetchEvaluations(filters);
   const paths = rows.flatMap((row) =>
     (row.evaluation_attachments ?? []).map((a) => a.storage_path)
   );
@@ -398,7 +413,7 @@ export async function listEvaluations(filters: EvaluationFilters): Promise<Evalu
     }
   }
 
-  return rows.map((row) => ({
+  const items = rows.map((row) => ({
     id: row.id,
     meal_date: row.meal_date,
     meal: row.meal,
@@ -413,6 +428,7 @@ export async function listEvaluations(filters: EvaluationFilters): Promise<Evalu
       downloadUrl: downloadUrls.get(a.storage_path) ?? null,
     })),
   }));
+  return { items, truncated };
 }
 
 // Código do Postgres das exceções da RPC update_report (sql/019).
@@ -584,17 +600,52 @@ async function fetchMenuDishes(filters: EvaluationFilters): Promise<MenuDish[]> 
   return data as MenuDish[];
 }
 
+// Somas e contagens do período, agregadas no Postgres (RPC
+// evaluation_report_facts, sql/024) — sem baixar as avaliações nem parar
+// num teto de linhas.
+async function fetchReportFacts(
+  filters: EvaluationFilters,
+  questions: Question[],
+  now: Date
+): Promise<ReportFacts> {
+  const { focus, overall, dish } = reportQuestions(questions, filters);
+  const { data, error } = await supabase.rpc('evaluation_report_facts', {
+    p_from: filters.from,
+    p_to: filters.to,
+    p_meal: filters.meal ?? null,
+    p_comment_kind: filters.commentKind ?? null,
+    p_treatment_status: filters.treatmentStatus ?? null,
+    p_question_id: filters.questionId ?? null,
+    p_reason_id: filters.reasonId ?? null,
+    p_focus_id: focus?.id ?? null,
+    p_dish_question_id: dish?.id ?? null,
+    p_overall_id: overall?.id ?? null,
+    p_now: now.toISOString(),
+    p_sla_days: REPORT_SLA_DAYS,
+  });
+
+  if (error || !data) {
+    console.error('Erro ao agregar o relatório:', error);
+    throw new ServiceError(500, 'Não foi possível montar o relatório');
+  }
+  return data as ReportFacts;
+}
+
 // RF09/RF11 — indicadores, recorrências de motivos, série diária e os
 // recortes por refeição, dia da semana e prato do cardápio.
 export async function getReport(filters: EvaluationFilters): Promise<EvaluationReport> {
-  const [rows, questions, menu, settings] = await Promise.all([
-    fetchEvaluations(filters),
+  const now = new Date();
+  const [questions, menu, settings] = await Promise.all([
     questionsService.listQuestions(false),
     fetchMenuDishes(filters),
     questionsService.getSettings(),
   ]);
+  const facts = await fetchReportFacts(filters, questions, now);
 
-  return buildReport(rows, questions, filters, menu, { target: settings.satisfactionTarget });
+  return finalizeReport(facts, questions, filters, menu, {
+    target: settings.satisfactionTarget,
+    now,
+  });
 }
 
 // RF13 — CSV em formato "longo": uma linha por resposta, com os textos já
@@ -606,7 +657,7 @@ function reportProtocol(number: number) {
 }
 
 export async function exportCsv(filters: EvaluationFilters) {
-  const [rows, questions] = await Promise.all([
+  const [{ rows, truncated }, questions] = await Promise.all([
     fetchEvaluations(filters),
     questionsService.listQuestions(false),
   ]);
@@ -677,5 +728,7 @@ export async function exportCsv(filters: EvaluationFilters) {
   return {
     csv: buildCsv(columns, lines),
     filename: `avaliacoes-${filters.from}-a-${filters.to}.csv`,
+    // mais avaliações no período do que o teto: o painel avisa (X-Truncated)
+    truncated,
   };
 }

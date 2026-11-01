@@ -368,3 +368,63 @@ export interface EvaluationReport {
     answersPerEvaluation: number | null;
   };
 }
+
+// Somas e contagens do relatório, por grupo — o que a RPC
+// evaluation_report_facts (sql/024) devolve e factsFromRows
+// (evaluation-rules.ts) reproduz em JS. finalizeReport divide, arredonda e
+// monta o EvaluationReport a partir daqui.
+export interface AccumulatorFacts {
+  answered: number;
+  sum: number;
+  negatives: number;
+}
+
+export interface SlotFacts {
+  date: string;
+  meal: Meal;
+  evaluations: number;
+  indexSum: number;
+  indexN: number;
+  // pergunta foco dos recortes e pergunta do ranking de pratos
+  focus: AccumulatorFacts;
+  dish: AccumulatorFacts;
+  topReason: { label: string; count: number } | null;
+}
+
+export interface QuestionFacts {
+  questionId: string;
+  // opções escolhidas (a que valia quando a pessoa respondeu), com contagem
+  options: (AnsweredOption & { count: number; sum: number })[];
+  // motivos da própria pergunta citados em respostas negativas
+  reasons: { id: string; count: number }[];
+  // pares (score da dimensão, score da experiência geral) e o Pearson bruto
+  pairs: number;
+  correlation: number | null;
+}
+
+export interface ReportFacts {
+  total: number;
+  withComment: number;
+  answersTotal: number;
+  withAttachments: number;
+  attachments: number;
+  sameDay: number;
+  indexSum: number;
+  indexN: number;
+  treatment: {
+    reports: number;
+    recebida: number;
+    em_apuracao: number;
+    resolvida: number;
+    withAttachments: number;
+    resolutionCount: number;
+    resolutionDaysSum: number;
+    resolvedWithinSla: number;
+    open: number;
+    openOverSla: number;
+    oldestOpenDays: number | null;
+  };
+  slots: SlotFacts[];
+  questions: QuestionFacts[];
+  dayQuestions: { date: string; questionId: string; sum: number; n: number }[];
+}
