@@ -2878,6 +2878,8 @@ details > summary {
     margin: 0;
     padding: 0;
     overflow: visible;
+    /* com todas as abas (super admin: 9) não cabe numa linha até ~1400px */
+    flex-wrap: wrap;
   }
 
   .admin-tabs__tab {
@@ -5267,4 +5269,61 @@ fieldset.flag-fields:disabled {
 
 .themes-editor__input {
   flex: 1 1 18rem;
+}
+
+/* ---------- Relatório mensal (RF10) ---------- */
+
+.report-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.report-notice > span {
+  flex: 1 1 14rem;
+}
+
+.monthly__page {
+  padding: var(--space-5);
+  border: 1px solid var(--color-steel);
+  border-radius: var(--radius-md);
+  background: var(--color-panel);
+}
+
+.monthly__head h2 {
+  margin: var(--space-1) 0;
+}
+
+.monthly__highlights {
+  margin: 0;
+  padding-left: var(--space-4);
+  display: grid;
+  gap: var(--space-1);
+}
+
+.monthly__columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--space-4);
+}
+
+.monthly__list {
+  margin: 0;
+  padding-left: var(--space-4);
+  display: grid;
+  gap: var(--space-1);
+}
+
+.monthly__delta {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--color-ink-soft);
+}
+
+@media print {
+  .monthly__page {
+    padding: 0;
+    border: none;
+  }
 }
