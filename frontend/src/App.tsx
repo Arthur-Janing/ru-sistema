@@ -15,6 +15,7 @@ import { useNotifications } from './hooks/useNotifications';
 import { useInstallPrompt } from './hooks/useInstallPrompt';
 import { useAuth } from './hooks/useAuth';
 import { initials } from './lib/text';
+import { isMealLink, type MealLink } from './lib/evaluation';
 
 export type Tab = 'cardapio' | 'avaliar' | 'recarga' | 'admin';
 
@@ -76,7 +77,27 @@ function getInitialTab(): Tab {
   return TABS.includes(aba as Tab) ? (aba as Tab) : 'cardapio';
 }
 
+// RF05 — o cartaz com QR code do RU abre /?aba=avaliar&refeicao=agora (ou
+// cafe/almoco/jantar): o Avaliar já vem com a refeição marcada. Lido uma vez
+// e tirado da URL, como a aba.
+function getInitialMealLink(): MealLink | null {
+  const params = new URLSearchParams(window.location.search);
+  const refeicao = params.get('refeicao');
+  if (refeicao === null) return null;
+
+  params.delete('refeicao');
+  const query = params.toString();
+  window.history.replaceState(
+    null,
+    '',
+    window.location.pathname + (query ? `?${query}` : '') + window.location.hash
+  );
+  return isMealLink(refeicao) ? refeicao : null;
+}
+
 export default function App() {
+  // antes de getInitialTab: as duas tiram o próprio parâmetro da URL
+  const [initialMeal] = useState<MealLink | null>(getInitialMealLink);
   const [tab, setTab] = useState<Tab>(getInitialTab);
   const [passwordLink, setPasswordLink] = useState<PasswordLink | null>(getPasswordLinkFromHash);
   const [recoveryLinkFailed, setRecoveryLinkFailed] = useState(hasRecoveryErrorInHash);
@@ -183,7 +204,7 @@ export default function App() {
 
         <main id="conteudo" className="appmain">
           {tab === 'cardapio' && <CardapioPage />}
-          {tab === 'avaliar' && <AvaliarPage />}
+          {tab === 'avaliar' && <AvaliarPage initialMeal={initialMeal} />}
           {tab === 'recarga' && <RecargaPage onNavigate={setTab} />}
           {tab === 'admin' && <AdminPage />}
         </main>

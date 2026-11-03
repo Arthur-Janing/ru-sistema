@@ -1,13 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CircleCheckBig, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheckBig, Copy, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
-import { getDeviceId, isNegativeAnswer, type MealOption } from '../../lib/evaluation';
+import {
+  getDeviceId,
+  isNegativeAnswer,
+  mealFromLink,
+  type MealLink,
+  type MealOption,
+} from '../../lib/evaluation';
 import type { PreparedImage } from '../../lib/images';
-import type { CommentKind, EvaluationForm, Question } from '../../types';
+import { saveCode } from '../../lib/trackingCodes';
+import type { CommentKind, EvaluationCreated, EvaluationForm, Question } from '../../types';
 import { FinalNote } from './FinalNote';
+import { ImprovementsWall } from './ImprovementsWall';
 import { MealPicker } from './MealPicker';
 import { emptyAnswer, REPORT_MIN, type AnswerDraft } from './draft';
 import { QuestionField } from './QuestionField';
+import { ReportTracker } from './ReportTracker';
 
 type Errors = {
   meal?: string;
@@ -90,13 +99,19 @@ function StepHead({
 // RF08 Comentários / RF14 Pesquisa Anônima — avaliação por dimensões em
 // poucos toques, pensada para abrir pelo QR Code no RU. Três passos
 // numerados: refeição, perguntas (com progresso) e comentário/denúncia.
-export function AvaliarPage() {
+// initialMeal: refeição do link do cartaz (?refeicao=agora|cafe|almoco|jantar)
+// — já vem marcada no passo 1, e a pessoa pode trocar.
+export function AvaliarPage({ initialMeal }: { initialMeal?: MealLink | null } = {}) {
   const [form, setForm] = useState<EvaluationForm | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [meal, setMeal] = useState<MealOption | null>(null);
   const [answers, setAnswers] = useState<Record<string, AnswerDraft>>({});
   const [note, setNote] = useState<Note>(emptyNote);
   const [sentReport, setSentReport] = useState(false);
+  // código para acompanhar a denúncia (undefined = não é denúncia; null =
+  // a denúncia foi registrada, mas o código não pôde ser gravado)
+  const [trackingCode, setTrackingCode] = useState<string | null | undefined>();
+  const [copied, setCopied] = useState(false);
   const [errors, setErrors] = useState<Errors | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -109,7 +124,11 @@ export function AvaliarPage() {
     api
       .get<EvaluationForm>('/evaluations/form', { auth: false })
       .then((data) => {
-        if (!cancelled) setForm(data);
+        if (cancelled) return;
+        setForm(data);
+        if (initialMeal) {
+          setMeal(mealFromLink(initialMeal, data.today, new Date().getHours(), data.retroDays));
+        }
       })
       .catch((err) => {
         if (!cancelled) {
@@ -121,7 +140,7 @@ export function AvaliarPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialMeal]);
 
   function updateAnswer(questionId: string, answer: AnswerDraft) {
     setAnswers((current) => ({ ...current, [questionId]: answer }));
@@ -150,7 +169,7 @@ export function AvaliarPage() {
 
     setSubmitting(true);
     try {
-      await api.post('/evaluations', {
+      const created = await api.post<EvaluationCreated>('/evaluations', {
         mealDate: meal.date,
         meal: meal.meal,
         deviceId: getDeviceId(),
@@ -171,6 +190,8 @@ export function AvaliarPage() {
           }),
       });
       setSentReport(note.kind === 'denuncia');
+      setTrackingCode(created?.trackingCode);
+      if (created?.trackingCode) saveCode(created.trackingCode);
       setDone(true);
     } catch (err) {
       setSubmitError(
@@ -189,6 +210,8 @@ export function AvaliarPage() {
     setErrors(null);
     setSubmitError(null);
     setDone(false);
+    setTrackingCode(undefined);
+    setCopied(false);
     setAttempt((n) => n + 1);
   }
 
@@ -226,11 +249,40 @@ export function AvaliarPage() {
                 ? 'A equipe que acompanha o RU vai analisar — obrigado por avisar!'
                 : 'Obrigado por ajudar a melhorar o RU!'}
             </p>
+            {trackingCode && (
+              <div className="tracking-code">
+                <span className="muted small">Código para acompanhar a denúncia</span>
+                <strong className="tracking-code__value">{trackingCode}</strong>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
+                  onClick={() =>
+                    navigator.clipboard
+                      ?.writeText(trackingCode)
+                      .then(() => setCopied(true))
+                      .catch(() => setCopied(false))
+                  }
+                >
+                  <Copy size={16} /> {copied ? 'Copiado' : 'Copiar código'}
+                </button>
+                <span className="muted small">
+                  Guardamos neste aparelho. Anote se for consultar de outro: não há como recuperar o
+                  código, porque não sabemos quem denunciou.
+                </span>
+              </div>
+            )}
+            {trackingCode === null && (
+              <p className="muted small">
+                A denúncia foi registrada, mas não conseguimos gerar o código de acompanhamento
+                agora.
+              </p>
+            )}
             <button type="button" className="btn btn-secondary" onClick={reset}>
               Avaliar outra refeição
             </button>
           </div>
         </div>
+        {trackingCode && <ReportTracker key={trackingCode} initialCode={trackingCode} />}
       </div>
     );
   }
@@ -346,6 +398,10 @@ export function AvaliarPage() {
           </p>
         </div>
       </form>
+
+      {/* RF08 — o que já mudou por causa das denúncias, e o acompanhamento */}
+      <ImprovementsWall />
+      <ReportTracker />
     </div>
   );
 }

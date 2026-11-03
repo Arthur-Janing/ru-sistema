@@ -6,6 +6,7 @@ import {
   EvaluationListItem,
   EvaluationReport,
   EvaluationRow,
+  isTreatmentStatus,
   MenuDish,
   Question,
   REPORT_CATEGORY_LABELS,
@@ -13,17 +14,29 @@ import {
   REPORT_TREATMENT_LABELS,
   ReportEvent,
   ReportEventKind,
+  ReportFacts,
+  MuralItem,
   ReportTreatment,
   ReportUpdate,
+  TrackedReport,
 } from '../types/evaluation';
 import { ParsedAttachment } from '../utils/attachments';
 import { MEAL_LABELS } from '../types/menu';
 import { buildCsv } from '../utils/csv';
 import { addDays, todayInRuTimeZone } from '../utils/dates';
-import { dedupeKey, ipHashKey } from '../utils/dedupe';
+import { dedupeKey, ipHashKey, trackingHash } from '../utils/dedupe';
+import { formatTrackingCode, generateTrackingCode, normalizeTrackingCode } from '../utils/tracking';
 import { ServiceError } from '../utils/service-error';
-import { buildReport, filterEvaluations, validateSubmission } from './evaluation-rules';
+import {
+  filterEvaluations,
+  finalizeReport,
+  REPORT_SLA_DAYS,
+  reportQuestions,
+  validateSubmission,
+} from './evaluation-rules';
 import * as questionsService from './questions.service';
+import { buildProductionReport } from './production-rules';
+import * as productionService from './production.service';
 
 // Código do Postgres para violação de unique — aqui, a mesma pessoa
 // (aparelho/conta) avaliando de novo a mesma refeição.
@@ -43,20 +56,24 @@ const PAGE_SIZE = 1000;
 type PageResult = PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>;
 
 // Junta as páginas de uma consulta (montada de novo a cada página com o
-// intervalo .range(from, to)) até a última ou até MAX_ROWS.
+// intervalo .range(from, to)) até a última ou até MAX_ROWS. Pede uma linha
+// a mais que o teto só para saber se sobrou algo: truncated = true quando o
+// período tem mais que MAX_ROWS linhas (o painel avisa em vez de mostrar
+// uma parte calado). O relatório não passa por aqui: agrega no banco.
 async function fetchAllPages(
   page: (from: number, to: number) => PageResult
-): Promise<{ data: unknown[]; error: { message: string } | null }> {
+): Promise<{ data: unknown[]; truncated: boolean; error: { message: string } | null }> {
   const rows: unknown[] = [];
-  for (let from = 0; from < MAX_ROWS; from += PAGE_SIZE) {
-    const to = Math.min(from + PAGE_SIZE, MAX_ROWS) - 1;
+  for (let from = 0; from <= MAX_ROWS; from += PAGE_SIZE) {
+    const to = Math.min(from + PAGE_SIZE, MAX_ROWS + 1) - 1;
     const { data, error } = await page(from, to);
-    if (error) return { data: rows, error };
+    if (error) return { data: rows, truncated: false, error };
     const items = data ?? [];
     rows.push(...items);
     if (items.length < to - from + 1) break;
   }
-  return { data: rows, error: null };
+  const truncated = rows.length > MAX_ROWS;
+  return { data: truncated ? rows.slice(0, MAX_ROWS) : rows, truncated, error: null };
 }
 
 // Bucket PRIVADO do Supabase Storage (sql/009): imagens só saem por URL
@@ -266,14 +283,29 @@ export async function submitEvaluation(body: unknown, userId: string | null, ip:
     throw new ServiceError(500, 'Não foi possível registrar a avaliação');
   }
 
-  return { id: data as string };
+  const id = data as string;
+  if (commentKind !== 'denuncia') return { id };
+
+  // RF08/RF14 — código para quem denunciou acompanhar (sql/025). Melhor
+  // esforço: se não gravar, a denúncia já está registrada e a resposta só
+  // sai sem código (a tela explica).
+  const code = generateTrackingCode();
+  const { error: trackingError } = await supabase
+    .from('evaluations')
+    .update({ report_tracking_hash: trackingHash(code) })
+    .eq('id', id);
+  if (trackingError) {
+    console.error('Erro ao gravar o código de acompanhamento:', trackingError);
+    return { id, trackingCode: null };
+  }
+  return { id, trackingCode: formatTrackingCode(code) };
 }
 
 // Campos do tratamento da denúncia (sql/014 + sql/019). Os nomes de quem
 // tratou e do responsável vêm do profiles pelas FKs — são admins, nunca quem
 // denunciou (RF14).
 const TREATMENT_SELECT =
-  'treatment_status, treatment_note, treatment_updated_at, treatment_updated_by:profiles!evaluations_treatment_updated_by_id_fkey(name), report_number, report_priority, report_category, report_assignee_id, report_assignee:profiles!evaluations_report_assignee_id_fkey(name), report_first_action_at, report_resolved_at';
+  'treatment_status, treatment_note, treatment_updated_at, treatment_updated_by:profiles!evaluations_treatment_updated_by_id_fkey(name), report_number, report_priority, report_category, report_assignee_id, report_assignee:profiles!evaluations_report_assignee_id_fkey(name), report_first_action_at, report_resolved_at, report_public_response, report_public_response_at, report_on_mural';
 
 // embed to-one do profiles: objeto em runtime, lista só nos tipos do cliente
 function embeddedName(embed: { name: string } | { name: string }[] | null | undefined) {
@@ -298,6 +330,9 @@ function treatmentOf(row: EvaluationRow): ReportTreatment | null {
       : null,
     firstActionAt: row.report_first_action_at ?? null,
     resolvedAt: row.report_resolved_at ?? null,
+    publicResponse: row.report_public_response ?? null,
+    publicResponseAt: row.report_public_response_at ?? null,
+    onMural: row.report_on_mural === true,
   };
 }
 
@@ -314,8 +349,10 @@ function toAnsweredOption(embed: RawAnswer['answer_options']): AnsweredOption | 
   return option ? { ...option, score: Number(option.score) } : null;
 }
 
-async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationRow[]> {
-  const { data, error } = await fetchAllPages((from, to) => {
+async function fetchEvaluations(
+  filters: EvaluationFilters
+): Promise<{ rows: EvaluationRow[]; truncated: boolean }> {
+  const { data, truncated, error } = await fetchAllPages((from, to) => {
     let query = supabase
       .from('evaluations')
       .select(
@@ -361,7 +398,7 @@ async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationR
       option: toAnsweredOption(answer_options),
     })),
   }));
-  return filterEvaluations(rows, filters);
+  return { rows: filterEvaluations(rows, filters), truncated };
 }
 
 // RF10/RF16 — histórico filtrável (período, refeição, pergunta, motivo,
@@ -369,8 +406,10 @@ async function fetchEvaluations(filters: EvaluationFilters): Promise<EvaluationR
 // Cada imagem ganha duas URLs: "url" (exibição inline, pro thumbnail) e
 // "downloadUrl" (mesmo arquivo, com Content-Disposition: attachment — a
 // CIAE pediu que a foto possa ser baixada, não só vista na tela).
-export async function listEvaluations(filters: EvaluationFilters): Promise<EvaluationListItem[]> {
-  const rows = await fetchEvaluations(filters);
+export async function listEvaluations(
+  filters: EvaluationFilters
+): Promise<{ items: EvaluationListItem[]; truncated: boolean }> {
+  const { rows, truncated } = await fetchEvaluations(filters);
   const paths = rows.flatMap((row) =>
     (row.evaluation_attachments ?? []).map((a) => a.storage_path)
   );
@@ -398,7 +437,7 @@ export async function listEvaluations(filters: EvaluationFilters): Promise<Evalu
     }
   }
 
-  return rows.map((row) => ({
+  const items = rows.map((row) => ({
     id: row.id,
     meal_date: row.meal_date,
     meal: row.meal,
@@ -413,6 +452,7 @@ export async function listEvaluations(filters: EvaluationFilters): Promise<Evalu
       downloadUrl: downloadUrls.get(a.storage_path) ?? null,
     })),
   }));
+  return { items, truncated };
 }
 
 // Código do Postgres das exceções da RPC update_report (sql/019).
@@ -584,17 +624,62 @@ async function fetchMenuDishes(filters: EvaluationFilters): Promise<MenuDish[]> 
   return data as MenuDish[];
 }
 
+// Somas e contagens do período, agregadas no Postgres (RPC
+// evaluation_report_facts, sql/024) — sem baixar as avaliações nem parar
+// num teto de linhas.
+async function fetchReportFacts(
+  filters: EvaluationFilters,
+  questions: Question[],
+  now: Date
+): Promise<ReportFacts> {
+  const { focus, overall, dish } = reportQuestions(questions, filters);
+  const { data, error } = await supabase.rpc('evaluation_report_facts', {
+    p_from: filters.from,
+    p_to: filters.to,
+    p_meal: filters.meal ?? null,
+    p_comment_kind: filters.commentKind ?? null,
+    p_treatment_status: filters.treatmentStatus ?? null,
+    p_question_id: filters.questionId ?? null,
+    p_reason_id: filters.reasonId ?? null,
+    p_focus_id: focus?.id ?? null,
+    p_dish_question_id: dish?.id ?? null,
+    p_overall_id: overall?.id ?? null,
+    p_now: now.toISOString(),
+    p_sla_days: REPORT_SLA_DAYS,
+  });
+
+  if (error || !data) {
+    console.error('Erro ao agregar o relatório:', error);
+    throw new ServiceError(500, 'Não foi possível montar o relatório');
+  }
+  return data as ReportFacts;
+}
+
 // RF09/RF11 — indicadores, recorrências de motivos, série diária e os
 // recortes por refeição, dia da semana e prato do cardápio.
 export async function getReport(filters: EvaluationFilters): Promise<EvaluationReport> {
-  const [rows, questions, menu, settings] = await Promise.all([
-    fetchEvaluations(filters),
+  const now = new Date();
+  const [questions, menu, settings, production] = await Promise.all([
     questionsService.listQuestions(false),
     fetchMenuDishes(filters),
     questionsService.getSettings(),
+    // sem a produção o dashboard ainda é útil: sai sem esse bloco
+    productionService.listProduction(filters.from, filters.to).catch(() => []),
   ]);
+  const facts = await fetchReportFacts(filters, questions, now);
 
-  return buildReport(rows, questions, filters, menu, { target: settings.satisfactionTarget });
+  const report = finalizeReport(facts, questions, filters, menu, {
+    target: settings.satisfactionTarget,
+    now,
+  });
+  report.production = buildProductionReport(
+    production,
+    facts.slots,
+    menu,
+    filters,
+    report.dishes.items
+  );
+  return report;
 }
 
 // RF13 — CSV em formato "longo": uma linha por resposta, com os textos já
@@ -606,7 +691,7 @@ function reportProtocol(number: number) {
 }
 
 export async function exportCsv(filters: EvaluationFilters) {
-  const [rows, questions] = await Promise.all([
+  const [{ rows, truncated }, questions] = await Promise.all([
     fetchEvaluations(filters),
     questionsService.listQuestions(false),
   ]);
@@ -677,5 +762,152 @@ export async function exportCsv(filters: EvaluationFilters) {
   return {
     csv: buildCsv(columns, lines),
     filename: `avaliacoes-${filters.from}-a-${filters.to}.csv`,
+    // mais avaliações no período do que o teto: o painel avisa (X-Truncated)
+    truncated,
+  };
+}
+
+// Data de um instante no calendário do RU (o acompanhamento mostra dias,
+// não horas).
+function ruDay(iso: string | null | undefined): string | null {
+  return iso ? todayInRuTimeZone(new Date(iso)) : null;
+}
+
+const NOT_FOUND_TRACKING = 'Código não encontrado. Confira se digitou igual ao que recebeu.';
+
+// RF08/RF14 — quem denunciou acompanha pelo código. Só a situação, as datas
+// das mudanças e a resposta pública: nada interno (anotação, responsável,
+// prioridade). Código mal formado responde igual a código inexistente (404),
+// sem dar pista de qual é o caso.
+export async function trackReport(rawCode: unknown): Promise<TrackedReport> {
+  const code = normalizeTrackingCode(rawCode);
+  if (!code) throw new ServiceError(404, NOT_FOUND_TRACKING);
+
+  const { data: row, error } = await supabase
+    .from('evaluations')
+    .select(
+      'id, created_at, treatment_status, report_number, report_category, report_resolved_at, report_public_response, report_public_response_at'
+    )
+    .eq('report_tracking_hash', trackingHash(code))
+    .eq('comment_kind', 'denuncia')
+    .maybeSingle();
+
+  if (error) {
+    console.error('Erro ao consultar denúncia pelo código:', error);
+    throw new ServiceError(500, 'Não foi possível consultar a denúncia');
+  }
+  if (!row) throw new ServiceError(404, NOT_FOUND_TRACKING);
+
+  const { data: events, error: eventsError } = await supabase
+    .from('report_events')
+    .select('to_value, created_at')
+    .eq('evaluation_id', row.id)
+    .eq('kind', 'situacao')
+    .order('created_at', { ascending: true })
+    .limit(50);
+
+  if (eventsError) {
+    console.error('Erro ao consultar as mudanças da denúncia:', eventsError);
+    throw new ServiceError(500, 'Não foi possível consultar a denúncia');
+  }
+
+  const category = row.report_category as keyof typeof REPORT_CATEGORY_LABELS | null;
+  return {
+    protocol: row.report_number ? reportProtocol(row.report_number) : null,
+    status: row.treatment_status ?? 'recebida',
+    category: category ? REPORT_CATEGORY_LABELS[category] : null,
+    receivedOn: ruDay(row.created_at) as string,
+    resolvedOn: row.treatment_status === 'resolvida' ? ruDay(row.report_resolved_at) : null,
+    response: row.report_public_response
+      ? { text: row.report_public_response, on: ruDay(row.report_public_response_at) }
+      : null,
+    updates: (events ?? [])
+      .filter((e) => isTreatmentStatus(e.to_value))
+      .map((e) => ({ status: e.to_value, on: ruDay(e.created_at) as string })),
+  };
+}
+
+const MURAL_LIMIT = 20;
+
+// RF08/RF16 — mural "você falou, nós fizemos": denúncias resolvidas cuja
+// resposta pública o painel publicou. Sai só a categoria e essa resposta —
+// nunca o texto da denúncia.
+export async function listImprovements(): Promise<MuralItem[]> {
+  const { data, error } = await supabase
+    .from('evaluations')
+    .select('report_category, report_public_response, report_resolved_at')
+    .eq('report_on_mural', true)
+    .eq('treatment_status', 'resolvida')
+    .order('report_resolved_at', { ascending: false })
+    .limit(MURAL_LIMIT);
+
+  if (error) {
+    console.error('Erro ao consultar o mural de melhorias:', error);
+    throw new ServiceError(500, 'Não foi possível carregar o mural');
+  }
+
+  return (data ?? []).map((row) => {
+    const category = row.report_category as keyof typeof REPORT_CATEGORY_LABELS | null;
+    return {
+      category: category ? REPORT_CATEGORY_LABELS[category] : null,
+      response: row.report_public_response as string,
+      resolvedOn: ruDay(row.report_resolved_at),
+    };
+  });
+}
+
+export interface PublicResponseInput {
+  // null = apagar a resposta (e tirar do mural)
+  response: string | null;
+  mural: boolean;
+}
+
+// RF08 — resposta para quem denunciou, escrita pelo painel. O mural só
+// aceita denúncia resolvida com resposta (o banco também confere a resposta,
+// sql/025); se ela voltar a ficar em aberto, sai do mural sozinha (a consulta
+// do mural filtra por resolvida).
+export async function updatePublicResponse(
+  id: string,
+  input: PublicResponseInput
+): Promise<Pick<ReportTreatment, 'publicResponse' | 'publicResponseAt' | 'onMural'>> {
+  const { data: current, error: currentError } = await supabase
+    .from('evaluations')
+    .select('comment_kind, treatment_status, report_public_response, report_public_response_at')
+    .eq('id', id)
+    .maybeSingle();
+
+  if (currentError) {
+    if (currentError.code === INVALID_UUID) throw new ServiceError(404, 'Denúncia não encontrada');
+    console.error('Erro ao consultar a denúncia:', currentError);
+    throw new ServiceError(500, 'Não foi possível salvar a resposta');
+  }
+  if (!current || current.comment_kind !== 'denuncia') {
+    throw new ServiceError(404, 'Denúncia não encontrada');
+  }
+  if (input.mural && (current.treatment_status ?? 'recebida') !== 'resolvida') {
+    throw new ServiceError(409, 'Só denúncia resolvida vai para o mural de melhorias.');
+  }
+
+  const changed = input.response !== current.report_public_response;
+  const update = {
+    report_public_response: input.response,
+    report_public_response_at: changed
+      ? input.response === null
+        ? null
+        : new Date().toISOString()
+      : current.report_public_response_at,
+    report_on_mural: input.mural && input.response !== null,
+  };
+
+  const { error } = await supabase.from('evaluations').update(update).eq('id', id);
+  if (error) {
+    console.error('Erro ao salvar a resposta pública:', error);
+    throw new ServiceError(500, 'Não foi possível salvar a resposta');
+  }
+
+  return {
+    publicResponse: update.report_public_response,
+    publicResponseAt: update.report_public_response_at ?? null,
+    onMural: update.report_on_mural,
   };
 }

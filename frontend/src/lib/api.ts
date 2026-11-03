@@ -231,9 +231,13 @@ export const api = {
 /**
  * Baixa um arquivo autenticado (ex.: RF13 exportação de CSV) e dispara o
  * download no navegador. Não passa por request<T>() porque a resposta não é
- * JSON, mas renova a sessão num 401 do mesmo jeito.
+ * JSON, mas renova a sessão num 401 do mesmo jeito. truncated: o backend
+ * cortou o arquivo no teto de linhas (cabeçalho X-Truncated).
  */
-export async function downloadAuthenticated(path: string, filename: string) {
+export async function downloadAuthenticated(
+  path: string,
+  filename: string
+): Promise<{ truncated: boolean }> {
   const res = await fetchWithAuth(`${API_URL}${path}`, {});
 
   if (!res.ok) {
@@ -251,4 +255,5 @@ export async function downloadAuthenticated(path: string, filename: string) {
   // revogar no mesmo instante do clique cancela o download em alguns
   // navegadores (Safari/iOS, Firefox antigo): libera a memória depois
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return { truncated: res.headers.get('X-Truncated') === 'true' };
 }

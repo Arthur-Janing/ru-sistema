@@ -12,8 +12,11 @@ import {
   MenuDish,
   NormalizedAnswer,
   Question,
+  QuestionFacts,
   QuestionReport,
+  ReportFacts,
   Scale,
+  SlotFacts,
 } from '../types/evaluation';
 import { parseAttachments, ParsedAttachment } from '../utils/attachments';
 import { addDays, todayInRuTimeZone } from '../utils/dates';
@@ -290,26 +293,6 @@ function newAccumulator(): Accumulator {
   return { evaluations: 0, answered: 0, sum: 0, negatives: 0, indexSum: 0, indexN: 0 };
 }
 
-function accumulate(
-  acc: Accumulator,
-  question: Question | null,
-  row: EvaluationRow,
-  index: number | null
-) {
-  acc.evaluations += 1;
-  if (index !== null) {
-    acc.indexSum += index;
-    acc.indexN += 1;
-  }
-  if (!question) return;
-  const answer = row.evaluation_answers.find((a) => a.question_id === question.id);
-  const option = answer && answeredOption(question, answer);
-  if (!option) return;
-  acc.answered += 1;
-  acc.sum += option.score;
-  if (option.negative) acc.negatives += 1;
-}
-
 function toStats({
   evaluations,
   answered,
@@ -332,8 +315,16 @@ function toStats({
 const MIN_CORRELATION_PAIRS = 10;
 
 export function correlation(xs: number[], ys: number[]): number | null {
+  if (xs.length < MIN_CORRELATION_PAIRS) return null;
+  const r = pearson(xs, ys);
+  return r === null ? null : round2(r);
+}
+
+// Pearson sem arredondar nem exigir amostra mínima — o que a RPC devolve
+// (corr() do Postgres, que também dá null quando um lado não varia).
+function pearson(xs: number[], ys: number[]): number | null {
   const n = xs.length;
-  if (n < MIN_CORRELATION_PAIRS) return null;
+  if (n < 2) return null;
   const mx = xs.reduce((a, b) => a + b, 0) / n;
   const my = ys.reduce((a, b) => a + b, 0) / n;
   let sxy = 0;
@@ -345,7 +336,7 @@ export function correlation(xs: number[], ys: number[]): number | null {
     syy += (ys[i] - my) ** 2;
   }
   if (sxx === 0 || syy === 0) return null;
-  return round2(sxy / Math.sqrt(sxx * syy));
+  return sxy / Math.sqrt(sxx * syy);
 }
 
 // Segunda-feira da semana da data (semana de segunda a domingo).
@@ -390,35 +381,278 @@ export function weekdayOf(isoDate: string) {
 
 // Agrupa pratos iguais escritos com variações de caixa/espaço ("Frango
 // assado" e "frango assado  " são o mesmo prato no quadro).
-function dishKey(mainDish: string) {
+export function dishKey(mainDish: string) {
   return mainDish.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
 }
 
+// Perguntas que o relatório usa: a foco dos recortes, a do ranking de pratos
+// e a experiência geral (base da importância de cada dimensão). A mesma
+// escolha vale para a RPC (parâmetros) e para factsFromRows.
+export function reportQuestions(questions: Question[], filters: EvaluationFilters) {
+  const focus = focusQuestion(questions, filters);
+  const overall = questions.find((q) => q.code === 'experiencia_geral') ?? null;
+  // ranking dos pratos pela pergunta "comida" quando o admin não escolheu um
+  // indicador — é ela que fala do prato; os demais recortes seguem o foco
+  const dish =
+    (filters.questionId ? null : questions.find((q) => q.code === 'comida' && q.active)) ?? focus;
+  return { focus, overall, dish };
+}
+
+function emptyAccumulatorFacts() {
+  return { answered: 0, sum: 0, negatives: 0 };
+}
+
+function addAnswer(
+  acc: { answered: number; sum: number; negatives: number },
+  question: Question | null,
+  row: EvaluationRow
+) {
+  if (!question) return;
+  const answer = row.evaluation_answers.find((a) => a.question_id === question.id);
+  const option = answer && answeredOption(question, answer);
+  if (!option) return;
+  acc.answered += 1;
+  acc.sum += option.score;
+  if (option.negative) acc.negatives += 1;
+}
+
+// Motivo mais citado; empate decidido pelo rótulo (o mesmo critério do
+// "order by n desc, label" da RPC).
+function topOf(counts: Map<string, number>): { label: string; count: number } | null {
+  let top: { label: string; count: number } | null = null;
+  for (const [label, count] of counts) {
+    if (!top || count > top.count || (count === top.count && label < top.label)) {
+      top = { label, count };
+    }
+  }
+  return top;
+}
+
 /**
- * RF09/RF11 — agrega as avaliações por pergunta (contagem por resposta,
- * média, negativas e recorrência de cada motivo), por dia, por refeição,
- * por dia da semana e por prato do cardápio (menu), além do andamento das
- * denúncias e de medidas de participação. Perguntas desativadas entram só
- * se tiverem resposta no período.
+ * Referência executável da RPC evaluation_report_facts (sql/024): as mesmas
+ * somas e contagens, calculadas sobre as linhas em JS. Os testes de regra do
+ * relatório passam por aqui (buildReport); em produção o banco agrega.
  */
-export function buildReport(
+export function factsFromRows(
   rows: EvaluationRow[],
+  questions: Question[],
+  filters: EvaluationFilters,
+  now: Date = new Date()
+): ReportFacts {
+  const { focus, overall, dish } = reportQuestions(questions, filters);
+  const questionsById = new Map(questions.map((q) => [q.id, q]));
+  const reasonLabels = new Map(questions.flatMap((q) => q.reasons.map((r) => [r.id, r.label])));
+  const overallScale = overall ? scaleOf(overall.answer_type.options) : null;
+
+  const facts: ReportFacts = {
+    total: rows.length,
+    withComment: 0,
+    answersTotal: 0,
+    withAttachments: 0,
+    attachments: 0,
+    sameDay: 0,
+    indexSum: 0,
+    indexN: 0,
+    treatment: {
+      reports: 0,
+      recebida: 0,
+      em_apuracao: 0,
+      resolvida: 0,
+      withAttachments: 0,
+      resolutionCount: 0,
+      resolutionDaysSum: 0,
+      resolvedWithinSla: 0,
+      open: 0,
+      openOverSla: 0,
+      oldestOpenDays: null,
+    },
+    slots: [],
+    questions: [],
+    dayQuestions: [],
+  };
+  const slots = new Map<string, SlotFacts & { reasons: Map<string, number> }>();
+  const byQuestion = new Map<
+    string,
+    {
+      options: Map<string, QuestionFacts['options'][number]>;
+      reasons: Map<string, number>;
+      xs: number[];
+      ys: number[];
+    }
+  >();
+  const dayQuestions = new Map<string, ReportFacts['dayQuestions'][number]>();
+
+  for (const row of rows) {
+    if (row.comment) facts.withComment += 1;
+    const attachmentCount = row.evaluation_attachments?.length ?? 0;
+    if (attachmentCount > 0) {
+      facts.withAttachments += 1;
+      facts.attachments += attachmentCount;
+    }
+    if (todayInRuTimeZone(new Date(row.created_at)) === row.meal_date) facts.sameDay += 1;
+    facts.answersTotal += row.evaluation_answers.length;
+
+    if (row.comment_kind === 'denuncia') {
+      const t = facts.treatment;
+      t.reports += 1;
+      const status = row.treatment_status ?? 'recebida';
+      t[status] += 1;
+      if (attachmentCount > 0) t.withAttachments += 1;
+      if (status === 'resolvida') {
+        // report_resolved_at (sql/019) é a hora em que virou "resolvida";
+        // treatment_updated_at muda se alguém anotar algo depois
+        const resolvedAt = row.report_resolved_at ?? row.treatment_updated_at;
+        if (resolvedAt) {
+          const elapsedDays =
+            (new Date(resolvedAt).getTime() - new Date(row.created_at).getTime()) / 86_400_000;
+          if (Number.isFinite(elapsedDays) && elapsedDays >= 0) {
+            t.resolutionDaysSum += elapsedDays;
+            t.resolutionCount += 1;
+            if (elapsedDays <= REPORT_SLA_DAYS) t.resolvedWithinSla += 1;
+          }
+        }
+      } else {
+        t.open += 1;
+        const ageDays = (now.getTime() - new Date(row.created_at).getTime()) / 86_400_000;
+        if (Number.isFinite(ageDays)) {
+          if (ageDays > REPORT_SLA_DAYS) t.openOverSla += 1;
+          if (t.oldestOpenDays === null || ageDays > t.oldestOpenDays) t.oldestOpenDays = ageDays;
+        }
+      }
+    }
+
+    const index = evaluationIndex(row, questionsById);
+    if (index !== null) {
+      facts.indexSum += index;
+      facts.indexN += 1;
+    }
+
+    const slotKey = `${row.meal_date}|${row.meal}`;
+    const slot = slots.get(slotKey) ?? {
+      date: row.meal_date,
+      meal: row.meal,
+      evaluations: 0,
+      indexSum: 0,
+      indexN: 0,
+      focus: emptyAccumulatorFacts(),
+      dish: emptyAccumulatorFacts(),
+      topReason: null,
+      reasons: new Map<string, number>(),
+    };
+    slot.evaluations += 1;
+    if (index !== null) {
+      slot.indexSum += index;
+      slot.indexN += 1;
+    }
+    addAnswer(slot.focus, focus, row);
+    addAnswer(slot.dish, dish, row);
+    slots.set(slotKey, slot);
+
+    const overallAnswer = overall
+      ? row.evaluation_answers.find((a) => a.question_id === overall.id)
+      : undefined;
+    const overallOption = overall && overallAnswer ? answeredOption(overall, overallAnswer) : null;
+
+    for (const answer of row.evaluation_answers) {
+      const question = questionsById.get(answer.question_id);
+      const option = question && answeredOption(question, answer);
+      if (!question || !option) continue;
+
+      const q = byQuestion.get(question.id) ?? {
+        options: new Map(),
+        reasons: new Map(),
+        xs: [] as number[],
+        ys: [] as number[],
+      };
+      const chosen = q.options.get(option.id) ?? { ...option, count: 0, sum: 0 };
+      chosen.count += 1;
+      chosen.sum += option.score;
+      q.options.set(option.id, chosen);
+
+      if (option.negative) {
+        for (const { reason_id } of answer.evaluation_answer_reasons) {
+          if (question.reasons.some((r) => r.id === reason_id)) {
+            q.reasons.set(reason_id, (q.reasons.get(reason_id) ?? 0) + 1);
+          }
+          const label = reasonLabels.get(reason_id);
+          if (label) slot.reasons.set(label, (slot.reasons.get(label) ?? 0) + 1);
+        }
+      }
+
+      const dayKey = `${row.meal_date}|${question.id}`;
+      const day = dayQuestions.get(dayKey) ?? {
+        date: row.meal_date,
+        questionId: question.id,
+        sum: 0,
+        n: 0,
+      };
+      day.sum += option.score;
+      day.n += 1;
+      dayQuestions.set(dayKey, day);
+
+      if (overall && overallOption && overallScale && question.id !== overall.id) {
+        q.xs.push(scoreOf(scaleOf(question.answer_type.options), option.score));
+        q.ys.push(scoreOf(overallScale, overallOption.score));
+      }
+      byQuestion.set(question.id, q);
+    }
+  }
+
+  facts.slots = [...slots.values()].map(({ reasons, ...slot }) => ({
+    ...slot,
+    topReason: topOf(reasons),
+  }));
+  facts.questions = [...byQuestion.entries()].map(([questionId, q]) => ({
+    questionId,
+    options: [...q.options.values()],
+    reasons: [...q.reasons.entries()].map(([id, count]) => ({ id, count })),
+    pairs: q.xs.length,
+    correlation: pearson(q.xs, q.ys),
+  }));
+  facts.dayQuestions = [...dayQuestions.values()];
+  return facts;
+}
+
+// Soma um grupo (refeição) dos fatos num recorte; "part" escolhe a
+// pergunta: a foco dos recortes ou a do ranking de pratos.
+function addSlot(acc: Accumulator, slot: SlotFacts, part: 'focus' | 'dish') {
+  acc.evaluations += slot.evaluations;
+  acc.indexSum += slot.indexSum;
+  acc.indexN += slot.indexN;
+  acc.answered += slot[part].answered;
+  acc.sum += slot[part].sum;
+  acc.negatives += slot[part].negatives;
+}
+
+type SumsByQuestion = Map<string, { sum: number; n: number }>;
+
+function averagesOf(sums: SumsByQuestion | undefined) {
+  return Object.fromEntries(
+    [...(sums ?? new Map()).entries()].map(([questionId, { sum, n }]) => [
+      questionId,
+      round2(sum / n),
+    ])
+  );
+}
+
+/**
+ * RF09/RF11 — monta o relatório a partir das somas e contagens (da RPC
+ * evaluation_report_facts ou de factsFromRows): por pergunta (contagem por
+ * resposta, média, negativas e recorrência de cada motivo), por dia, por
+ * semana, por refeição, por dia da semana e por prato do cardápio (menu),
+ * além do andamento das denúncias e de medidas de participação. Perguntas
+ * desativadas entram só se tiverem resposta no período.
+ */
+export function finalizeReport(
+  facts: ReportFacts,
   questions: Question[],
   filters: EvaluationFilters,
   menu: MenuDish[] = [],
   options: ReportOptions = {}
 ): EvaluationReport {
   const target = options.target ?? DEFAULT_SATISFACTION_TARGET;
-  const now = options.now ?? new Date();
-  const focus = focusQuestion(questions, filters);
-  const overall = questions.find((q) => q.code === 'experiencia_geral') ?? null;
-  // ranking dos pratos pela pergunta "comida" quando o admin não escolheu um
-  // indicador — é ela que fala do prato; os demais recortes seguem o foco
-  const dishQuestion =
-    (filters.questionId ? null : questions.find((q) => q.code === 'comida' && q.active)) ?? focus;
+  const { focus, dish: dishQuestion } = reportQuestions(questions, filters);
 
-  const byMeal = new Map<string, Accumulator>();
-  const byWeekday = new Map<number, { total: Accumulator; meals: Map<string, Accumulator> }>();
   const dishes = new Map<string, { mainDish: string; servings: number; acc: Accumulator }>();
   const dishByMealSlot = new Map<string, string>();
   for (const entry of menu) {
@@ -435,262 +669,52 @@ export function buildReport(
     dishByMealSlot.set(`${entry.date}|${entry.meal}`, key);
   }
 
-  const treatment = {
-    recebida: 0,
-    em_apuracao: 0,
-    resolvida: 0,
-    resolvedWithin7Days: 0,
-    openOver7Days: 0,
-    withAttachments: 0,
-  };
-  let resolutionDaysSum = 0;
-  let resolutionCount = 0;
-  let oldestOpenDays: number | null = null;
-  const participation = { withAttachments: 0, attachments: 0, sameDay: 0 };
-  let answersTotal = 0;
-  let indexSum = 0;
-  let indexN = 0;
-  // pares (score da dimensão, score da experiência geral) para a importância
-  const pairs = new Map<string, { xs: number[]; ys: number[] }>();
-  const weeks = new Map<
-    string,
-    {
-      evaluations: number;
-      indexSum: number;
-      indexN: number;
-      sums: Map<string, { sum: number; n: number }>;
-    }
-  >();
-  const slots = new Map<
-    string,
-    {
-      date: string;
-      meal: EvaluationRow['meal'];
-      evaluations: number;
-      indexSum: number;
-      indexN: number;
-      reasons: Map<string, number>;
-    }
-  >();
-  const reasonLabels = new Map(questions.flatMap((q) => q.reasons.map((r) => [r.id, r.label])));
+  const byMeal = new Map<string, Accumulator>();
+  const byWeekday = new Map<number, { total: Accumulator; meals: Map<string, Accumulator> }>();
+  const days = new Map<string, Accumulator>();
+  const weeks = new Map<string, Accumulator>();
 
-  const questionReports = new Map<string, QuestionReport & { sum: number }>();
+  for (const slot of facts.slots) {
+    const mealAcc = byMeal.get(slot.meal) ?? newAccumulator();
+    addSlot(mealAcc, slot, 'focus');
+    byMeal.set(slot.meal, mealAcc);
 
-  for (const q of questions) {
-    questionReports.set(q.id, {
-      id: q.id,
-      code: q.code,
-      dimension: q.dimension,
-      prompt: q.prompt,
-      answerTypeName: q.answer_type.name,
-      scale: scaleOf(q.answer_type.options),
-      options: q.answer_type.options.map(({ id, value, label, score, negative }) => ({
-        id,
-        value,
-        label,
-        score,
-        negative,
-      })),
-      active: q.active,
-      answered: 0,
-      counts: {},
-      average: null,
-      score: null,
-      positives: 0,
-      negatives: 0,
-      importance: null,
-      reasons: q.reasons.map((r) => ({ id: r.id, label: r.label, count: 0 })),
-      sum: 0,
-    });
-  }
-
-  const questionsById = new Map(questions.map((q) => [q.id, q]));
-  const days = new Map<
-    string,
-    {
-      evaluations: number;
-      indexSum: number;
-      indexN: number;
-      sums: Map<string, { sum: number; n: number }>;
-    }
-  >();
-  let withComment = 0;
-  let reports = 0;
-  // RF08 — denúncias ainda não resolvidas (sem situação gravada = recebida)
-  let reportsOpen = 0;
-
-  for (const row of rows) {
-    if (row.comment) withComment += 1;
-    const attachmentCount = row.evaluation_attachments?.length ?? 0;
-    if (attachmentCount > 0) {
-      participation.withAttachments += 1;
-      participation.attachments += attachmentCount;
-    }
-    if (todayInRuTimeZone(new Date(row.created_at)) === row.meal_date) participation.sameDay += 1;
-    answersTotal += row.evaluation_answers.length;
-
-    if (row.comment_kind === 'denuncia') {
-      reports += 1;
-      const status = row.treatment_status ?? 'recebida';
-      treatment[status] += 1;
-      if (attachmentCount > 0) treatment.withAttachments += 1;
-      if (status === 'resolvida') {
-        // report_resolved_at (sql/019) é a hora em que virou "resolvida";
-        // treatment_updated_at muda se alguém anotar algo depois
-        const resolvedAt = row.report_resolved_at ?? row.treatment_updated_at;
-        if (resolvedAt) {
-          const elapsedDays =
-            (new Date(resolvedAt).getTime() - new Date(row.created_at).getTime()) / 86_400_000;
-          if (Number.isFinite(elapsedDays) && elapsedDays >= 0) {
-            resolutionDaysSum += elapsedDays;
-            resolutionCount += 1;
-            if (elapsedDays <= REPORT_SLA_DAYS) treatment.resolvedWithin7Days += 1;
-          }
-        }
-      } else {
-        reportsOpen += 1;
-        const ageDays = (now.getTime() - new Date(row.created_at).getTime()) / 86_400_000;
-        if (Number.isFinite(ageDays)) {
-          if (ageDays > REPORT_SLA_DAYS) treatment.openOver7Days += 1;
-          if (oldestOpenDays === null || ageDays > oldestOpenDays) oldestOpenDays = ageDays;
-        }
-      }
-    }
-
-    const index = evaluationIndex(row, questionsById);
-    if (index !== null) {
-      indexSum += index;
-      indexN += 1;
-    }
-
-    const mealAcc = byMeal.get(row.meal) ?? newAccumulator();
-    accumulate(mealAcc, focus, row, index);
-    byMeal.set(row.meal, mealAcc);
-
-    const weekday = weekdayOf(row.meal_date);
+    const weekday = weekdayOf(slot.date);
     const weekdayAcc = byWeekday.get(weekday) ?? { total: newAccumulator(), meals: new Map() };
-    accumulate(weekdayAcc.total, focus, row, index);
-    const weekdayMealAcc = weekdayAcc.meals.get(row.meal) ?? newAccumulator();
-    accumulate(weekdayMealAcc, focus, row, index);
-    weekdayAcc.meals.set(row.meal, weekdayMealAcc);
+    addSlot(weekdayAcc.total, slot, 'focus');
+    const weekdayMealAcc = weekdayAcc.meals.get(slot.meal) ?? newAccumulator();
+    addSlot(weekdayMealAcc, slot, 'focus');
+    weekdayAcc.meals.set(slot.meal, weekdayMealAcc);
     byWeekday.set(weekday, weekdayAcc);
 
-    const slotKey = `${row.meal_date}|${row.meal}`;
-    const dish = dishes.get(dishByMealSlot.get(slotKey) ?? '');
-    if (dish) accumulate(dish.acc, dishQuestion, row, index);
+    const dish = dishes.get(dishByMealSlot.get(`${slot.date}|${slot.meal}`) ?? '');
+    if (dish) addSlot(dish.acc, slot, 'dish');
 
-    const slot = slots.get(slotKey) ?? {
-      date: row.meal_date,
-      meal: row.meal,
-      evaluations: 0,
-      indexSum: 0,
-      indexN: 0,
-      reasons: new Map<string, number>(),
-    };
-    slot.evaluations += 1;
-    if (index !== null) {
-      slot.indexSum += index;
-      slot.indexN += 1;
-    }
-    slots.set(slotKey, slot);
+    const day = days.get(slot.date) ?? newAccumulator();
+    addSlot(day, slot, 'focus');
+    days.set(slot.date, day);
 
-    const day = days.get(row.meal_date) ?? {
-      evaluations: 0,
-      indexSum: 0,
-      indexN: 0,
-      sums: new Map(),
-    };
-    day.evaluations += 1;
-    if (index !== null) {
-      day.indexSum += index;
-      day.indexN += 1;
-    }
-    days.set(row.meal_date, day);
-
-    const weekKey = weekStartOf(row.meal_date);
-    const week = weeks.get(weekKey) ?? { evaluations: 0, indexSum: 0, indexN: 0, sums: new Map() };
-    week.evaluations += 1;
-    if (index !== null) {
-      week.indexSum += index;
-      week.indexN += 1;
-    }
+    const weekKey = weekStartOf(slot.date);
+    const week = weeks.get(weekKey) ?? newAccumulator();
+    addSlot(week, slot, 'focus');
     weeks.set(weekKey, week);
-
-    const overallAnswer = overall
-      ? row.evaluation_answers.find((a) => a.question_id === overall.id)
-      : undefined;
-    const overallOption = overall && overallAnswer ? answeredOption(overall, overallAnswer) : null;
-    const overallScale = overall ? scaleOf(overall.answer_type.options) : null;
-
-    for (const answer of row.evaluation_answers) {
-      const question = questionsById.get(answer.question_id);
-      const report = questionReports.get(answer.question_id);
-      if (!question || !report) continue;
-      const option = answeredOption(question, answer);
-      if (!option) continue;
-
-      // opção de um tipo anterior da pergunta: entra na lista para a
-      // distribuição mostrar o rótulo certo
-      if (!report.options.some((o) => o.id === option.id)) report.options.push(option);
-
-      const score = option.score;
-      report.answered += 1;
-      report.counts[option.id] = (report.counts[option.id] ?? 0) + 1;
-      report.sum += score;
-
-      if (option.negative) {
-        report.negatives += 1;
-        for (const { reason_id } of answer.evaluation_answer_reasons) {
-          const reason = report.reasons.find((r) => r.id === reason_id);
-          if (reason) reason.count += 1;
-          const label = reasonLabels.get(reason_id);
-          if (label) slot.reasons.set(label, (slot.reasons.get(label) ?? 0) + 1);
-        }
-      }
-
-      const daySum = day.sums.get(answer.question_id) ?? { sum: 0, n: 0 };
-      daySum.sum += score;
-      daySum.n += 1;
-      day.sums.set(answer.question_id, daySum);
-
-      const weekSum = week.sums.get(answer.question_id) ?? { sum: 0, n: 0 };
-      weekSum.sum += score;
-      weekSum.n += 1;
-      week.sums.set(answer.question_id, weekSum);
-
-      if (overall && overallOption && overallScale && answer.question_id !== overall.id) {
-        const pair = pairs.get(answer.question_id) ?? { xs: [], ys: [] };
-        pair.xs.push(scoreOf(report.scale, option.score));
-        pair.ys.push(scoreOf(overallScale, overallOption.score));
-        pairs.set(answer.question_id, pair);
-      }
-    }
   }
 
-  const questionList = [...questionReports.values()]
-    .filter((q) => q.active || q.answered > 0)
-    .map(({ sum, ...q }) => {
-      const average = q.answered > 0 ? round2(sum / q.answered) : null;
-      const pair = pairs.get(q.id);
-      // "satisfeitos": opções não negativas do quarto de cima da faixa
-      // (Ótimo + Bom numa escala 1–5; Sim num Sim/Não)
-      const positives = q.options
-        .filter((o) => !o.negative && scoreOf(q.scale, o.score) >= 75)
-        .reduce((acc, o) => acc + (q.counts[o.id] ?? 0), 0);
-      return {
-        ...q,
-        average,
-        score: average === null ? null : round1(scoreOf(q.scale, average)),
-        positives,
-        importance: pair ? correlation(pair.xs, pair.ys) : null,
-        reasons: q.reasons.filter((r) => r.count > 0).sort((a, b) => b.count - a.count),
-      };
-    });
-
-  const averagesOf = (sums: Map<string, { sum: number; n: number }>) =>
-    Object.fromEntries(
-      [...sums.entries()].map(([questionId, { sum, n }]) => [questionId, round2(sum / n)])
-    );
+  const daySums = new Map<string, SumsByQuestion>();
+  const weekSums = new Map<string, SumsByQuestion>();
+  for (const { date, questionId, sum, n } of facts.dayQuestions) {
+    for (const [map, key] of [
+      [daySums, date],
+      [weekSums, weekStartOf(date)],
+    ] as const) {
+      const sums = map.get(key) ?? new Map();
+      const acc = sums.get(questionId) ?? { sum: 0, n: 0 };
+      acc.sum += sum;
+      acc.n += n;
+      sums.set(questionId, acc);
+      map.set(key, sums);
+    }
+  }
 
   const daily = [...days.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
@@ -698,7 +722,7 @@ export function buildReport(
       date,
       evaluations: d.evaluations,
       index: d.indexN > 0 ? round1(d.indexSum / d.indexN) : null,
-      averages: averagesOf(d.sums),
+      averages: averagesOf(daySums.get(date)),
     }));
 
   const weekly = [...weeks.entries()]
@@ -707,25 +731,90 @@ export function buildReport(
       weekStart,
       evaluations: w.evaluations,
       index: w.indexN > 0 ? round1(w.indexSum / w.indexN) : null,
-      averages: averagesOf(w.sums),
+      averages: averagesOf(weekSums.get(weekStart)),
     }));
 
-  const criticalMeals: MealSlotReport[] = [...slots.values()]
+  const criticalMeals: MealSlotReport[] = facts.slots
     .filter((s) => s.evaluations >= MIN_SLOT_EVALUATIONS && s.indexN > 0)
     .map((s) => {
-      const top = [...s.reasons.entries()].sort((a, b) => b[1] - a[1])[0];
       const dishKeyOfSlot = dishByMealSlot.get(`${s.date}|${s.meal}`);
       return {
         date: s.date,
         meal: s.meal,
         evaluations: s.evaluations,
         index: round1(s.indexSum / s.indexN),
-        topReason: top ? { label: top[0], count: top[1] } : null,
+        topReason: s.topReason,
         mainDish: dishKeyOfSlot ? (dishes.get(dishKeyOfSlot)?.mainDish ?? null) : null,
       };
     })
     .sort((a, b) => (a.index ?? 0) - (b.index ?? 0) || b.evaluations - a.evaluations)
     .slice(0, CRITICAL_MEALS_LIMIT);
+
+  const factsByQuestion = new Map(facts.questions.map((q) => [q.questionId, q]));
+  const questionList: QuestionReport[] = questions
+    .map((q) => {
+      const qf = factsByQuestion.get(q.id);
+      const scale = scaleOf(q.answer_type.options);
+      const toReportOption = ({ id, value, label, score, negative }: AnsweredOption) => ({
+        id,
+        value,
+        label,
+        score,
+        negative,
+      });
+      const current = q.answer_type.options.map(toReportOption);
+      // opção de um tipo anterior da pergunta: entra na lista para a
+      // distribuição mostrar o rótulo certo
+      const previousType = (qf?.options ?? [])
+        .filter((o) => !current.some((c) => c.id === o.id))
+        .sort((a, b) => b.score - a.score || a.label.localeCompare(b.label, 'pt-BR'))
+        .map(toReportOption);
+      const allOptions = [...current, ...previousType];
+
+      const counts: Record<string, number> = {};
+      let answered = 0;
+      let sum = 0;
+      let negatives = 0;
+      for (const o of qf?.options ?? []) {
+        counts[o.id] = o.count;
+        answered += o.count;
+        sum += o.sum;
+        if (o.negative) negatives += o.count;
+      }
+      const reasonCounts = new Map((qf?.reasons ?? []).map((r) => [r.id, r.count]));
+      const average = answered > 0 ? round2(sum / answered) : null;
+      // "satisfeitos": opções não negativas do quarto de cima da faixa
+      // (Ótimo + Bom numa escala 1–5; Sim num Sim/Não)
+      const positives = allOptions
+        .filter((o) => !o.negative && scoreOf(scale, o.score) >= 75)
+        .reduce((acc, o) => acc + (counts[o.id] ?? 0), 0);
+
+      return {
+        id: q.id,
+        code: q.code,
+        dimension: q.dimension,
+        prompt: q.prompt,
+        answerTypeName: q.answer_type.name,
+        scale,
+        options: allOptions,
+        active: q.active,
+        answered,
+        counts,
+        average,
+        score: average === null ? null : round1(scoreOf(scale, average)),
+        positives,
+        negatives,
+        importance:
+          qf && qf.pairs >= MIN_CORRELATION_PAIRS && qf.correlation !== null
+            ? round2(qf.correlation)
+            : null,
+        reasons: q.reasons
+          .map((r) => ({ id: r.id, label: r.label, count: reasonCounts.get(r.id) ?? 0 }))
+          .filter((r) => r.count > 0)
+          .sort((a, b) => b.count - a.count),
+      };
+    })
+    .filter((q) => q.active || q.answered > 0);
 
   const mealOrder: string[] = ['cafe', 'almoco', 'jantar'];
   const dishItems: DishReport[] = [...dishes.values()]
@@ -738,17 +827,18 @@ export function buildReport(
         a.mainDish.localeCompare(b.mainDish, 'pt-BR')
     );
 
+  const t = facts.treatment;
   return {
     filters,
-    totalEvaluations: rows.length,
-    withComment,
-    reports,
-    reportsOpen,
+    totalEvaluations: facts.total,
+    withComment: facts.withComment,
+    reports: t.reports,
+    reportsOpen: t.open,
     questions: questionList,
     index: {
-      score: indexN > 0 ? round1(indexSum / indexN) : null,
+      score: facts.indexN > 0 ? round1(facts.indexSum / facts.indexN) : null,
       target,
-      sampleSize: indexN,
+      sampleSize: facts.indexN,
     },
     daily,
     weekly,
@@ -766,14 +856,34 @@ export function buildReport(
       })),
     dishes: { questionId: dishQuestion?.id ?? null, items: dishItems },
     treatment: {
-      ...treatment,
+      recebida: t.recebida,
+      em_apuracao: t.em_apuracao,
+      resolvida: t.resolvida,
       averageResolutionDays:
-        resolutionCount > 0 ? round1(resolutionDaysSum / resolutionCount) : null,
-      oldestOpenDays: oldestOpenDays === null ? null : Math.floor(oldestOpenDays),
+        t.resolutionCount > 0 ? round1(t.resolutionDaysSum / t.resolutionCount) : null,
+      resolvedWithin7Days: t.resolvedWithinSla,
+      openOver7Days: t.openOverSla,
+      oldestOpenDays: t.oldestOpenDays === null ? null : Math.floor(t.oldestOpenDays),
+      withAttachments: t.withAttachments,
     },
     participation: {
-      ...participation,
-      answersPerEvaluation: rows.length > 0 ? round2(answersTotal / rows.length) : null,
+      withAttachments: facts.withAttachments,
+      attachments: facts.attachments,
+      sameDay: facts.sameDay,
+      answersPerEvaluation: facts.total > 0 ? round2(facts.answersTotal / facts.total) : null,
     },
   };
+}
+
+// Relatório direto das linhas (testes e referência): as mesmas regras do
+// caminho de produção, que agrega no banco (evaluations.service, getReport).
+export function buildReport(
+  rows: EvaluationRow[],
+  questions: Question[],
+  filters: EvaluationFilters,
+  menu: MenuDish[] = [],
+  options: ReportOptions = {}
+): EvaluationReport {
+  const facts = factsFromRows(rows, questions, filters, options.now ?? new Date());
+  return finalizeReport(facts, questions, filters, menu, options);
 }

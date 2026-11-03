@@ -22,6 +22,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   cardapio_lote_salvo: 'Cardápio da semana salvo',
   cardapio_removido: 'Refeição removida',
   cardapio_config_alterada: 'Configurações do cardápio',
+  producao_registrada: 'Produção e resto registrados',
   pergunta_criada: 'Pergunta criada',
   pergunta_alterada: 'Pergunta alterada',
   motivo_criado: 'Motivo criado',
@@ -33,9 +34,12 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   opcao_criada: 'Opção de resposta criada',
   opcao_alterada: 'Opção de resposta alterada',
   opcao_removida: 'Opção de resposta removida',
+  tema_criado: 'Tema de comentário criado',
+  tema_alterado: 'Tema de comentário alterado',
   aviso_enviado: 'Aviso enviado',
   aviso_removido: 'Aviso removido',
   denuncia_tratada: 'Denúncia atualizada',
+  denuncia_resposta_publica: 'Resposta pública da denúncia',
   avaliacoes_exportadas: 'Avaliações exportadas (CSV)',
 };
 
@@ -49,6 +53,7 @@ export const AUDIT_AREAS: { id: string; label: string; actions: AuditAction[] }[
       'cardapio_lote_salvo',
       'cardapio_removido',
       'cardapio_config_alterada',
+      'producao_registrada',
     ],
   },
   {
@@ -66,9 +71,15 @@ export const AUDIT_AREAS: { id: string; label: string; actions: AuditAction[] }[
       'opcao_criada',
       'opcao_alterada',
       'opcao_removida',
+      'tema_criado',
+      'tema_alterado',
     ],
   },
-  { id: 'denuncias', label: 'Denúncias', actions: ['denuncia_tratada'] },
+  {
+    id: 'denuncias',
+    label: 'Denúncias',
+    actions: ['denuncia_tratada', 'denuncia_resposta_publica'],
+  },
   { id: 'avisos', label: 'Avisos', actions: ['aviso_enviado', 'aviso_removido'] },
   {
     id: 'usuarios',
@@ -180,6 +191,11 @@ export function summarizeAudit(entry: AuditEntry): string {
       }
       break;
     }
+    case 'producao_registrada': {
+      const entries = Array.isArray(body.entries) ? body.entries.length : 0;
+      if (entries) parts.push(`${entries} ${entries === 1 ? 'refeição' : 'refeições'}`);
+      break;
+    }
     case 'pergunta_criada':
     case 'pergunta_alterada':
       parts.push(str(body.prompt) ?? str(body.dimension), activeChange(body));
@@ -194,6 +210,14 @@ export function summarizeAudit(entry: AuditEntry): string {
     case 'tipo_resposta_alterado':
       parts.push(str(body.name));
       break;
+    case 'tema_criado':
+    case 'tema_alterado':
+      parts.push(
+        str(body.label),
+        body.active === false ? 'desativado' : body.active === true ? 'reativado' : null,
+        Array.isArray(body.keywords) ? `${body.keywords.length} palavras` : null
+      );
+      break;
     case 'avaliacao_config_alterada':
       if (typeof body.retroDays === 'number') parts.push(`janela de ${body.retroDays} dias`);
       if (typeof body.satisfactionTarget === 'number') {
@@ -202,6 +226,12 @@ export function summarizeAudit(entry: AuditEntry): string {
       break;
     case 'aviso_enviado':
       parts.push(str(body.title));
+      break;
+    case 'denuncia_resposta_publica':
+      parts.push(
+        body.response ? 'resposta escrita' : 'resposta apagada',
+        body.mural ? 'no mural' : null
+      );
       break;
     case 'denuncia_tratada': {
       const status = REPORT_TREATMENT_LABELS[body.status as ReportTreatmentStatus];

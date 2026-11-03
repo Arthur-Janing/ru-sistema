@@ -188,6 +188,33 @@ export function suggestMeals(
   return suggestions;
 }
 
+// RF05 — refeição do link do cartaz com QR code (?refeicao=, ver App.tsx):
+// "agora" = a provável pela hora; uma refeição = a vez mais recente em que
+// ela foi servida (o QR da fila do jantar lido de manhã cai no jantar de
+// ontem). Só vale se estiver entre as sugestões (dentro da janela
+// retroativa); fora disso a pessoa escolhe como sempre.
+export type MealLink = Meal | 'agora';
+
+export function isMealLink(value: unknown): value is MealLink {
+  return value === 'agora' || MEALS.includes(value as Meal);
+}
+
+// Link do cartaz: abre o app no Avaliar com a refeição do QR.
+export function evaluationLink(origin: string, meal: MealLink) {
+  return `${origin}/?aba=avaliar&refeicao=${meal}`;
+}
+
+export function mealFromLink(
+  link: MealLink,
+  today: string,
+  hour: number,
+  retroDays: number
+): MealOption | null {
+  const suggestions = suggestMeals(today, hour, retroDays, MEALS.length);
+  if (link === 'agora') return suggestions[0] ?? null;
+  return suggestions.find((s) => s.meal === link) ?? null;
+}
+
 // ---------- Identificação anônima do aparelho ----------
 
 const DEVICE_KEY = 'ru_sistema_device_id';

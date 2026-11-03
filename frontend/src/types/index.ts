@@ -98,6 +98,7 @@ export type AuditAction =
   | 'cardapio_lote_salvo'
   | 'cardapio_removido'
   | 'cardapio_config_alterada'
+  | 'producao_registrada'
   | 'pergunta_criada'
   | 'pergunta_alterada'
   | 'motivo_criado'
@@ -109,9 +110,12 @@ export type AuditAction =
   | 'opcao_criada'
   | 'opcao_alterada'
   | 'opcao_removida'
+  | 'tema_criado'
+  | 'tema_alterado'
   | 'aviso_enviado'
   | 'aviso_removido'
   | 'denuncia_tratada'
+  | 'denuncia_resposta_publica'
   | 'avaliacoes_exportadas';
 
 // Uma linha de GET /audit-log
@@ -228,6 +232,36 @@ export interface ReportTreatment {
   assignee: { id: string; name: string } | null;
   firstActionAt: string | null;
   resolvedAt: string | null;
+  // RF08 — resposta pública (sql/025): quem denunciou vê pelo código e, com
+  // onMural, vai para o mural do app
+  publicResponse?: string | null;
+  publicResponseAt?: string | null;
+  onMural?: boolean;
+}
+
+// GET /evaluations/track/:code — o que quem denunciou vê (nada interno)
+export interface TrackedReport {
+  protocol: string | null;
+  status: ReportTreatmentStatus;
+  category: string | null;
+  receivedOn: string;
+  resolvedOn: string | null;
+  response: { text: string; on: string | null } | null;
+  updates: { status: ReportTreatmentStatus; on: string }[];
+}
+
+// GET /evaluations/improvements — mural "você falou, nós fizemos"
+export interface MuralItem {
+  category: string | null;
+  response: string;
+  resolvedOn: string | null;
+}
+
+// Resposta de POST /evaluations: denúncia ganha o código de acompanhamento
+// (null se não deu para gravar; ausente quando não é denúncia)
+export interface EvaluationCreated {
+  id: string;
+  trackingCode?: string | null;
 }
 
 // Corpo de PATCH /evaluations/:id/treatment: ausente = não mexer, null = limpar
@@ -252,6 +286,13 @@ export interface ReportEvent {
 }
 
 // Linha de GET /evaluations (histórico)
+// GET /evaluations: truncated = o período passou do teto de linhas e a lista
+// traz só as mais recentes (o painel avisa)
+export interface EvaluationListResponse {
+  items: EvaluationRow[];
+  truncated: boolean;
+}
+
 export interface EvaluationRow {
   id: string;
   meal_date: string;
@@ -376,6 +417,79 @@ export interface EvaluationReport {
     sameDay: number;
     answersPerEvaluation: number | null;
   };
+  // refeições servidas e resto-ingesta (sql/026); null sem registro no período
+  production?: ProductionReport | null;
+}
+
+// ---------- Temas dos comentários (backend/src/types/themes.ts) ----------
+
+export interface CommentTheme {
+  id: string;
+  label: string;
+  keywords: string[];
+  position: number;
+  active: boolean;
+}
+
+export interface ThemeReport {
+  from: string;
+  to: string;
+  previous: { from: string; to: string };
+  comments: number;
+  classified: number;
+  // comentários de avaliações com algum problema (resposta negativa ou denúncia)
+  withProblem: number;
+  themes: {
+    id: string;
+    label: string;
+    count: number;
+    previous: number;
+    withProblem: number;
+    // trechos só para quem pode ler comentários (aba Histórico)
+    examples: string[];
+  }[];
+  truncated: boolean;
+}
+
+// ---------- Produção e resto-ingesta (backend/src/types/production.ts) ----------
+
+export interface MealProduction {
+  date: string;
+  meal: Meal;
+  servedCount: number | null;
+  distributedKg: number | null;
+  leftoverKg: number | null;
+  surplusKg: number | null;
+}
+
+export interface ProductionReport {
+  slots: number;
+  served: number;
+  participation: { evaluations: number; served: number; rate: number | null } | null;
+  rest: {
+    distributedKg: number;
+    leftoverKg: number;
+    index: number | null;
+    perCapitaG: number | null;
+  } | null;
+  surplus: { kg: number; perCapitaG: number | null } | null;
+  byMeal: {
+    meal: Meal;
+    served: number;
+    participationRate: number | null;
+    restIndex: number | null;
+  }[];
+  dishes: {
+    mainDish: string;
+    slots: number;
+    restIndex: number | null;
+    leftoverPerCapitaG: number | null;
+    average: number | null;
+    answered: number;
+    negatives: number;
+  }[];
+  // referência do índice de resto-ingesta (%)
+  restLimit: number;
 }
 
 // ---------- Notificações (RF15 — backend/src/types/notification.ts) ----------

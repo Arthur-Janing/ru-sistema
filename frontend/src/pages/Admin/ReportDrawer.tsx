@@ -37,6 +37,7 @@ import type {
 } from '../../types';
 import { EvaluationAttachments } from './EvaluationAttachments';
 import { EvaluationAnswers, EvaluationComment } from './EvaluationDetails';
+import { PublicResponseEditor } from './PublicResponseEditor';
 
 const MAX_NOTE = 1000;
 
@@ -349,6 +350,15 @@ export function ReportDrawer({
             </button>
           </div>
         </form>
+      </section>
+
+      <section className="report-drawer__section" aria-labelledby={`report-publica-${row.id}`}>
+        <h3 id={`report-publica-${row.id}`}>Resposta pública</h3>
+        <PublicResponseEditor
+          evaluationId={row.id}
+          treatment={treatment}
+          onSaved={(fields) => onSaved(row.id, { ...treatment, ...fields })}
+        />
       </section>
 
       <section className="report-drawer__section" aria-labelledby={`report-relato-${row.id}`}>

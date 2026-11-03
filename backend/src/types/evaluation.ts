@@ -1,4 +1,5 @@
 import { Meal } from './menu';
+import type { ProductionReport } from './production';
 
 // Tipos da avaliação contínua por dimensões (RF05–RF11, RF13, RF14, RF16).
 // Espelha as tabelas de sql/007_create_evaluations.sql e sql/018_answer_types.sql.
@@ -99,6 +100,12 @@ export interface AnsweredOption {
 // RF08 — situação do tratamento de uma denúncia pelo admin (sql/014).
 export const REPORT_TREATMENT_STATUSES = ['recebida', 'em_apuracao', 'resolvida'] as const;
 export type ReportTreatmentStatus = (typeof REPORT_TREATMENT_STATUSES)[number];
+
+export function isTreatmentStatus(value: unknown): value is ReportTreatmentStatus {
+  return (
+    typeof value === 'string' && (REPORT_TREATMENT_STATUSES as readonly string[]).includes(value)
+  );
+}
 export const REPORT_TREATMENT_LABELS: Record<ReportTreatmentStatus, string> = {
   recebida: 'Recebida',
   em_apuracao: 'Em apuração',
@@ -163,6 +170,30 @@ export interface ReportTreatment {
   assignee: { id: string; name: string } | null;
   firstActionAt: string | null;
   resolvedAt: string | null;
+  // RF08 — resposta para quem denunciou (sql/025): aparece no acompanhamento
+  // pelo código e, com onMural, no mural "você falou, nós fizemos"
+  publicResponse: string | null;
+  publicResponseAt: string | null;
+  onMural: boolean;
+}
+
+// GET /evaluations/track/:code — o que quem denunciou vê, sem nada interno
+// (anotações, responsável, prioridade). Datas no calendário do RU.
+export interface TrackedReport {
+  protocol: string | null;
+  status: ReportTreatmentStatus;
+  category: string | null;
+  receivedOn: string;
+  resolvedOn: string | null;
+  response: { text: string; on: string | null } | null;
+  updates: { status: ReportTreatmentStatus; on: string }[];
+}
+
+// GET /evaluations/improvements — mural: só a categoria e a resposta pública
+export interface MuralItem {
+  category: string | null;
+  response: string;
+  resolvedOn: string | null;
 }
 
 // Mudanças pedidas em PATCH /evaluations/:id/treatment. Campo ausente =
@@ -196,6 +227,9 @@ export interface EvaluationRow {
   report_assignee?: { name: string } | { name: string }[] | null;
   report_first_action_at?: string | null;
   report_resolved_at?: string | null;
+  report_public_response?: string | null;
+  report_public_response_at?: string | null;
+  report_on_mural?: boolean | null;
   evaluation_attachments?: { id: string; storage_path: string; content_type: string }[];
   evaluation_answers: {
     question_id: string;
@@ -367,4 +401,67 @@ export interface EvaluationReport {
     sameDay: number;
     answersPerEvaluation: number | null;
   };
+  // refeições servidas e resto-ingesta (sql/026); null sem registro no
+  // período, ausente nos relatórios montados direto das linhas (testes)
+  production?: ProductionReport | null;
+}
+
+// Somas e contagens do relatório, por grupo — o que a RPC
+// evaluation_report_facts (sql/024) devolve e factsFromRows
+// (evaluation-rules.ts) reproduz em JS. finalizeReport divide, arredonda e
+// monta o EvaluationReport a partir daqui.
+export interface AccumulatorFacts {
+  answered: number;
+  sum: number;
+  negatives: number;
+}
+
+export interface SlotFacts {
+  date: string;
+  meal: Meal;
+  evaluations: number;
+  indexSum: number;
+  indexN: number;
+  // pergunta foco dos recortes e pergunta do ranking de pratos
+  focus: AccumulatorFacts;
+  dish: AccumulatorFacts;
+  topReason: { label: string; count: number } | null;
+}
+
+export interface QuestionFacts {
+  questionId: string;
+  // opções escolhidas (a que valia quando a pessoa respondeu), com contagem
+  options: (AnsweredOption & { count: number; sum: number })[];
+  // motivos da própria pergunta citados em respostas negativas
+  reasons: { id: string; count: number }[];
+  // pares (score da dimensão, score da experiência geral) e o Pearson bruto
+  pairs: number;
+  correlation: number | null;
+}
+
+export interface ReportFacts {
+  total: number;
+  withComment: number;
+  answersTotal: number;
+  withAttachments: number;
+  attachments: number;
+  sameDay: number;
+  indexSum: number;
+  indexN: number;
+  treatment: {
+    reports: number;
+    recebida: number;
+    em_apuracao: number;
+    resolvida: number;
+    withAttachments: number;
+    resolutionCount: number;
+    resolutionDaysSum: number;
+    resolvedWithinSla: number;
+    open: number;
+    openOverSla: number;
+    oldestOpenDays: number | null;
+  };
+  slots: SlotFacts[];
+  questions: QuestionFacts[];
+  dayQuestions: { date: string; questionId: string; sum: number; n: number }[];
 }
