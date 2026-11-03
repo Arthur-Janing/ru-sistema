@@ -39,6 +39,17 @@ coluna `actor_name` e índice `admin_audit_log_action_created_at_idx` criados;
 admin (promovida a admin junto, como o check exige) — para marcar outra, ver
 "Super admin e log do painel" em [decisoes-tecnicas.md](decisoes-tecnicas.md).
 
+As 024–027 (RPC do relatório agregado, acompanhamento da denúncia, produção e
+resto-ingesta, temas dos comentários) foram aplicadas pelo MCP em
+02/11/2026, **antes** do deploy do código. Antes de aplicar, cada uma rodou
+em produção numa transação desfeita (checks recusando o que devem, 9 temas
+iniciais); depois, `npm run compare-report -w backend -- 2026-08-01
+2026-11-30` conferiu a RPC contra o JS nas 1.602 avaliações (6 combinações
+de filtro, todas iguais). O catálogo mostrou a RPC executável por `anon` —
+o default da 021 não vale para funções (ver `backend/sql/README.md`) — e o
+execute foi revogado na hora; todas as funções do `public` ficaram só com
+a `service_role`, e `anon`/`authenticated` sem acesso às tabelas novas.
+
 ## 2. Deploy do backend na Vercel
 
 Ver o raciocínio completo em

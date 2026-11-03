@@ -250,7 +250,12 @@ select jsonb_build_object(
 );
 $$;
 
--- desde a 021 função nova não nasce executável por public/anon/authenticated
+-- revoke explícito: o "alter default privileges ... in schema public" da 021
+-- NÃO tira o execute que o Postgres dá a PUBLIC em toda função nova (o
+-- padrão global; regra por schema só acrescenta). Sem isto, anon executava.
+revoke execute on function public.evaluation_report_facts(
+  date, date, text, text, text, uuid, uuid, uuid, uuid, uuid, timestamptz, integer
+) from public, anon, authenticated;
 grant execute on function public.evaluation_report_facts(
   date, date, text, text, text, uuid, uuid, uuid, uuid, uuid, timestamptz, integer
 ) to service_role;
