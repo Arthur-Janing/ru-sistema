@@ -47,9 +47,13 @@ exists`, `create index if not exists`) para poder ser reaplicado sem erro.
   service role (que ignora RLS) — é defesa em profundidade caso a chave
   anônima algum dia leia/escreva direto numa tabela (ver
   `docs/decisoes-tecnicas.md` na raiz do repo).
-- Desde a 021, tabela, sequência e função novas não nascem acessíveis por
-  `anon`/`authenticated` nem executáveis por `public`. RPC nova concede
-  `execute` só à `service_role` (`grant execute on function ... to
-service_role`), como as da 007 em diante.
+- Desde a 021, tabela e sequência novas não nascem acessíveis por
+  `anon`/`authenticated`. **Função nova nasce executável por todos**: o
+  `alter default privileges ... in schema public revoke execute ... from
+public` da 021 não tem efeito, porque o `execute` para `PUBLIC` é um padrão
+  global e regra por schema só acrescenta privilégio (descoberto em
+  11/2026, na 024). Toda RPC nova precisa de `revoke execute on function
+... from public, anon, authenticated;` seguido de `grant execute on
+function ... to service_role;`, como a 024.
 - Depois de aplicar no Supabase, commitar o arquivo `sql/NNN_*.sql`
   correspondente no mesmo PR da mudança de código que depende dele.
