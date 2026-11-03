@@ -5,12 +5,19 @@ import { api, ApiError, downloadAuthenticated } from '../../lib/api';
 import { formatDateTimePtBr, formatDatePtBr } from '../../lib/dates';
 import { countNegativeAnswers, REPORT_TREATMENT_LABELS } from '../../lib/evaluation';
 import { MEAL_LABELS } from '../../lib/meals';
-import type { EvaluationFilters, EvaluationRow, Question, ReportTreatment } from '../../types';
+import type {
+  EvaluationFilters,
+  EvaluationListResponse,
+  EvaluationRow,
+  Question,
+  ReportTreatment,
+} from '../../types';
 import { EvaluationAttachments } from './EvaluationAttachments';
 import { EvaluationAnswers, EvaluationComment } from './EvaluationDetails';
 import { EvaluationFiltersBar } from './EvaluationFiltersBar';
 import { filtersQuery } from './filters';
 import { TreatmentPanel } from './TreatmentPanel';
+import { TruncatedNotice } from './TruncatedNotice';
 
 // Quantas avaliações mostrar de uma vez; o CSV sempre leva o período todo.
 const PAGE_SIZE = 50;
@@ -43,7 +50,12 @@ export function AdminEvaluationsHistory({
   questions,
   canTreat = true,
 }: Props) {
-  const [loaded, setLoaded] = useState<{ query: string; rows: EvaluationRow[] } | null>(null);
+  const [loaded, setLoaded] = useState<{
+    query: string;
+    rows: EvaluationRow[];
+    truncated: boolean;
+  } | null>(null);
+  const [csvTruncated, setCsvTruncated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [visible, setVisible] = useState(PAGE_SIZE);
@@ -53,10 +65,10 @@ export function AdminEvaluationsHistory({
   useEffect(() => {
     let cancelled = false;
     api
-      .get<EvaluationRow[]>(`/evaluations?${query}`)
-      .then((rows) => {
+      .get<EvaluationListResponse>(`/evaluations?${query}`)
+      .then(({ items, truncated }) => {
         if (!cancelled) {
-          setLoaded({ query, rows });
+          setLoaded({ query, rows: items, truncated });
           setVisible(PAGE_SIZE);
           setError(null);
         }
@@ -127,11 +139,13 @@ export function AdminEvaluationsHistory({
   async function handleExport() {
     setExporting(true);
     setError(null);
+    setCsvTruncated(false);
     try {
-      await downloadAuthenticated(
+      const { truncated } = await downloadAuthenticated(
         `/evaluations/export?${query}`,
         `avaliacoes-${filters.from}-a-${filters.to}.csv`
       );
+      setCsvTruncated(truncated);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Não foi possível exportar o CSV.');
     } finally {
@@ -185,6 +199,8 @@ export function AdminEvaluationsHistory({
           {error}
         </p>
       )}
+      {rows && loaded?.truncated && <TruncatedNotice what="lista" />}
+      {csvTruncated && <TruncatedNotice what="csv" />}
 
       {!rows && !error && (
         <div className="stack--tight" aria-busy="true">

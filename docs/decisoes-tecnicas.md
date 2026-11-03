@@ -1216,3 +1216,220 @@ continuam gravadas pelo `auth.service.ts`, com detalhes próprios.
 **Nome de quem fez.** O log mostra o nome atual da conta (join com
 `profiles`) e, se a conta tiver sido apagada, o `actor_name` gravado na
 hora pelo middleware.
+
+## Dashboard agregado no banco, e aviso quando a lista é cortada (RF09–RF11, RF13)
+
+**O problema.** O relatório baixava todas as avaliações do período (com
+respostas e motivos aninhados), em páginas de 1000, até um teto de 5000, e
+calculava tudo no Node. Acima de 5000 o dashboard e o CSV saíam calculados
+sobre parte do período, sem aviso — o mesmo tipo de bug do limite de 1000
+linhas do PostgREST, só que mais adiante. Num RU cheio, um relatório de
+semestre passaria do teto.
+
+**Dashboard: agrega no Postgres.** A RPC `evaluation_report_facts`
+(`sql/024`) devolve só somas e contagens por grupo (refeição, pergunta,
+opção, motivo, dia); a divisão, o arredondamento e o formato final
+continuam no backend (`finalizeReport` em `evaluation-rules.ts`). A
+resposta de `GET /evaluations/report` não mudou, então o frontend do
+dashboard ficou igual. Sem teto: o banco soma quantas avaliações houver.
+
+**Por que as somas no SQL e o resto no JS.** Dá para validar uma contra a
+outra. `factsFromRows` calcula em JS as mesmas somas a partir das linhas —
+é a referência executável da RPC, e os testes de regra do relatório passam
+por ela (`buildReport = finalizeReport(factsFromRows(...))`). Antes de
+subir, a RPC foi conferida contra o JS nos dados de produção (1.602
+avaliações, 7 combinações de filtro, cada número com tolerância de 0,0001):
+iguais em tudo. A conferência ficou no repositório:
+
+```
+npm run compare-report -w backend -- 2026-08-01 2026-11-30
+```
+
+Mudou uma métrica? Mudar os dois lados e rodar o comando num banco.
+
+Uma diferença deliberada em relação à versão antiga: quando dois motivos
+empatam como "mais citado" numa refeição crítica, ganha o de rótulo menor
+em ordem alfabética (antes ganhava o que aparecia primeiro nas linhas, uma
+ordem que dependia da consulta).
+
+**Histórico, Denúncias e CSV: avisam.** Esses precisam das linhas, então
+continuam com o teto de 5000 — mas agora a API diz quando cortou:
+`GET /evaluations` devolve `{ items, truncated }` e o CSV vem com o
+cabeçalho `X-Truncated: true` (exposto no CORS). O painel mostra o aviso
+"encurte o período" em vez de exibir uma parte como se fosse tudo. Para
+saber se cortou, a consulta pede uma linha além do teto.
+
+`questionId` e `reasonId` nos filtros agora precisam ser uuid (400 se não
+forem): vão para a RPC, numa coluna uuid.
+
+## Cartaz com QR code para as mesas (RF05)
+
+A avaliação dependia de a pessoa lembrar de abrir o app; o push quase não
+é usado (1 aparelho inscrito em 01/11/2026). O cartaz põe a avaliação na
+mesa: quem lê o QR cai no Avaliar com a refeição já marcada e avalia
+enquanto ainda lembra da comida.
+
+- **O QR não leva data.** Um cartaz impresso fica semanas na mesa e serve
+  ao café, ao almoço e ao jantar. O link é `/?aba=avaliar&refeicao=agora`
+  (a refeição provável pela hora em que é lido) ou `refeicao=cafe|almoco|jantar`
+  para um cartaz de fila ou balcão — aí vale a vez mais recente em que essa
+  refeição foi servida (`mealFromLink`, `lib/evaluation.ts`). Fora da janela
+  retroativa não marca nada e a pessoa escolhe como sempre; a escolha
+  continua editável.
+- **Gerado no navegador, sem serviço externo.** `qrcode-generator` (MIT,
+  sem dependências) monta a matriz e `components/QrCode.tsx` desenha em
+  SVG — nítido em qualquer tamanho de impressão, preto no branco e com a
+  margem de 4 módulos que os leitores precisam; correção de erro M (~15%,
+  aguenta cartaz sujo ou amassado). Conferido antes de subir: os 4 links
+  rasterizados no Chrome e lidos por um decodificador independente (jsQR),
+  inclusive a 180 px.
+- **Imprime só o cartaz.** "Imprimir cartaz" põe `printing-poster` no
+  `body` e o CSS de impressão esconde o resto da página; o cartaz leva o
+  aviso de protótipo acadêmico, como o rodapé do app.
+- **Não grava de onde veio a avaliação.** Saber quantas vieram pelo QR
+  pediria uma coluna nova em `evaluations` e mudar a RPC de envio; fica
+  para quando a CIAE quiser medir o efeito dos cartazes.
+
+## Quem denunciou acompanha a denúncia, sem se identificar (RF08, RF14, RF16)
+
+O quadro de denúncias do painel tinha situação, prazo e linha do tempo, mas
+quem denunciou nunca sabia o que tinha acontecido — e sem retorno a pessoa
+não denuncia de novo.
+
+**Código de acompanhamento.** Ao enviar uma denúncia, `POST /evaluations`
+devolve um código aleatório (`XXXX-XXXX-XXXX`, 12 símbolos do alfabeto de
+Crockford = 60 bits; sem I, L, O, U, então ninguém confunde 0 com O ao
+copiar). Ele aparece uma única vez na tela de sucesso e fica guardado só no
+aparelho (`localStorage`, `lib/trackingCodes.ts`), com opção de remover.
+
+- **No banco, só o HMAC** (`report_tracking_hash`, mesmo segredo da
+  deduplicação — `utils/dedupe.ts`). Quem tem o banco não chega ao código,
+  e o código não diz nada sobre quem denunciou: o anonimato do RF14
+  continua.
+- **O protocolo DEN-0042 não serve para isso**: é sequencial, qualquer um
+  adivinharia o dos outros.
+- **Consulta pública** em `GET /evaluations/track/:code`, com limite de 30
+  consultas a cada 15 minutos por IP (`trackLimiter`). Com 60 bits,
+  adivinhar o código de outra pessoa não é viável. Código mal formado
+  responde 404, igual a inexistente, sem pista de qual é o caso. A entrada
+  aceita minúsculas, traços, espaços e os enganos O→0, I/L→1.
+- **O que sai**: protocolo, situação, categoria, datas das mudanças de
+  situação (só o dia) e a resposta pública. Nunca a anotação interna, o
+  responsável ou a prioridade.
+- **Melhor esforço**: o código é gravado depois da RPC de envio (para não
+  mexer na assinatura de `submit_evaluation_v2`). Se essa gravação falhar,
+  a denúncia já está registrada e a tela avisa que não houve código.
+
+**Resposta pública e mural.** Na ficha da denúncia, "Resposta pública" é
+um texto separado da anotação interna (até 600 caracteres), escrito para
+quem denunciou. Com a denúncia resolvida, dá para publicar no mural
+"Você falou, nós fizemos", que aparece no Avaliar. O mural mostra só a
+categoria e essa resposta — o texto da denúncia pode ter nome, horário ou
+descrição de alguém e nunca sai. Se a denúncia voltar a ficar em aberto,
+sai do mural sozinha (a consulta filtra por resolvida); o banco recusa
+mural sem resposta (`evaluations_report_on_mural_check`). A mudança entra
+no log do super admin (`denuncia_resposta_publica`).
+
+Não há push quando a denúncia é resolvida: ligar a inscrição de push do
+aparelho à denúncia criaria um elo entre um identificador de aparelho e a
+denúncia, o que o RF14 evita.
+
+## Refeições servidas e resto-ingesta (RF09–RF11)
+
+O dashboard cruzava prato com satisfação, mas faltavam dois números que a
+gestão de restaurante coletivo usa de verdade:
+
+- **Refeições servidas** → **taxa de participação real** (avaliações ÷
+  refeições servidas). Só entram na conta as refeições com o número de
+  servidas registrado, para não dividir avaliações de um dia por servidas
+  de outro.
+- **Peso distribuído e peso do resto** (o que volta no prato) → **índice
+  de resto-ingesta** (resto ÷ distribuído, em %) e **resto por pessoa**
+  (g). A referência usual em gestão de restaurante coletivo é de até 10%:
+  até ela o card fica verde; até 1,5× a referência, amarelo; acima, vermelho
+  (`REST_INDEX_LIMIT`, `types/production.ts`). Vale conferir o valor com a
+  nutricionista do RU.
+- **Sobra limpa** (produzido e não servido), opcional, por pessoa.
+
+**Entrada.** Cardápio → "Produção e resto": a grade da semana (7 dias × 3
+refeições), com o índice e o resto por pessoa calculados enquanto a pessoa
+digita; vírgula decimal aceita; salva só as refeições que mudaram, e apagar
+todos os campos de uma refeição apaga o registro. Tudo opcional: dá para
+começar só com as servidas. Quem registra é quem tem a aba Cardápio
+(`PUT /production`, auditado como `producao_registrada`); o banco recusa
+resto maior que o distribuído.
+
+**Dashboard.** O relatório ganhou `production` (`buildProductionReport`,
+`production-rules.ts`, regras puras com testes): os 4 números, o recorte
+por refeição e a tabela **pratos: resto × nota**, do maior resto para o
+menor, com o selo "nota baixa e muito resto" quando o índice passa da
+referência e a nota fica abaixo da meta — é o prato que pede revisão do
+cardápio. Sem registro no período, o painel explica onde registrar. Se a
+consulta da produção falhar, o dashboard sai sem esse bloco em vez de
+cair inteiro.
+
+A importação da catraca ficou de fora: o formato do arquivo da catraca do
+RU ainda não é conhecido. Quando for, é um parser que gera o mesmo `PUT
+/production`.
+
+## Temas dos comentários por regras locais, não por IA (RF08, RF09)
+
+Ninguém lê centenas de comentários um por um. O Dashboard ganhou "Temas dos
+comentários": quantos comentários do período caíram em cada tema, a
+variação contra o período anterior de mesmo tamanho e até 2 trechos de
+exemplo por tema.
+
+**Por que regras locais.** Decisão do projeto (11/2026): classificar com um
+modelo de IA mandaria o texto anônimo para um serviço externo, o que pediria
+aval da CIAE e menção na política de privacidade (LGPD). Com palavras-chave
+no próprio backend (`utils/themes.ts`), nenhum texto sai do sistema e não
+há custo. Nos 298 comentários de produção (01/11/2026), os 9 temas
+iniciais da `027` classificaram 72%.
+
+**Como casa.** Sem acento e sem diferenciar maiúsculas; cada palavra-chave
+casa com o **começo** de uma palavra do comentário ("salgad" pega "salgado"
+e "salgada"; frases como "sem sal" também valem). Palavras curtas que
+começam outras viram frase ("dura" pegaria "durante", então entra "carne
+dura"). Limites conhecidos: não entende negação ("não estava frio" conta
+como temperatura) nem ironia. Os temas e as palavras são editáveis em
+Perguntas → Temas dos comentários (auditado como `tema_criado` e
+`tema_alterado`).
+
+**O "tom" vem da avaliação, não do texto.** Em vez de adivinhar se o
+comentário é elogio ou crítica por um dicionário de palavras, o painel diz
+quantos comentários de cada tema vieram de avaliações com algum problema
+relatado (resposta negativa ou denúncia). É o que a pessoa marcou, não uma
+inferência. A variação contra o período anterior fica em cor neutra:
+subir é bom em "Elogio" e ruim em "Temperatura".
+
+**Quem vê o quê.** As contagens são do Dashboard; os trechos de exemplo só
+saem para quem já lê comentários (aba Histórico ou Denúncias) — a
+nutricionista só com o Dashboard vê os números, não os textos. O cálculo é
+sob demanda, sem guardar classificação no banco: mudar uma palavra-chave
+vale na hora para todo o histórico.
+
+## Relatório mensal para a CIAE, com aviso no painel (RF10)
+
+A aba **Relatório mensal** (mesma permissão do Dashboard) põe o mês numa
+página: frases de resumo tiradas dos números, índice e avaliações contra o
+mês anterior, denúncias (resolvidas, em aberto, fora do prazo), taxa de
+participação e resto-ingesta (quando há produção registrada), dimensões
+com variação e motivo mais citado, melhores e piores pratos, principais
+problemas, temas dos comentários e refeições críticas. "Salvar em PDF" usa
+a impressão do navegador, como o Dashboard. Abre no último mês fechado;
+o mês em andamento aparece marcado como parcial.
+
+**Monta-se no navegador, com os mesmos relatórios do Dashboard**
+(`/evaluations/report` do mês e do anterior, `/comment-themes/report`),
+então os números batem com o painel e não há cálculo duplicado.
+
+**Aviso sem job agendado.** Do dia 1 ao dia 7 de cada mês, quem tem o
+Dashboard vê no painel "O relatório mensal de outubro está pronto", até
+abrir ou dispensar (guardado no navegador). A primeira ideia era um job no
+dia 1º, mas como o relatório é calculado na hora a partir dos dados, o job
+não acrescentaria nada além de um cron, um segredo e uma tabela. Se a CIAE
+quiser um registro **congelado** do mês (números que não mudam se alguém
+editar algo depois), aí vale um job que grave um snapshot.
+
+E-mail ficou de fora por decisão do projeto: depende de um serviço de
+envio (SMTP ou Resend) que ainda não existe.

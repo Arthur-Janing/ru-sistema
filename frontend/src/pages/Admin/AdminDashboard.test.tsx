@@ -12,9 +12,26 @@ import { ESCALA_REPORT_OPTIONS } from '../../test-utils/answerTypes';
 const get = vi.fn();
 const put = vi.fn();
 
+// painel de temas dos comentários (CommentThemesPanel) tem teste próprio:
+// aqui recebe um período sem comentários, fora das chamadas do relatório
+const EMPTY_THEMES = {
+  from: '',
+  to: '',
+  previous: { from: '', to: '' },
+  comments: 0,
+  classified: 0,
+  withProblem: 0,
+  themes: [],
+  truncated: false,
+};
+
 vi.mock('../../lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/api')>()),
-  api: { get: (...args: unknown[]) => get(...args), put: (...args: unknown[]) => put(...args) },
+  api: {
+    get: (path: string, ...rest: unknown[]) =>
+      path.startsWith('/comment-themes') ? Promise.resolve(EMPTY_THEMES) : get(path, ...rest),
+    put: (...args: unknown[]) => put(...args),
+  },
 }));
 
 // ResponsiveContainer do Recharts precisa medir o DOM, que o jsdom não tem.

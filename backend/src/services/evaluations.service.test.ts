@@ -131,7 +131,9 @@ describe('listEvaluations — urls das imagens', () => {
         error: null,
       });
 
-    const [row] = await listEvaluations({ from: '2026-10-01', to: '2026-10-01' });
+    const {
+      items: [row],
+    } = await listEvaluations({ from: '2026-10-01', to: '2026-10-01' });
 
     expect(row.attachments).toEqual([
       { id: 'att-1', url: 'https://view/x', downloadUrl: 'https://download/x' },
@@ -162,10 +164,11 @@ describe('listEvaluations — paginação (PostgREST devolve no máximo 1000 lin
       .mockReturnValueOnce({ data: rows(1000), error: null })
       .mockReturnValueOnce({ data: rows(601, 1000), error: null });
 
-    const result = await listEvaluations({ from: '2026-08-01', to: '2026-10-31' });
+    const { items, truncated } = await listEvaluations({ from: '2026-08-01', to: '2026-10-31' });
 
-    expect(result).toHaveLength(1601);
-    expect(new Set(result.map((r) => r.id)).size).toBe(1601);
+    expect(items).toHaveLength(1601);
+    expect(new Set(items.map((r) => r.id)).size).toBe(1601);
+    expect(truncated).toBe(false);
     expect(mocks.ranges).toEqual([
       [0, 999],
       [1000, 1999],
@@ -175,10 +178,33 @@ describe('listEvaluations — paginação (PostgREST devolve no máximo 1000 lin
   it('para na primeira página quando ela não vem cheia', async () => {
     mocks.list.mockReturnValueOnce({ data: rows(3), error: null });
 
-    await expect(listEvaluations({ from: '2026-10-01', to: '2026-10-31' })).resolves.toHaveLength(
-      3
-    );
+    const { items } = await listEvaluations({ from: '2026-10-01', to: '2026-10-31' });
+    expect(items).toHaveLength(3);
     expect(mocks.ranges).toEqual([[0, 999]]);
+  });
+
+  it('acima do teto de 5000, devolve as 5000 e avisa (truncated), sem cortar calado', async () => {
+    for (let page = 0; page < 5; page += 1) {
+      mocks.list.mockReturnValueOnce({ data: rows(1000, page * 1000), error: null });
+    }
+    // a linha a mais que o teto, pedida só para saber se sobrou algo
+    mocks.list.mockReturnValueOnce({ data: rows(1, 5000), error: null });
+
+    const { items, truncated } = await listEvaluations({ from: '2026-01-01', to: '2026-10-31' });
+    expect(items).toHaveLength(5000);
+    expect(truncated).toBe(true);
+    expect(mocks.ranges.at(-1)).toEqual([5000, 5000]);
+  });
+
+  it('exatamente 5000 não é corte', async () => {
+    for (let page = 0; page < 5; page += 1) {
+      mocks.list.mockReturnValueOnce({ data: rows(1000, page * 1000), error: null });
+    }
+    mocks.list.mockReturnValueOnce({ data: [], error: null });
+
+    const { items, truncated } = await listEvaluations({ from: '2026-01-01', to: '2026-10-31' });
+    expect(items).toHaveLength(5000);
+    expect(truncated).toBe(false);
   });
 
   it('erro numa página seguinte vira ServiceError (não devolve o período pela metade)', async () => {

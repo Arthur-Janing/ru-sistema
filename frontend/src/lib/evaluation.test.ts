@@ -4,7 +4,9 @@ import {
   countNegativeAnswers,
   formatResult,
   isNegativeAnswer,
+  isMealLink,
   mealForHour,
+  mealFromLink,
   resultTone,
   scaleOf,
   suggestMeals,
@@ -119,5 +121,32 @@ describe('countNegativeAnswers', () => {
         { option: null },
       ])
     ).toBe(2);
+  });
+});
+
+describe('mealFromLink — refeição do cartaz com QR code (RF05)', () => {
+  const TODAY = '2026-09-30';
+
+  it('"agora" é a refeição provável pela hora', () => {
+    expect(mealFromLink('agora', TODAY, 8, 3)).toEqual({ date: TODAY, meal: 'cafe' });
+    expect(mealFromLink('agora', TODAY, 13, 3)).toEqual({ date: TODAY, meal: 'almoco' });
+    expect(mealFromLink('agora', TODAY, 20, 3)).toEqual({ date: TODAY, meal: 'jantar' });
+  });
+
+  it('uma refeição é a vez mais recente em que ela foi servida', () => {
+    // QR da fila do jantar lido às 9h: o jantar de ontem
+    expect(mealFromLink('jantar', TODAY, 9, 3)).toEqual({ date: '2026-09-29', meal: 'jantar' });
+    // QR do café lido no almoço: o café de hoje
+    expect(mealFromLink('cafe', TODAY, 13, 3)).toEqual({ date: TODAY, meal: 'cafe' });
+  });
+
+  it('fora da janela retroativa não marca nada (a pessoa escolhe)', () => {
+    expect(mealFromLink('jantar', TODAY, 9, 0)).toBeNull();
+  });
+
+  it('só aceita os valores do link', () => {
+    expect(['agora', 'cafe', 'almoco', 'jantar'].every(isMealLink)).toBe(true);
+    expect(isMealLink('ceia')).toBe(false);
+    expect(isMealLink(null)).toBe(false);
   });
 });

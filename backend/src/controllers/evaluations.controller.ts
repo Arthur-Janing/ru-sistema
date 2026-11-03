@@ -4,10 +4,9 @@ import {
   EvaluationFilters,
   REPORT_CATEGORIES,
   REPORT_PRIORITIES,
-  REPORT_TREATMENT_STATUSES,
+  isTreatmentStatus,
   ReportCategory,
   ReportPriority,
-  ReportTreatmentStatus,
   ReportUpdate,
 } from '../types/evaluation';
 import { addDays, todayInRuTimeZone } from '../utils/dates';
@@ -16,12 +15,6 @@ import { isValidDate, isValidMeal, optionalShortText } from '../utils/validation
 
 // Anotação do tratamento da denúncia (coluna treatment_note, check no SQL).
 const MAX_TREATMENT_NOTE = 1000;
-
-function isTreatmentStatus(value: unknown): value is ReportTreatmentStatus {
-  return (
-    typeof value === 'string' && (REPORT_TREATMENT_STATUSES as readonly string[]).includes(value)
-  );
-}
 
 function isPriority(value: unknown): value is ReportPriority {
   return typeof value === 'string' && (REPORT_PRIORITIES as readonly string[]).includes(value);
@@ -85,6 +78,8 @@ const MAX_PERIOD_DAYS = 366;
 
 // Lê os filtros comuns de relatório/histórico/exportação da query string.
 // Devolve uma mensagem de erro (400) ou os filtros normalizados.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function parseFilters(query: Request['query']): EvaluationFilters | string {
   const today = todayInRuTimeZone();
   const to = query.to ?? today;
@@ -113,10 +108,14 @@ export function parseFilters(query: Request['query']): EvaluationFilters | strin
     if (!isValidMeal(query.meal)) return "meal deve ser 'cafe', 'almoco' ou 'jantar'";
     filters.meal = query.meal;
   }
+  // ids vão para a RPC do relatório (coluna uuid): texto qualquer é 400,
+  // não um erro do banco
   if (typeof query.questionId === 'string' && query.questionId !== '') {
+    if (!UUID.test(query.questionId)) return 'questionId deve ser o id de uma pergunta';
     filters.questionId = query.questionId;
   }
   if (typeof query.reasonId === 'string' && query.reasonId !== '') {
+    if (!UUID.test(query.reasonId)) return 'reasonId deve ser o id de um motivo';
     filters.reasonId = query.reasonId;
   }
   if (query.commentKind !== undefined && query.commentKind !== '') {
@@ -225,11 +224,63 @@ export async function exportCsv(req: Request, res: Response) {
   if (typeof filters === 'string') return res.status(400).json({ error: filters });
 
   try {
-    const { csv, filename } = await evaluationsService.exportCsv(filters);
+    const { csv, filename, truncated } = await evaluationsService.exportCsv(filters);
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    // período com mais avaliações que o teto do CSV: o painel avisa
+    if (truncated) res.setHeader('X-Truncated', 'true');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return res.status(200).send(csv);
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF08/RF14 — quem denunciou acompanha pelo código recebido no envio.
+// Pública (o código é a credencial), com limite de taxa na rota.
+export async function track(req: Request, res: Response) {
+  try {
+    return res.json(await evaluationsService.trackReport(req.params.code));
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// RF08/RF16 — mural "você falou, nós fizemos" (público).
+export async function improvements(_req: Request, res: Response) {
+  try {
+    return res.json(await evaluationsService.listImprovements());
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// mesmo limite do check no SQL (sql/025)
+const MAX_PUBLIC_RESPONSE = 600;
+
+// RF08 — resposta para quem denunciou e publicação no mural (aba Denúncias).
+export async function updatePublicResponse(req: Request, res: Response) {
+  const { response, mural } = (req.body ?? {}) as Record<string, unknown>;
+
+  const text = optionalShortText(response, MAX_PUBLIC_RESPONSE);
+  if (text === undefined) {
+    return res
+      .status(400)
+      .json({ error: `response deve ser um texto de até ${MAX_PUBLIC_RESPONSE} caracteres` });
+  }
+  if (mural !== undefined && typeof mural !== 'boolean') {
+    return res.status(400).json({ error: 'mural deve ser true ou false' });
+  }
+  if (mural === true && !text) {
+    return res.status(400).json({ error: 'Escreva a resposta antes de publicar no mural' });
+  }
+
+  try {
+    const result = await evaluationsService.updatePublicResponse(req.params.id as string, {
+      response: text || null,
+      mural: mural === true,
+    });
+    return res.json(result);
   } catch (err) {
     return handleServiceError(res, err);
   }

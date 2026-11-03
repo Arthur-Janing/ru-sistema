@@ -2878,6 +2878,8 @@ details > summary {
     margin: 0;
     padding: 0;
     overflow: visible;
+    /* com todas as abas (super admin: 9) não cabe numa linha até ~1400px */
+    flex-wrap: wrap;
   }
 
   .admin-tabs__tab {
@@ -5009,4 +5011,319 @@ fieldset.flag-fields:disabled {
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* ---------- Cartaz com QR code (aba Avisos) ---------- */
+
+.qr-poster {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  max-width: 26rem;
+  margin-inline: auto;
+  padding: var(--space-6) var(--space-5);
+  border: 2px solid var(--color-ink);
+  border-radius: var(--radius-md);
+  background: #fff;
+  color: #000;
+  text-align: center;
+}
+
+.qr-poster__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.qr-poster__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.6rem, 6vw, 2.2rem);
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+
+.qr-poster__lead {
+  margin: 0;
+  font-size: var(--text-base);
+}
+
+.qr-poster__code {
+  width: min(16rem, 70vw);
+  height: auto;
+}
+
+.qr-poster__url {
+  margin: 0;
+  font-size: var(--text-xs);
+  word-break: break-all;
+}
+
+.qr-poster__foot {
+  margin: 0;
+  max-width: 22rem;
+  font-size: var(--text-xs);
+  color: #444;
+}
+
+/* "Imprimir cartaz": só o cartaz sai no papel, centralizado e grande */
+@media print {
+  body.printing-poster * {
+    visibility: hidden;
+  }
+
+  body.printing-poster .qr-poster,
+  body.printing-poster .qr-poster * {
+    visibility: visible;
+  }
+
+  body.printing-poster .qr-poster {
+    position: fixed;
+    inset: 0;
+    max-width: none;
+    margin: 0;
+    padding: 2cm;
+    border: none;
+    align-content: center;
+  }
+
+  body.printing-poster .qr-poster__title {
+    font-size: 34pt;
+  }
+
+  body.printing-poster .qr-poster__lead {
+    font-size: 16pt;
+  }
+
+  body.printing-poster .qr-poster__code {
+    width: 11cm;
+  }
+}
+
+/* ---------- Acompanhamento da denúncia e mural (Avaliar) ---------- */
+
+.tracking-code {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--color-steel-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-paper);
+  text-align: center;
+}
+
+.tracking-code__value,
+.tracker__code {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  letter-spacing: 0.08em;
+}
+
+.tracking-code__value {
+  font-size: var(--text-lg);
+}
+
+.tracker__input {
+  flex: 1 1 12rem;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tracker__result {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-steel);
+}
+
+.tracker__steps {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tracker__steps li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-ink-faint);
+}
+
+.tracker__steps li.is-reached {
+  color: var(--color-ink);
+}
+
+.tracker__steps li.is-reached svg {
+  color: var(--color-green);
+}
+
+.tracker__response {
+  margin: 0;
+  padding: var(--space-3);
+  border-left: 3px solid var(--color-ufsc-blue);
+  background: var(--color-paper);
+}
+
+.tracker__response p {
+  margin: var(--space-1) 0;
+}
+
+.mural > li p {
+  margin: 0;
+}
+
+/* ---------- Produção e resto-ingesta (Cardápio → Produção, dashboard) ---------- */
+
+.production-table .input--number {
+  width: 100%;
+  min-width: 5.5rem;
+  min-height: var(--control-h-sm);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.production-table th[scope='row'] {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.production-table__day {
+  display: block;
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--color-ink-soft);
+}
+
+.production-meals > li {
+  padding-block: var(--space-2);
+}
+
+.production-dish--alert td:first-child .badge {
+  margin-left: var(--space-2);
+}
+
+.table__caption {
+  caption-side: top;
+  padding-bottom: var(--space-2);
+  text-align: left;
+  font-weight: 600;
+}
+
+/* ---------- Temas dos comentários (Dashboard e Perguntas) ---------- */
+
+.themes {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.themes__count {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.themes__delta {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+/* neutro de propósito: mais "Elogio" é bom, mais "Temperatura" é ruim */
+.themes__delta {
+  color: var(--color-ink-soft);
+}
+
+.themes__bar {
+  display: block;
+  height: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--color-paper-strong);
+}
+
+.themes__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-mustard);
+}
+
+.themes__examples > summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: var(--text-xs);
+  color: var(--color-ink-soft);
+}
+
+.themes__examples ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.themes-editor__input {
+  flex: 1 1 18rem;
+}
+
+/* ---------- Relatório mensal (RF10) ---------- */
+
+.report-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.report-notice > span {
+  flex: 1 1 14rem;
+}
+
+.monthly__page {
+  padding: var(--space-5);
+  border: 1px solid var(--color-steel);
+  border-radius: var(--radius-md);
+  background: var(--color-panel);
+}
+
+.monthly__head h2 {
+  margin: var(--space-1) 0;
+}
+
+.monthly__highlights {
+  margin: 0;
+  padding-left: var(--space-4);
+  display: grid;
+  gap: var(--space-1);
+}
+
+.monthly__columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--space-4);
+}
+
+.monthly__list {
+  margin: 0;
+  padding-left: var(--space-4);
+  display: grid;
+  gap: var(--space-1);
+}
+
+.monthly__delta {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--color-ink-soft);
+}
+
+@media print {
+  .monthly__page {
+    padding: 0;
+    border: none;
+  }
 }

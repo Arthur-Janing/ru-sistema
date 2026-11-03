@@ -8,6 +8,8 @@ import { questionsRouter } from './routes/questions';
 import { answerTypesRouter } from './routes/answer-types';
 import { notificationsRouter } from './routes/notifications';
 import { auditLogRouter } from './routes/audit-log';
+import { productionRouter } from './routes/production';
+import { commentThemesRouter } from './routes/comment-themes';
 import { securityHeaders } from './middleware/securityHeaders';
 
 const app = express();
@@ -34,7 +36,8 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? 'http://localhost:5173')
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-app.use(cors({ origin: allowedOrigins }));
+// X-Truncated: CSV cortado no teto de linhas (o painel lê para avisar)
+app.use(cors({ origin: allowedOrigins, exposedHeaders: ['X-Truncated'] }));
 // POST /evaluations leva até 3 imagens em base64 (já reduzidas no aparelho,
 // máx. 2 MB cada — ver utils/attachments.ts), então aceita um corpo maior só
 // nessa rota; o resto da API continua com o limite padrão de 100 KB. O
@@ -53,6 +56,8 @@ app.use('/questions', questionsRouter);
 app.use('/answer-types', answerTypesRouter);
 app.use('/notifications', notificationsRouter);
 app.use('/audit-log', auditLogRouter);
+app.use('/production', productionRouter);
+app.use('/comment-themes', commentThemesRouter);
 
 // Rota inexistente: JSON como o resto da API, não a página HTML padrão.
 app.use((_req, res) => {

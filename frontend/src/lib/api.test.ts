@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   api,
   ApiError,
+  downloadAuthenticated,
   getAccessToken,
   getRefreshToken,
   SESSION_EXPIRED_EVENT,
@@ -132,6 +133,29 @@ describe('api — renovação da sessão', () => {
     await expect(api.get('/menu/latest', { auth: false })).rejects.toMatchObject({
       status: 502,
       message: 'Erro 502 ao acessar /menu/latest',
+    });
+  });
+});
+
+describe('downloadAuthenticated — CSV cortado no teto (RF13)', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+    // jsdom não implementa object URLs
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [{ 'X-Truncated': 'true' }, true],
+    [{}, false],
+  ])('com os cabeçalhos %o, truncated = %s', async (headers, truncated) => {
+    fetchMock.mockResolvedValueOnce(new Response('a;b\n1;2', { status: 200, headers }));
+    await expect(downloadAuthenticated('/evaluations/export', 'x.csv')).resolves.toEqual({
+      truncated,
     });
   });
 });

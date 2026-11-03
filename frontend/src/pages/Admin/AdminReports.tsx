@@ -28,11 +28,18 @@ import {
   treatmentOf,
   type ReportFilters,
 } from '../../lib/reports';
-import type { EvaluationRow, Question, ReportTreatment, ReportTreatmentStatus } from '../../types';
+import type {
+  EvaluationListResponse,
+  EvaluationRow,
+  Question,
+  ReportTreatment,
+  ReportTreatmentStatus,
+} from '../../types';
 import { filtersQuery } from './filters';
 import { ReportBoard } from './ReportBoard';
 import { ReportDrawer, type AdminOption } from './ReportDrawer';
 import { ReportTable } from './ReportTable';
+import { TruncatedNotice } from './TruncatedNotice';
 
 // Denúncias ficam em aberto por mais tempo do que o período padrão do
 // painel (30 dias), então aqui o padrão é mais largo; o máximo da API é 366.
@@ -67,9 +74,13 @@ export function AdminReports({ questions, currentUser }: Props) {
     const to = todayISO();
     return { from: addDays(to, -(DEFAULT_PERIOD_DAYS - 1)), to };
   });
-  const [loaded, setLoaded] = useState<{ query: string; rows: EvaluationRow[]; at: Date } | null>(
-    null
-  );
+  const [csvTruncated, setCsvTruncated] = useState(false);
+  const [loaded, setLoaded] = useState<{
+    query: string;
+    rows: EvaluationRow[];
+    at: Date;
+    truncated: boolean;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [admins, setAdmins] = useState<AdminOption[]>([]);
@@ -89,10 +100,10 @@ export function AdminReports({ questions, currentUser }: Props) {
   useEffect(() => {
     let cancelled = false;
     api
-      .get<EvaluationRow[]>(`/evaluations?${query}`)
-      .then((rows) => {
+      .get<EvaluationListResponse>(`/evaluations?${query}`)
+      .then(({ items, truncated }) => {
         if (!cancelled) {
-          setLoaded({ query, rows, at: new Date() });
+          setLoaded({ query, rows: items, at: new Date(), truncated });
           setError(null);
         }
       })
@@ -205,11 +216,13 @@ export function AdminReports({ questions, currentUser }: Props) {
   async function handleExport() {
     setExporting(true);
     setError(null);
+    setCsvTruncated(false);
     try {
-      await downloadAuthenticated(
+      const { truncated } = await downloadAuthenticated(
         `/evaluations/export?${query}`,
         `denuncias-${period.from}-a-${period.to}.csv`
       );
+      setCsvTruncated(truncated);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Não foi possível exportar o CSV.');
     } finally {
@@ -263,6 +276,8 @@ export function AdminReports({ questions, currentUser }: Props) {
           {error}
         </p>
       )}
+      {current?.truncated && <TruncatedNotice what="lista" />}
+      {csvTruncated && <TruncatedNotice what="csv" />}
 
       {kpis ? (
         <div className="stat-grid report-kpis" role="group" aria-label="Indicadores das denúncias">
