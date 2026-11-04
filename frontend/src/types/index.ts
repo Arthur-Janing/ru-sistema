@@ -110,6 +110,8 @@ export type AuditAction =
   | 'opcao_criada'
   | 'opcao_alterada'
   | 'opcao_removida'
+  | 'indicador_criado'
+  | 'indicador_alterado'
   | 'tema_criado'
   | 'tema_alterado'
   | 'aviso_enviado'
@@ -191,10 +193,20 @@ export interface QuestionReason {
   active: boolean;
 }
 
+// Indicador da pergunta (sql/028): lista gerenciada na aba Perguntas.
+export interface QuestionIndicator {
+  id: string;
+  name: string;
+  position: number;
+  active: boolean;
+}
+
 export interface Question {
   id: string;
   code: string;
+  // nome do indicador escolhido (copiado pelo banco de question_indicators)
   dimension: string;
+  indicator_id: string;
   prompt: string;
   answer_type_id: string;
   answer_type: AnswerType;

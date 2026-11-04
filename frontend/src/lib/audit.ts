@@ -28,6 +28,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   motivo_criado: 'Motivo criado',
   motivo_alterado: 'Motivo alterado',
   avaliacao_config_alterada: 'Configurações da avaliação',
+  indicador_criado: 'Indicador criado',
+  indicador_alterado: 'Indicador alterado',
   tipo_resposta_criado: 'Tipo de resposta criado',
   tipo_resposta_alterado: 'Tipo de resposta alterado',
   tipo_resposta_removido: 'Tipo de resposta removido',
@@ -65,6 +67,8 @@ export const AUDIT_AREAS: { id: string; label: string; actions: AuditAction[] }[
       'motivo_criado',
       'motivo_alterado',
       'avaliacao_config_alterada',
+      'indicador_criado',
+      'indicador_alterado',
       'tipo_resposta_criado',
       'tipo_resposta_alterado',
       'tipo_resposta_removido',
@@ -198,7 +202,18 @@ export function summarizeAudit(entry: AuditEntry): string {
     }
     case 'pergunta_criada':
     case 'pergunta_alterada':
-      parts.push(str(body.prompt) ?? str(body.dimension), activeChange(body));
+      parts.push(
+        str(body.prompt) ?? str(body.dimension),
+        body.indicatorId ? 'indicador trocado' : null,
+        activeChange(body)
+      );
+      break;
+    case 'indicador_criado':
+    case 'indicador_alterado':
+      parts.push(
+        str(body.name),
+        body.active === false ? 'desativado' : body.active === true ? 'reativado' : null
+      );
       break;
     case 'motivo_criado':
     case 'motivo_alterado':

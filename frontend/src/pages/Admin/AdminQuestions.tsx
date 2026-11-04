@@ -2,13 +2,15 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, Check, Pencil, Plus, TriangleAlert, X } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { describeOptions } from '../../lib/evaluation';
-import type { AnswerType, Question, QuestionReason } from '../../types';
+import type { AnswerType, Question, QuestionIndicator, QuestionReason } from '../../types';
 import { AdminAnswerTypes } from './AdminAnswerTypes';
+import { AdminIndicators } from './AdminIndicators';
 
 // Perguntas, indicadores e motivos editáveis pelo painel — a metodologia
 // pode mudar (contrato do RU, necessidades da CIAE) sem alterar código.
 // Perguntas não são apagadas, só desativadas: as respostas antigas
-// continuam nos relatórios.
+// continuam nos relatórios. O indicador de cada pergunta é escolhido de uma
+// lista cadastrada aqui mesmo (AdminIndicators, sql/028), não digitado.
 
 // Código estável da pergunta a partir do nome do indicador ("Sobremesa" ->
 // "sobremesa"). O backend exige 2 a 40 caracteres e código único: um nome
@@ -48,6 +50,14 @@ export function AdminQuestions({
 }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [indicators, setIndicators] = useState<QuestionIndicator[] | null>(null);
+
+  useEffect(() => {
+    api
+      .get<QuestionIndicator[]>('/questions/indicators')
+      .then(setIndicators)
+      .catch((err) => setError(errorMessage(err, 'Não foi possível carregar os indicadores.')));
+  }, []);
 
   // as perguntas trazem o tipo embutido (opções, rótulos): depois de mexer
   // nos tipos, recarrega para o painel não mostrar opções antigas
@@ -138,6 +148,8 @@ export function AdminQuestions({
           <QuestionCard
             key={q.id}
             question={q}
+            questions={questions}
+            indicators={indicators ?? []}
             answerTypes={answerTypes}
             busy={busy}
             isFirst={index === 0}
@@ -153,9 +165,24 @@ export function AdminQuestions({
       <NewQuestionForm
         nextPosition={Math.max(0, ...questions.map((q) => q.position)) + 10}
         takenCodes={questions.map((q) => q.code)}
+        questions={questions}
+        indicators={indicators ?? []}
         answerTypes={answerTypes}
         onCreated={(created) =>
           onQuestionsChange([...questions, created].sort((a, b) => a.position - b.position))
+        }
+      />
+
+      <AdminIndicators
+        indicators={indicators}
+        questions={questions}
+        onChange={setIndicators}
+        onRenamed={(indicator) =>
+          onQuestionsChange(
+            questions.map((q) =>
+              q.indicator_id === indicator.id ? { ...q, dimension: indicator.name } : q
+            )
+          )
         }
       />
 
@@ -210,6 +237,70 @@ function AnswerTypeSelect({
         ))}
       </select>
       {selected && <span className="muted small">{describeType(selected)}</span>}
+    </div>
+  );
+}
+
+// Seleção do indicador de uma pergunta, da lista cadastrada em Indicadores.
+// Só os ativos aparecem — mais o atual, se tiver sido desativado depois.
+// Avisa quando outra pergunta ativa já usa o mesmo: no Dashboard as duas
+// aparecem com o mesmo nome.
+function IndicatorSelect({
+  id,
+  value,
+  indicators,
+  questions,
+  questionId,
+  currentName,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  indicators: QuestionIndicator[];
+  questions: Question[];
+  // a pergunta sendo editada (não conta como "outra" que usa o indicador)
+  questionId?: string;
+  // nome a mostrar se a lista ainda não carregou
+  currentName?: string;
+  onChange: (indicatorId: string) => void;
+}) {
+  const options = indicators.filter((i) => i.active || i.id === value);
+  if (value && currentName && !options.some((i) => i.id === value)) {
+    options.unshift({ id: value, name: currentName, position: 0, active: true });
+  }
+  const usedBy = (indicatorId: string) =>
+    questions.filter((q) => q.active && q.id !== questionId && q.indicator_id === indicatorId);
+  const sharedWith = value ? usedBy(value) : [];
+
+  return (
+    <div className="field">
+      <label htmlFor={id}>Indicador</label>
+      <select
+        id={id}
+        className="input"
+        required
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {!value && <option value="">Escolha um indicador</option>}
+        {options.map((i) => (
+          <option key={i.id} value={i.id}>
+            {i.name}
+            {!i.active ? ' (desativado)' : usedBy(i.id).length > 0 ? ' · já usado' : ''}
+          </option>
+        ))}
+      </select>
+      {sharedWith.length > 0 ? (
+        <span className="muted small">
+          Também usado em “{sharedWith[0].prompt}”
+          {sharedWith.length > 1 ? ` e mais ${sharedWith.length - 1}` : ''} — no Dashboard as
+          perguntas aparecem com o mesmo nome.
+        </span>
+      ) : (
+        <span className="muted small">
+          Falta um? Cadastre em <strong>Indicadores</strong>, mais abaixo.
+        </span>
+      )}
     </div>
   );
 }
@@ -281,6 +372,8 @@ function SettingsPanel() {
 
 interface CardProps {
   question: Question;
+  questions: Question[];
+  indicators: QuestionIndicator[];
   answerTypes: AnswerType[];
   busy: boolean;
   isFirst: boolean;
@@ -293,6 +386,8 @@ interface CardProps {
 
 function QuestionCard({
   question: q,
+  questions,
+  indicators,
   answerTypes,
   busy,
   isFirst,
@@ -303,13 +398,13 @@ function QuestionCard({
   onError,
 }: CardProps) {
   const [editing, setEditing] = useState(false);
-  const [dimension, setDimension] = useState(q.dimension);
+  const [indicatorId, setIndicatorId] = useState(q.indicator_id);
   const [prompt, setPrompt] = useState(q.prompt);
   const [answerTypeId, setAnswerTypeId] = useState(q.answer_type_id);
   const [newReason, setNewReason] = useState('');
 
   function startEditing() {
-    setDimension(q.dimension);
+    setIndicatorId(q.indicator_id);
     setPrompt(q.prompt);
     setAnswerTypeId(q.answer_type_id);
     setEditing(true);
@@ -319,7 +414,8 @@ function QuestionCard({
     e.preventDefault();
     // se a API recusar (ex.: texto vazio), continua editando com o que foi
     // digitado em vez de fechar o formulário e perder a alteração
-    const changes: Record<string, string> = { dimension: dimension.trim(), prompt: prompt.trim() };
+    const changes: Record<string, string> = { prompt: prompt.trim() };
+    if (indicatorId !== q.indicator_id) changes.indicatorId = indicatorId;
     if (answerTypeId !== q.answer_type_id) changes.answerTypeId = answerTypeId;
     if (await onPatch(changes)) {
       setEditing(false);
@@ -358,16 +454,15 @@ function QuestionCard({
       <div className="row row--between row--wrap" style={{ alignItems: 'flex-start' }}>
         {editing ? (
           <form className="stack--tight" style={{ flex: 1, minWidth: 240 }} onSubmit={saveText}>
-            <div className="field">
-              <label htmlFor={`dim-${q.id}`}>Indicador</label>
-              <input
-                id={`dim-${q.id}`}
-                className="input"
-                maxLength={60}
-                value={dimension}
-                onChange={(e) => setDimension(e.target.value)}
-              />
-            </div>
+            <IndicatorSelect
+              id={`dim-${q.id}`}
+              value={indicatorId}
+              indicators={indicators}
+              questions={questions}
+              questionId={q.id}
+              currentName={q.dimension}
+              onChange={setIndicatorId}
+            />
             <div className="field">
               <label htmlFor={`prompt-${q.id}`}>Pergunta</label>
               <input
@@ -596,16 +691,20 @@ function ReasonRow({
 function NewQuestionForm({
   nextPosition,
   takenCodes,
+  questions,
+  indicators,
   answerTypes,
   onCreated,
 }: {
   nextPosition: number;
   takenCodes: string[];
+  questions: Question[];
+  indicators: QuestionIndicator[];
   answerTypes: AnswerType[];
   onCreated: (question: Question) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [dimension, setDimension] = useState('');
+  const [indicatorId, setIndicatorId] = useState('');
   const [prompt, setPrompt] = useState('');
   const [answerTypeId, setAnswerTypeId] = useState('');
   // sem tipo escolhido, usa o primeiro da lista (o padrão do RU)
@@ -617,12 +716,17 @@ function NewQuestionForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    const indicator = indicators.find((i) => i.id === indicatorId);
+    if (!indicator) {
+      setError('Escolha o indicador da pergunta.');
+      return;
+    }
     setError(null);
     setSaving(true);
     try {
       const created = await api.post<Question>('/questions', {
-        code: slug(dimension, takenCodes),
-        dimension: dimension.trim(),
+        code: slug(indicator.name, takenCodes),
+        indicatorId,
         prompt: prompt.trim(),
         answerTypeId: selectedTypeId,
         required,
@@ -633,7 +737,7 @@ function NewQuestionForm({
           .filter(Boolean),
       });
       onCreated(created);
-      setDimension('');
+      setIndicatorId('');
       setPrompt('');
       setReasons('');
       setRequired(false);
@@ -657,18 +761,13 @@ function NewQuestionForm({
     <form className="panel stack" onSubmit={submit}>
       <h3>Nova pergunta</h3>
       <div className="grid-2">
-        <div className="field">
-          <label htmlFor="nova-dimensao">Indicador (nome curto)</label>
-          <input
-            id="nova-dimensao"
-            className="input"
-            maxLength={60}
-            required
-            value={dimension}
-            onChange={(e) => setDimension(e.target.value)}
-            placeholder="Ex.: Sobremesa"
-          />
-        </div>
+        <IndicatorSelect
+          id="nova-dimensao"
+          value={indicatorId}
+          indicators={indicators}
+          questions={questions}
+          onChange={setIndicatorId}
+        />
         <AnswerTypeSelect
           id="novo-tipo"
           value={selectedTypeId}

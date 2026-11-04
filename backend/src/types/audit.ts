@@ -21,6 +21,9 @@ export const AUDIT_ACTIONS = [
   'motivo_criado',
   'motivo_alterado',
   'avaliacao_config_alterada',
+  // lista de indicadores das perguntas (sql/028)
+  'indicador_criado',
+  'indicador_alterado',
   // tipos de resposta (escalas) e opções
   'tipo_resposta_criado',
   'tipo_resposta_alterado',
