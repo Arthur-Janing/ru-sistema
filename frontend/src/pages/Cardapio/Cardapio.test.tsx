@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../lib/api';
 import { todayISO } from '../../lib/dates';
@@ -202,5 +202,79 @@ describe('CardapioPage', () => {
     expect(screen.getByText(/Arroz branco · Feijão/)).toBeTruthy();
     expect(screen.getByText(/Nutricionista responsável/)).toBeTruthy();
     expect(screen.queryByText(/Não foi possível/)).toBeNull();
+  });
+
+  // RF03/RF04 — semana inteira no formato do PDF do RU: dias nas colunas,
+  // seções (Fixo, Carne, Guarnição...) nas linhas, uma refeição por vez
+  describe('quadro da semana', () => {
+    async function openWeek() {
+      render(<CardapioPage />);
+      await screen.findAllByText(/Cardápio não divulgado|Arroz e feijão/);
+      fireEvent.click(screen.getByRole('button', { name: /^Semana$/ }));
+      return screen.getByRole('table');
+    }
+
+    it('mostra os 7 dias nas colunas e as seções do quadro nas linhas', async () => {
+      mockMenu([
+        entry({
+          main_dish: 'Frango assado c/ ervas',
+          garnish: 'Macarrão ao pesto',
+          salads: '2 opções',
+          dessert: '1 opção',
+          item_flags: {
+            main_dish: { lactose: false, gluten: false },
+            garnish: { lactose: false, gluten: true, animal_origin: true },
+          },
+        }),
+      ]);
+      const table = await openWeek();
+
+      const headers = within(table).getAllByRole('columnheader');
+      expect(headers).toHaveLength(8); // canto + segunda a domingo
+      expect(headers[1].textContent).toMatch(/^Segunda/);
+      expect(headers[7].textContent).toMatch(/Domingo/);
+
+      const rowHeaders = within(table)
+        .getAllByRole('rowheader')
+        .map((th) => th.textContent);
+      expect(rowHeaders).toEqual(['Fixo', 'Carne', 'Guarnição', 'Saladas', 'Sobremesa']);
+
+      expect(within(table).getByText('Frango assado c/ ervas')).toBeTruthy();
+      expect(within(table).getByText('Macarrão ao pesto')).toBeTruthy();
+      expect(within(table).getByText('Origem animal: sim')).toBeTruthy();
+      // itens fixos padrão, um por linha
+      expect(within(table).getByText('Proteína vegetal')).toBeTruthy();
+      // os outros 6 dias sem almoço divulgado
+      expect(within(table).getAllByText('Não divulgado')).toHaveLength(6);
+    });
+
+    it('troca a refeição do quadro e esconde linhas vazias a semana toda', async () => {
+      mockMenu([
+        entry({ meal: 'almoco', main_dish: 'Feijoada' }),
+        entry({ id: 'e2', meal: 'jantar', main_dish: 'Sopa de legumes', fixed_items: [] }),
+      ]);
+      const table = await openWeek();
+      expect(within(table).getByText('Feijoada')).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Jantar$/ }));
+      const dinner = screen.getByRole('table');
+      expect(within(dinner).getByText('Sopa de legumes')).toBeTruthy();
+      expect(within(dinner).queryByText('Feijoada')).toBeNull();
+      // jantar sem fixo, guarnição, saladas nem sobremesa: só a linha do prato
+      expect(
+        within(dinner)
+          .getAllByRole('rowheader')
+          .map((th) => th.textContent)
+      ).toEqual(['Carne']);
+    });
+
+    it('tocar num dia abre o quadro completo daquele dia', async () => {
+      mockMenu([entry({ main_dish: 'Feijoada' })]);
+      const table = await openWeek();
+
+      fireEvent.click(within(table).getAllByRole('button')[0]); // segunda-feira
+      expect(screen.queryByRole('table')).toBeNull();
+      expect(screen.getByRole('heading', { level: 2 }).textContent).toMatch(/^Segunda/);
+    });
   });
 });

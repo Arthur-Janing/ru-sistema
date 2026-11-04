@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   CalendarDays,
   ChevronLeft,
@@ -14,6 +14,7 @@ import { MenuEntryDetails } from '../../components/MenuEntryDetails';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr, formatWeekdayLong, toISO, todayISO, weekRange } from '../../lib/dates';
 import { MEAL_LABELS, MEAL_SHORT_LABELS, MEALS } from '../../lib/meals';
+import { dishFlagChips, garnishFlagChips, type FlagChip } from '../../lib/menuFlags';
 import {
   formatSavedAt,
   isMenuSettings,
@@ -78,10 +79,12 @@ function formatRange(from: string, to: string) {
 // Sem rede, mostra a última versão da semana guardada no aparelho
 // (lib/menuCache.ts), avisando de quando ela é. Duas formas de ver: o dia
 // escolhido (3 cartões, no formato do quadro do RU) ou a semana inteira
-// (7 dias × 3 refeições, só o essencial de cada uma).
+// (o quadro em colunas, como o PDF que o RU divulga — ver WeekBoard).
 export function CardapioPage() {
   const [selectedDate, setSelectedDate] = useState(todayISO());
   const [view, setView] = useState<View>('dia');
+  // refeição mostrada no quadro da semana (o PDF do RU é o do almoço/jantar)
+  const [weekMeal, setWeekMeal] = useState<Meal>('almoco');
   const [entries, setEntries] = useState<MenuEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -330,70 +333,207 @@ export function CardapioPage() {
           <div className="day-head">
             <h2>
               Semana inteira{' '}
-              <span className="muted">· toque numa refeição para ver o quadro completo</span>
+              <span className="muted">· toque num dia para ver o quadro completo</span>
             </h2>
-            <div className="meal-legend" aria-hidden="true">
+            <div
+              className="segmented segmented--compact"
+              role="group"
+              aria-label="Refeição exibida no quadro da semana"
+            >
               {MEALS.map((meal) => (
-                <span key={meal} className={`meal-tone--${meal}`}>
-                  <MealIcon meal={meal} size={13} />
+                <button
+                  key={meal}
+                  type="button"
+                  aria-pressed={weekMeal === meal}
+                  onClick={() => setWeekMeal(meal)}
+                >
+                  <MealIcon meal={meal} size={14} />
                   {MEAL_SHORT_LABELS[meal]}
-                </span>
+                </button>
               ))}
             </div>
           </div>
 
-          <div className="week-table">
-            {days.map((date) => (
-              <div key={date} className={`week-row${date === today ? ' week-row--today' : ''}`}>
-                <div className="week-row__day">
-                  <span>
-                    {formatWeekdayLong(date)}{' '}
-                    <span className="muted">· {formatDatePtBr(date)}</span>
-                  </span>
-                  {date === today && <span className="badge badge-mustard badge--solid">Hoje</span>}
-                </div>
-                <div className="week-row__meals">
-                  {MEALS.map((meal) => {
-                    const entry = entryFor(date, meal);
-                    return (
-                      <button
-                        key={meal}
-                        type="button"
-                        className={`week-cell week-cell--${meal}`}
-                        onClick={() => {
-                          setSelectedDate(date);
-                          setView('dia');
-                        }}
-                      >
-                        <span className="week-cell__meal">
-                          <MealIcon meal={meal} size={13} />
-                          {MEAL_LABELS[meal]}
-                        </span>
-                        {entry ? (
-                          <>
-                            <span className="week-cell__dish">{entry.main_dish}</span>
-                            {(entry.garnish || entry.dessert) && (
-                              <span className="week-cell__extra">
-                                {[entry.garnish, entry.dessert].filter(Boolean).join(' · ')}
-                              </span>
-                            )}
-                          </>
-                        ) : (
-                          <span className="week-cell__empty">Não divulgado</span>
-                        )}
-                        <span className="visually-hidden">
-                          {' '}
-                          — ver o quadro completo de {formatDatePtBr(date)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
+          <WeekBoard
+            meal={weekMeal}
+            days={days}
+            today={today}
+            entryFor={entryFor}
+            fixedItems={settings?.fixedItems}
+            onOpenDay={(date) => {
+              setSelectedDate(date);
+              setView('dia');
+            }}
+          />
         </section>
       )}
+    </div>
+  );
+}
+
+// "02/11" — o cabeçalho de coluna do quadro impresso
+function dayMonth(iso: string) {
+  return `${dayNumber(iso)}/${iso.slice(5, 7)}`;
+}
+
+function FlagLines({ chips }: { chips: FlagChip[] }) {
+  if (chips.length === 0) return null;
+  return (
+    <ul className="week-board__flags" aria-label="Declaração de lácteos, glúten e origem animal">
+      {chips.map((c) => (
+        <li key={c.key} className={c.contains ? 'is-contains' : undefined}>
+          {c.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+interface BoardRow {
+  key: string;
+  label: string;
+  // conteúdo da célula; null = nada a mostrar nesse dia
+  render: (entry: MenuEntry) => ReactNode | null;
+}
+
+// RF03/RF04 — a semana no mesmo formato do quadro que o RU divulga em PDF:
+// os dias nas colunas (segunda a domingo) e as seções do quadro nas linhas
+// (Fixo, Carne, Guarnição, Saladas, Sobremesa), uma refeição por vez.
+// Linha sem nada a semana toda (ex.: acompanhamentos) não aparece. No
+// celular a tabela rola para o lado com a coluna das seções fixa.
+function WeekBoard({
+  meal,
+  days,
+  today,
+  entryFor,
+  fixedItems,
+  onOpenDay,
+}: {
+  meal: Meal;
+  days: string[];
+  today: string;
+  entryFor: (date: string, meal: Meal) => MenuEntry | undefined;
+  fixedItems?: string[];
+  onOpenDay: (date: string) => void;
+}) {
+  const entries = days.map((date) => entryFor(date, meal));
+
+  const rows: BoardRow[] = [
+    {
+      key: 'fixo',
+      label: 'Fixo',
+      render: (e) => {
+        const items = e.fixed_items ?? fixedItems ?? [];
+        if (items.length === 0) return null;
+        return (
+          <ul className="week-board__list">
+            {items.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        );
+      },
+    },
+    {
+      key: 'carne',
+      label: meal === 'cafe' ? 'Prato principal' : 'Carne',
+      render: (e) => (
+        <>
+          <p className="week-board__dish">{e.main_dish}</p>
+          <FlagLines chips={dishFlagChips(e.item_flags?.main_dish)} />
+        </>
+      ),
+    },
+    {
+      key: 'guarnicao',
+      label: 'Guarnição',
+      render: (e) =>
+        e.garnish ? (
+          <>
+            <p className="week-board__dish">{e.garnish}</p>
+            <FlagLines chips={garnishFlagChips(e.item_flags?.garnish)} />
+          </>
+        ) : null,
+    },
+    {
+      key: 'saladas',
+      label: 'Saladas',
+      render: (e) => (e.salads ? <p>{e.salads}</p> : null),
+    },
+    {
+      key: 'acompanhamentos',
+      label: 'Acompanhamentos',
+      render: (e) => (e.sides ? <p>{e.sides}</p> : null),
+    },
+    {
+      key: 'sobremesa',
+      label: 'Sobremesa',
+      render: (e) => (e.dessert ? <p>{e.dessert}</p> : null),
+    },
+  ];
+
+  // a linha do prato principal sempre aparece (é onde fica "Não divulgado")
+  const visibleRows = rows.filter(
+    (row) => row.key === 'carne' || entries.some((e) => e && row.render(e) !== null)
+  );
+
+  return (
+    <div className={`week-board-wrap meal-tone-scope--${meal}`}>
+      <table className="week-board">
+        <caption className="visually-hidden">
+          {MEAL_LABELS[meal]} de {formatDatePtBr(days[0])} a {formatDatePtBr(days[days.length - 1])}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col" className="week-board__corner">
+              <span>
+                <MealIcon meal={meal} size={14} />
+                {MEAL_SHORT_LABELS[meal]}
+              </span>
+            </th>
+            {days.map((date) => (
+              <th
+                key={date}
+                scope="col"
+                className={date === today ? 'is-today' : undefined}
+                aria-current={date === today ? 'date' : undefined}
+              >
+                <button type="button" className="week-board__day" onClick={() => onOpenDay(date)}>
+                  <span>{formatWeekdayLong(date)}</span>
+                  <strong>{dayMonth(date)}</strong>
+                  {date === today && <span className="week-board__today">Hoje</span>}
+                  <span className="visually-hidden"> — ver o quadro completo do dia</span>
+                </button>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {visibleRows.map((row) => (
+            <tr key={row.key} className={`week-board__row--${row.key}`}>
+              <th scope="row">{row.label}</th>
+              {days.map((date, i) => {
+                const e = entries[i];
+                const todayClass = date === today ? 'is-today' : undefined;
+                if (!e) {
+                  return (
+                    <td key={date} className={todayClass}>
+                      {row.key === 'carne' && (
+                        <span className="week-board__empty">Não divulgado</span>
+                      )}
+                    </td>
+                  );
+                }
+                return (
+                  <td key={date} className={todayClass}>
+                    {row.render(e)}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
