@@ -46,6 +46,21 @@ export interface MenuItemFlags {
   garnish?: GarnishFlags;
 }
 
+// RF01/RF02 — catálogo de pratos (backend/sql/028, GET /dishes): a lista em
+// que quem preenche o cardápio escolhe o prato, nas seções do quadro do RU.
+export type DishCategory = 'fixo' | 'carne' | 'guarnicao' | 'salada' | 'sobremesa';
+
+export interface Dish {
+  id: string;
+  category: DishCategory;
+  name: string;
+  lactose: boolean;
+  gluten: boolean;
+  animal_origin: boolean;
+  active: boolean;
+  updated_at: string;
+}
+
 // GET/PUT /menu/settings — itens servidos todo dia (padrão; cada refeição pode
 // trocar a lista em fixed_items), nutricionista (CRN) e aviso
 export interface MenuSettings {
@@ -98,6 +113,8 @@ export type AuditAction =
   | 'cardapio_lote_salvo'
   | 'cardapio_removido'
   | 'cardapio_config_alterada'
+  | 'prato_criado'
+  | 'prato_alterado'
   | 'producao_registrada'
   | 'pergunta_criada'
   | 'pergunta_alterada'
