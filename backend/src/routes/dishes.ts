@@ -5,7 +5,7 @@ import { requireAuth, requirePermission } from '../middleware/auth';
 
 export const dishesRouter = Router();
 
-// RF01/RF02 — catálogo de pratos (sql/028). Só serve a quem preenche o
+// RF01/RF02 — catálogo de pratos (sql/029). Só serve a quem preenche o
 // cardápio: aba Cardápio (admin ou nutricionista liberada, RF12). O
 // cardápio público continua lendo o texto gravado em menu_entries.
 dishesRouter.use(requireAuth, requirePermission('cardapio'));

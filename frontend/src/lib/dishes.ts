@@ -36,7 +36,7 @@ export function maxNameLength(category: DishCategory) {
 }
 
 // Minúsculas, sem acento, só letras e números — "Almôndegas" acha
-// "almondegas". Mesma regra da chave única do banco (dish_name_key, sql/028).
+// "almondegas". Mesma regra da chave única do banco (dish_name_key, sql/029).
 export function normalizeDishName(text: string): string {
   return text
     .normalize('NFD')

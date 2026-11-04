@@ -1,4 +1,4 @@
-// RF01/RF02 — catálogo de pratos do cardápio (sql/028). Mesmos códigos no
+// RF01/RF02 — catálogo de pratos do cardápio (sql/029). Mesmos códigos no
 // frontend (frontend/src/types), que mostra cada seção com o rótulo do
 // quadro do RU.
 

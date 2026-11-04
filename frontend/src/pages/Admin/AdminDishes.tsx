@@ -80,7 +80,7 @@ interface Props {
 }
 
 /**
- * RF01/RF02 — catálogo de pratos (sql/028), separado nas seções do quadro do
+ * RF01/RF02 — catálogo de pratos (sql/029), separado nas seções do quadro do
  * RU: fixo, carne, guarnição, saladas e sobremesa. Cada prato guarda o
  * sim/não de lácteos, glúten e origem animal que o formulário do cardápio
  * preenche ao escolher o prato. Desativar tira o prato da lista de escolha

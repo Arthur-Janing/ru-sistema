@@ -35,7 +35,7 @@ ver [arquitetura.md](arquitetura.md).
 **Catálogo de pratos (RF01/RF02):** quem preenche o cardápio escolhe o
 prato numa lista em vez de digitar (`DishPicker` nos campos de "Uma refeição"
 e "Semana inteira"; itens fixos marcados com um toque). O catálogo fica em
-`dishes` (`backend/sql/028_create_dishes.sql`), separado nas seções do quadro
+`dishes` (`backend/sql/029_create_dishes.sql`), separado nas seções do quadro
 do RU (fixo, carne, guarnição, saladas, sobremesa) e com o sim/não de
 lácteos, glúten e origem animal que o formulário preenche ao escolher o
 prato. Gerenciado em Admin → Cardápio → Pratos (`AdminDishes`,

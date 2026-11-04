@@ -4,7 +4,7 @@ import { CreateMenuEntryInput } from '../types/menu';
 import { INVALID_ID, ServiceError } from '../utils/service-error';
 import { normalizeText } from '../utils/themes';
 
-// RF01/RF02 — catálogo de pratos (sql/028): a lista em que quem preenche o
+// RF01/RF02 — catálogo de pratos (sql/029): a lista em que quem preenche o
 // cardápio escolhe o prato em vez de digitar.
 
 const COLUMNS = 'id, category, name, lactose, gluten, animal_origin, active, updated_at';

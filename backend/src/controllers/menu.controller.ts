@@ -157,7 +157,7 @@ export async function updateSettings(req: Request, res: Response) {
 
   try {
     const saved = await menuService.updateMenuSettings(settings);
-    // item fixo novo entra no catálogo de pratos (sql/028)
+    // item fixo novo entra no catálogo de pratos (sql/029)
     await dishesService.registerDishes(dishesService.dishesOfMenu([], saved.fixedItems));
     return res.json(saved);
   } catch (err) {

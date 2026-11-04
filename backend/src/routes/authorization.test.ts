@@ -2305,7 +2305,7 @@ describe('indicadores das perguntas', () => {
   });
 });
 
-describe('catálogo de pratos (RF01/RF02, sql/028)', () => {
+describe('catálogo de pratos (RF01/RF02, sql/029)', () => {
   it.each([
     [{ name: 'Frango xadrez' }, /category/],
     [{ category: 'bebida', name: 'Suco' }, /category/],
