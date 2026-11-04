@@ -4,6 +4,7 @@ import { ConfirmDialog } from '../../components/Dialog';
 import { MealIcon } from '../../components/MealIcon';
 import { useDishes } from '../../hooks/useDishes';
 import { api, ApiError } from '../../lib/api';
+import { activeNamesByUse } from '../../lib/dishes';
 import { addDays } from '../../lib/evaluation';
 import { MAX_FIXED_ITEMS, parseFixedItemsText } from '../../lib/fixedItems';
 import { isMenuSettings } from '../../lib/menuCache';
@@ -117,12 +118,12 @@ export function AdminMenuManager() {
   // No RU o jantar costuma repetir o almoço: ao salvar o almoço, grava o
   // jantar igual (desligável quando for diferente)
   const [mirrorDinner, setMirrorDinner] = useState(true);
-  // lista padrão de itens fixos ("Configurações"), que preenche o campo
-  // "Ajustar itens fixos"; [] enquanto não carrega ou se a API falhar
+  // lista padrão de itens fixos ("Configurações"), que já vem marcada em
+  // cada refeição; [] enquanto não carrega ou se a API falhar
   const [defaultFixedItems, setDefaultFixedItems] = useState<string[]>([]);
   // catálogo de pratos (sql/029): as listas de escolha dos campos
   const { dishes, setDishes, reload: reloadDishes } = useDishes();
-  const fixedCatalog = dishes.filter((d) => d.category === 'fixo' && d.active).map((d) => d.name);
+  const fixedCatalog = activeNamesByUse(dishes, 'fixo');
 
   async function loadEntries() {
     setLoading(true);
@@ -449,8 +450,8 @@ export function AdminMenuManager() {
               onChange={(e) => setForm((f) => ({ ...f, sides: e.target.value }))}
             />
             <span className="field__hint">
-              Os itens fixos (arroz, feijão, proteína vegetal…) ficam em “Configurações” e aparecem
-              em todas as refeições. Se nesta refeição a lista for diferente, ajuste abaixo.
+              Os itens fixos (arroz, feijão, proteína vegetal…) já vêm marcados com a lista de
+              “Configurações”. Se nesta refeição a lista for diferente, ajuste abaixo.
             </span>
           </div>
 

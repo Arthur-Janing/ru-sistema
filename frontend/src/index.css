@@ -4755,6 +4755,50 @@ fieldset.flag-fields:disabled {
   color: var(--color-ink);
 }
 
+/* nome à esquerda, "12 vezes no cardápio" à direita */
+.dish-picker__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.dish-picker__uses,
+.dish-row__uses {
+  flex: none;
+  font-size: var(--text-xs);
+  color: var(--color-ink-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* itens fixos da refeição: botões já marcados + "outro item" */
+.fixed-items__add {
+  display: flex;
+  gap: var(--space-2);
+  max-width: 28rem;
+}
+
+.fixed-items__add .input {
+  min-height: var(--control-h-sm);
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
+}
+
+.fixed-items__hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+.fixed-items__hint .link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
 .dish-picker__flags {
   font-size: var(--text-xs);
   text-transform: uppercase;
