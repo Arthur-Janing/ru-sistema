@@ -9,8 +9,9 @@ import { MEAL_LABELS, MEALS } from '../../lib/meals';
 import { parseFixedItemsText } from '../../lib/fixedItems';
 import { isMenuSettings } from '../../lib/menuCache';
 import { buildItemFlags, EMPTY_DISH_FLAGS, EMPTY_GARNISH_FLAGS } from '../../lib/menuFlags';
-import type { DishFlags, GarnishFlags, Meal, MenuEntry, MenuSettings } from '../../types';
+import type { Dish, DishFlags, GarnishFlags, Meal, MenuEntry, MenuSettings } from '../../types';
 import { FlagFields } from './AdminMenuManager';
+import { DishPicker } from './DishPicker';
 import { FixedItemsField } from './FixedItemsField';
 
 interface Draft {
@@ -106,6 +107,8 @@ function mirrorFromDrafts(days: string[], map: DraftMap): MirrorMap {
 interface Props {
   // avisa o pai (lista "Próximos dias cadastrados") que o cardápio mudou
   onSaved?: () => void;
+  // catálogo de pratos (useDishes no pai): listas de escolha de cada campo
+  dishes?: Dish[];
 }
 
 // RF01/RF02 — cadastro da semana inteira de uma vez (7 dias × 3 refeições),
@@ -115,7 +118,7 @@ interface Props {
 // mudou para POST /menu/bulk (upsert por data+refeição), preservando os
 // "outros acompanhamentos" e a informação nutricional já cadastrados de cada
 // refeição — esses continuam sendo editados uma refeição por vez.
-export function AdminMenuWeek({ onSaved }: Props) {
+export function AdminMenuWeek({ onSaved, dishes = [] }: Props) {
   const [anchor, setAnchor] = useState(todayISO());
   const { from, to, days } = weekRange(anchor);
   const [entries, setEntries] = useState<MenuEntry[]>([]);
@@ -129,6 +132,7 @@ export function AdminMenuWeek({ onSaved }: Props) {
   const [mirror, setMirror] = useState<MirrorMap>({});
   // lista padrão de itens fixos ("Configurações"), base do "Ajustar itens fixos"
   const [defaultFixedItems, setDefaultFixedItems] = useState<string[]>([]);
+  const fixedCatalog = dishes.filter((d) => d.category === 'fixo' && d.active).map((d) => d.name);
 
   useEffect(() => {
     let cancelled = false;
@@ -340,12 +344,14 @@ export function AdminMenuWeek({ onSaved }: Props) {
       />
 
       <p className="muted">
-        Preencha o prato principal de cada refeição e marque lácteos, glúten e origem animal como no
-        quadro do RU (guarnição, saladas e sobremesa são opcionais). “Jantar igual ao almoço” grava
-        o jantar como cópia do almoço — o interruptor de cima vale para a semana toda e o de cada
-        dia só para aquele dia; desligue no dia em que o jantar for diferente. Só o que você alterar
-        é enviado. Os itens fixos de todo dia ficam em “Configurações” — use “Ajustar itens fixos”
-        quando uma refeição tiver lista diferente; a informação nutricional fica em “Uma refeição”.
+        Escolha o prato de cada refeição na lista — as marcações de lácteos, glúten e origem animal
+        vêm do catálogo (aba “Pratos”) e podem ser ajustadas aqui. Prato que não está na lista pode
+        ser digitado: ele entra no catálogo ao salvar. Guarnição, saladas e sobremesa são opcionais.
+        “Jantar igual ao almoço” grava o jantar como cópia do almoço — o interruptor de cima vale
+        para a semana toda e o de cada dia só para aquele dia; desligue no dia em que o jantar for
+        diferente. Só o que você alterar é enviado. Os itens fixos de todo dia ficam em
+        “Configurações” — use “Ajustar itens fixos” quando uma refeição tiver lista diferente; a
+        informação nutricional fica em “Uma refeição”.
       </p>
 
       {loading ? (
@@ -396,13 +402,19 @@ export function AdminMenuWeek({ onSaved }: Props) {
                           {MEAL_LABELS[meal]}
                         </span>
                         <div className="week-meal__cell">
-                          <input
-                            className="input"
+                          <DishPicker
+                            category="carne"
+                            dishes={dishes}
                             aria-label={`Prato principal — ${label}`}
                             placeholder="Prato principal"
-                            maxLength={200}
                             value={d.mainDish}
-                            onChange={(e) => update(k, { mainDish: e.target.value })}
+                            onChange={(mainDish) => update(k, { mainDish })}
+                            onPick={(dish) =>
+                              update(k, {
+                                mainDish: dish.name,
+                                mainFlags: { lactose: dish.lactose, gluten: dish.gluten },
+                              })
+                            }
                           />
                           {d.mainDish.trim() !== '' && (
                             <FlagFields
@@ -413,13 +425,23 @@ export function AdminMenuWeek({ onSaved }: Props) {
                           )}
                         </div>
                         <div className="week-meal__cell">
-                          <input
-                            className="input"
+                          <DishPicker
+                            category="guarnicao"
+                            dishes={dishes}
                             aria-label={`Guarnição — ${label}`}
                             placeholder="Guarnição"
-                            maxLength={200}
                             value={d.garnish}
-                            onChange={(e) => update(k, { garnish: e.target.value })}
+                            onChange={(garnish) => update(k, { garnish })}
+                            onPick={(dish) =>
+                              update(k, {
+                                garnish: dish.name,
+                                garnishFlags: {
+                                  lactose: dish.lactose,
+                                  gluten: dish.gluten,
+                                  animal_origin: dish.animal_origin,
+                                },
+                              })
+                            }
                           />
                           {d.garnish.trim() !== '' && (
                             <FlagFields
@@ -432,21 +454,21 @@ export function AdminMenuWeek({ onSaved }: Props) {
                             />
                           )}
                         </div>
-                        <input
-                          className="input"
+                        <DishPicker
+                          category="salada"
+                          dishes={dishes}
                           aria-label={`Saladas — ${label}`}
                           placeholder="Saladas"
-                          maxLength={200}
                           value={d.salads}
-                          onChange={(e) => update(k, { salads: e.target.value })}
+                          onChange={(salads) => update(k, { salads })}
                         />
-                        <input
-                          className="input"
+                        <DishPicker
+                          category="sobremesa"
+                          dishes={dishes}
                           aria-label={`Sobremesa — ${label}`}
                           placeholder="Sobremesa"
-                          maxLength={200}
                           value={d.dessert}
-                          onChange={(e) => update(k, { dessert: e.target.value })}
+                          onChange={(dessert) => update(k, { dessert })}
                         />
                         {d.mainDish.trim() !== '' && (
                           <FixedItemsField
@@ -454,6 +476,7 @@ export function AdminMenuWeek({ onSaved }: Props) {
                             label={label}
                             value={d.fixedItems}
                             defaultItems={defaultFixedItems}
+                            catalogItems={fixedCatalog}
                             compact
                             onChange={(fixedItems) => update(k, { fixedItems })}
                           />

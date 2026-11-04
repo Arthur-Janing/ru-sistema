@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { TriangleAlert } from 'lucide-react';
+import { useDishes } from '../../hooks/useDishes';
 import { api, ApiError } from '../../lib/api';
 import type { MenuSettings } from '../../types';
+import { FixedItemsCatalog } from './FixedItemsField';
 
 const MAX_FIXED_ITEMS = 20;
 
@@ -17,6 +19,9 @@ export function AdminMenuSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  // seção "Fixo" do catálogo de pratos: marcar em vez de digitar
+  const { dishes } = useDishes();
+  const fixedCatalog = dishes.filter((d) => d.category === 'fixo' && d.active).map((d) => d.name);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,6 +101,12 @@ export function AdminMenuSettings() {
           rows={5}
           value={fixedItemsText}
           onChange={(e) => setFixedItemsText(e.target.value)}
+        />
+        <FixedItemsCatalog
+          value={fixedItemsText}
+          onChange={setFixedItemsText}
+          items={fixedCatalog}
+          label="lista padrão"
         />
         <span className="field__hint">
           Aparecem em todas as refeições do cardápio público, antes do prato principal. Ex.: arroz
