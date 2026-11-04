@@ -9,7 +9,7 @@ import { normalizeText } from '../utils/themes';
 
 const COLUMNS = 'id, category, name, lactose, gluten, animal_origin, active, updated_at';
 const UNIQUE_VIOLATION = '23505';
-const DUPLICATE_MESSAGE = 'Já existe um prato com esse nome nesta seção';
+const DUPLICATE_MESSAGE = 'Esse prato já está na lista desta seção';
 
 // O catálogo inteiro (ativos e desativados): é pequeno — dezenas de pratos
 // por seção — e o painel filtra na tela.
@@ -38,21 +38,50 @@ function toRow(input: DishInput) {
   return row;
 }
 
+// O prato da seção com este nome (mesma chave da coluna gerada name_key,
+// sql/029: sem acento, minúsculas, um espaço).
+async function findByName(category: DishCategory, name: string): Promise<Dish | null> {
+  const { data, error } = await supabase
+    .from('dishes')
+    .select(COLUMNS)
+    .eq('category', category)
+    .eq('name_key', normalizeText(name))
+    .maybeSingle();
+
+  if (error) {
+    console.error('Erro ao procurar prato:', error);
+    return null;
+  }
+  return (data as Dish | null) ?? null;
+}
+
+/**
+ * Cadastra o prato. Se ele já existe mas foi desativado, volta para a lista
+ * com o nome e as marcações enviados agora (`reactivated`) — para quem usa,
+ * desativar é "apagar", e cadastrar de novo tem que funcionar. Só recusa
+ * (409) quando o prato está ativo, ou seja, já aparece na lista.
+ */
 export async function createDish(
   input: DishInput & { category: DishCategory; name: string }
-): Promise<Dish> {
+): Promise<{ dish: Dish; reactivated: boolean }> {
   const { data, error } = await supabase
     .from('dishes')
     .insert(toRow(input))
     .select(COLUMNS)
     .single();
 
-  if (error || !data) {
-    if (error?.code === UNIQUE_VIOLATION) throw new ServiceError(409, DUPLICATE_MESSAGE);
-    console.error('Erro ao cadastrar prato:', error);
-    throw new ServiceError(500, 'Não foi possível cadastrar o prato');
+  if (!error && data) return { dish: data as Dish, reactivated: false };
+
+  if (error?.code === UNIQUE_VIOLATION) {
+    const existing = await findByName(input.category, input.name);
+    if (existing?.active === false) {
+      const dish = await updateDish(existing.id, { ...input, active: true });
+      return { dish, reactivated: true };
+    }
+    throw new ServiceError(409, DUPLICATE_MESSAGE);
   }
-  return data as Dish;
+  console.error('Erro ao cadastrar prato:', error);
+  throw new ServiceError(500, 'Não foi possível cadastrar o prato');
 }
 
 export async function updateDish(id: string, input: DishInput): Promise<Dish> {

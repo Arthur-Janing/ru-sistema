@@ -95,6 +95,22 @@ describe('AdminDishes', () => {
     expect(screen.queryByLabelText('Contém lácteos')).toBeNull();
   });
 
+  it('cadastrar de novo um prato desativado o traz de volta, sem duplicar na lista', async () => {
+    const user = userEvent.setup();
+    // o backend reativa a linha que já existia (mesmo id)
+    post.mockResolvedValue(dish('Frango xadrez', { gluten: true }));
+    render(<Harness initial={[dish('Frango xadrez', { active: false })]} />);
+
+    await user.type(screen.getByLabelText('Nome do prato'), 'Frango xadrez');
+    await user.click(screen.getByRole('button', { name: 'Cadastrar prato' }));
+
+    expect(
+      await screen.findByText('“Frango xadrez” estava desativado e voltou para a lista de Carne.')
+    ).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Desativar Frango xadrez' })).toHaveLength(1);
+    expect(screen.getByText('1 na lista')).toBeTruthy();
+  });
+
   it('desativar tira o prato da lista; "mostrar desativados" traz de volta', async () => {
     const user = userEvent.setup();
     patch.mockResolvedValue(dish('Frango xadrez', { active: false }));
