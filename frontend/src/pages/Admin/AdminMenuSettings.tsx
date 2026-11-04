@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { useDishes } from '../../hooks/useDishes';
 import { api, ApiError } from '../../lib/api';
+import { activeNamesByUse } from '../../lib/dishes';
 import type { MenuSettings } from '../../types';
 import { FixedItemsCatalog } from './FixedItemsField';
 
@@ -21,7 +22,7 @@ export function AdminMenuSettings() {
   const [success, setSuccess] = useState<string | null>(null);
   // seção "Fixo" do catálogo de pratos: marcar em vez de digitar
   const { dishes } = useDishes();
-  const fixedCatalog = dishes.filter((d) => d.category === 'fixo' && d.active).map((d) => d.name);
+  const fixedCatalog = activeNamesByUse(dishes, 'fixo');
 
   useEffect(() => {
     let cancelled = false;
@@ -111,8 +112,8 @@ export function AdminMenuSettings() {
         <span className="field__hint">
           Aparecem em todas as refeições do cardápio público, antes do prato principal. Ex.: arroz
           branco, arroz integral, feijão, proteína vegetal. Para trocar a lista só em uma refeição
-          (feijão preto, sem arroz integral, nada no café), use “Ajustar itens fixos” ao cadastrar a
-          refeição ou a semana.
+          (feijão preto, sem arroz integral, nada no café), desmarque ou acrescente nos itens fixos
+          ao cadastrar a refeição ou a semana — eles já vêm marcados com esta lista.
         </span>
       </div>
 

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Plus } from 'lucide-react';
-import { findDish, searchDishes } from '../../lib/dishes';
+import { findDish, searchDishes, usesLabel } from '../../lib/dishes';
 import type { Dish, DishCategory } from '../../types';
 
 // Quantas opções a lista desenha de uma vez (a seção inteira cabe com
@@ -165,7 +165,12 @@ export function DishPicker({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(dish)}
               >
-                <span className="dish-picker__name">{dish.name}</span>
+                <span className="dish-picker__top">
+                  <span className="dish-picker__name">{dish.name}</span>
+                  {usesLabel(dish.uses) && (
+                    <span className="dish-picker__uses">{usesLabel(dish.uses)}</span>
+                  )}
+                </span>
                 {contains.length > 0 && (
                   <span className="dish-picker__flags">Contém {contains.join(', ')}</span>
                 )}

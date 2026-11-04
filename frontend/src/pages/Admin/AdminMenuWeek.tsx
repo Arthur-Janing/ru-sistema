@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Copy, Save, TriangleAlert } from 'lucide-rea
 import { MealIcon } from '../../components/MealIcon';
 import { Switch } from '../../components/Switch';
 import { api, ApiError } from '../../lib/api';
+import { activeNamesByUse } from '../../lib/dishes';
 import { formatDatePtBr, formatWeekdayLong, todayISO, weekRange } from '../../lib/dates';
 import { addDays } from '../../lib/evaluation';
 import { MEAL_LABELS, MEALS } from '../../lib/meals';
@@ -130,9 +131,9 @@ export function AdminMenuWeek({ onSaved, dishes = [] }: Props) {
   const [success, setSuccess] = useState<string | null>(null);
   // por dia: jantar igual ao almoço esconde a linha do jantar e grava a cópia do almoço
   const [mirror, setMirror] = useState<MirrorMap>({});
-  // lista padrão de itens fixos ("Configurações"), base do "Ajustar itens fixos"
+  // lista padrão de itens fixos ("Configurações"), que já vem marcada
   const [defaultFixedItems, setDefaultFixedItems] = useState<string[]>([]);
-  const fixedCatalog = dishes.filter((d) => d.category === 'fixo' && d.active).map((d) => d.name);
+  const fixedCatalog = activeNamesByUse(dishes, 'fixo');
 
   useEffect(() => {
     let cancelled = false;
@@ -349,9 +350,9 @@ export function AdminMenuWeek({ onSaved, dishes = [] }: Props) {
         ser digitado: ele entra no catálogo ao salvar. Guarnição, saladas e sobremesa são opcionais.
         “Jantar igual ao almoço” grava o jantar como cópia do almoço — o interruptor de cima vale
         para a semana toda e o de cada dia só para aquele dia; desligue no dia em que o jantar for
-        diferente. Só o que você alterar é enviado. Os itens fixos de todo dia ficam em
-        “Configurações” — use “Ajustar itens fixos” quando uma refeição tiver lista diferente; a
-        informação nutricional fica em “Uma refeição”.
+        diferente. Só o que você alterar é enviado. Ao escolher o prato, os itens fixos aparecem já
+        marcados com a lista de “Configurações” — abra pela seta para desmarcar ou acrescentar
+        quando a refeição for diferente; a informação nutricional fica em “Uma refeição”.
       </p>
 
       {loading ? (

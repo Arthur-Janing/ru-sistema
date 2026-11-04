@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminMenuManager } from './AdminMenuManager';
@@ -215,18 +215,45 @@ describe('AdminMenuManager — itens fixos desta refeição', () => {
     expect(lastPostBody().fixedItems).toBeUndefined();
   });
 
-  it('"Ajustar itens fixos" começa com a lista padrão e envia a lista editada', async () => {
+  it('os itens fixos já vêm preenchidos com a lista padrão; a seta abre para mudar', async () => {
+    const user = userEvent.setup();
+    render(<AdminMenuManager />);
+
+    // fechado: só o resumo, já preenchido
+    const toggle = await screen.findByRole('button', { name: /^Mudar itens fixos — / });
+    await screen.findByText('Arroz branco · Arroz integral · Feijão');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('group', { name: /^Itens fixos — / })).toBeNull();
+
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const group = await screen.findByRole('group', { name: /^Itens fixos — / });
+    await within(group).findByRole('button', { name: 'Arroz integral', pressed: true });
+    expect(
+      within(group)
+        .getAllByRole('button', { pressed: true })
+        .map((b) => b.textContent)
+    ).toEqual(['Arroz branco', 'Arroz integral', 'Feijão']);
+    expect(screen.queryByRole('button', { name: /Voltar aos itens fixos padrão/ })).toBeNull();
+  });
+
+  it('desmarcar e acrescentar um item envia a lista desta refeição', async () => {
     const user = userEvent.setup();
     render(<AdminMenuManager />);
 
     await user.type(screen.getByLabelText('Prato principal'), 'Feijoada');
-    await user.click(await screen.findByRole('button', { name: /Ajustar itens fixos/ }));
+    await user.click(screen.getByRole('button', { name: /^Mudar itens fixos — / }));
+    const group = await screen.findByRole('group', { name: /^Itens fixos — / });
+    await user.click(await within(group).findByRole('button', { name: 'Arroz integral' }));
+    await user.click(within(group).getByRole('button', { name: 'Feijão' }));
+    // Enter no "outro item" acrescenta, não envia o formulário
+    await user.type(screen.getByLabelText(/^Outro item fixo — /), 'Feijão preto{enter}');
+    expect(post).not.toHaveBeenCalled();
+    expect(within(group).getByRole('button', { name: 'Feijão preto', pressed: true })).toBeTruthy();
+    // o resumo acompanha e avisa que é só desta refeição
+    expect(screen.getByText('Arroz branco · Feijão preto')).toBeTruthy();
+    expect(screen.getByText('Só nesta refeição')).toBeTruthy();
 
-    const field = (await screen.findByLabelText(/^Itens fixos — /)) as HTMLTextAreaElement;
-    expect(field.value).toBe('Arroz branco\nArroz integral\nFeijão');
-
-    await user.clear(field);
-    await user.type(field, 'Arroz branco{enter}Feijão preto{enter}{enter}');
     await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
 
     await screen.findByText(/Cardápio salvo/);
@@ -236,18 +263,24 @@ describe('AdminMenuManager — itens fixos desta refeição', () => {
     expect(entries[1].fixedItems).toEqual(['Arroz branco', 'Feijão preto']);
   });
 
-  it('"Voltar ao padrão" volta a não enviar fixedItems', async () => {
+  it('"Voltar ao padrão" (ou remarcar o que tirou) volta a não enviar fixedItems', async () => {
     const user = userEvent.setup();
     render(<AdminMenuManager />);
 
     await user.type(screen.getByLabelText('Prato principal'), 'Feijoada');
-    await user.click(await screen.findByRole('button', { name: /Ajustar itens fixos/ }));
-    await user.type(await screen.findByLabelText(/^Itens fixos — /), '{enter}Farofa');
+    await user.click(screen.getByRole('button', { name: /^Mudar itens fixos — / }));
+    const group = await screen.findByRole('group', { name: /^Itens fixos — / });
+    const integral = await within(group).findByRole('button', { name: 'Arroz integral' });
+    await user.click(integral);
     await user.click(screen.getByRole('button', { name: /Voltar aos itens fixos padrão/ }));
+    expect(integral.getAttribute('aria-pressed')).toBe('true');
 
-    expect(screen.queryByLabelText(/^Itens fixos — /)).toBeNull();
+    // tirar e pôr de volta o mesmo item também é a lista padrão
+    await user.click(integral);
+    await user.click(integral);
+    expect(screen.queryByRole('button', { name: /Voltar aos itens fixos padrão/ })).toBeNull();
+
     await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
-
     await screen.findByText(/Cardápio salvo/);
     expect(lastPostBody().fixedItems).toBeUndefined();
   });
