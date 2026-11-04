@@ -118,7 +118,10 @@ AnswerType  { id, code (estável), name, position }   -- tipo de resposta (escal
               editável no admin: Ótimo…Péssimo, Sim/Não, Nota 1–5, Concordância...
 AnswerOption { id, answerTypeId, value (código), label, score (nota p/ médias),
               negative (indica problema → abre motivos), position, active }
-Question    { id, code (estável), dimension, prompt, answerTypeId,
+QuestionIndicator { id, name (único, sem diferenciar maiúsculas), position, active }
+              -- lista de indicadores gerenciada na aba Perguntas (sql/028)
+Question    { id, code (estável), indicatorId (-> QuestionIndicator), dimension
+              (nome do indicador, copiado por gatilho), prompt, answerTypeId,
               required, position, active }   -- editável no admin, inclusive o tipo
 QuestionReason { id, questionId, label, position, active }
 Evaluation  { id, mealDate, meal, comment?, commentKind?: 'comentario' | 'denuncia',

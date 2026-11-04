@@ -13,7 +13,8 @@ function text(value: unknown, max: number): string | null {
   return trimmed.length >= 1 && trimmed.length <= max ? trimmed : null;
 }
 
-// id de tipo de resposta: uuid; a existência é checada pela FK no banco
+// id de tipo de resposta ou indicador: uuid; a existência é checada pela FK
+// no banco
 function isId(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value);
 }
@@ -30,9 +31,12 @@ export async function list(_req: Request, res: Response) {
   }
 }
 
+// O indicador vem da lista (indicatorId); o nome é copiado pelo banco.
+const DIMENSION_ERROR =
+  'O indicador é escolhido da lista: envie indicatorId (id de um indicador de GET /questions/indicators)';
+
 export async function create(req: Request, res: Response) {
   const body = req.body ?? {};
-  const dimension = text(body.dimension, 60);
   const prompt = text(body.prompt, 200);
 
   if (typeof body.code !== 'string' || !/^[a-z0-9_]{2,40}$/.test(body.code)) {
@@ -40,8 +44,10 @@ export async function create(req: Request, res: Response) {
       .status(400)
       .json({ error: 'code deve ter de 2 a 40 letras minúsculas, números ou _ (ex.: sobremesa)' });
   }
-  if (!dimension)
-    return res.status(400).json({ error: 'dimension é obrigatório (até 60 caracteres)' });
+  if (body.dimension !== undefined) return res.status(400).json({ error: DIMENSION_ERROR });
+  if (!isId(body.indicatorId)) {
+    return res.status(400).json({ error: 'indicatorId é obrigatório (id de um indicador)' });
+  }
   if (!prompt) return res.status(400).json({ error: 'prompt é obrigatório (até 200 caracteres)' });
   if (!isId(body.answerTypeId)) {
     return res
@@ -68,7 +74,7 @@ export async function create(req: Request, res: Response) {
   try {
     const question = await questionsService.createQuestion({
       code: body.code,
-      dimension,
+      indicatorId: body.indicatorId,
       prompt,
       answerTypeId: body.answerTypeId,
       required: body.required === true,
@@ -85,11 +91,12 @@ export async function update(req: Request, res: Response) {
   const body = req.body ?? {};
   const changes: questionsService.UpdateQuestionInput = {};
 
-  if (body.dimension !== undefined) {
-    const dimension = text(body.dimension, 60);
-    if (!dimension)
-      return res.status(400).json({ error: 'dimension deve ter de 1 a 60 caracteres' });
-    changes.dimension = dimension;
+  if (body.dimension !== undefined) return res.status(400).json({ error: DIMENSION_ERROR });
+  if (body.indicatorId !== undefined) {
+    if (!isId(body.indicatorId)) {
+      return res.status(400).json({ error: 'indicatorId deve ser o id de um indicador' });
+    }
+    changes.indicatorId = body.indicatorId;
   }
   if (body.prompt !== undefined) {
     const prompt = text(body.prompt, 200);
@@ -170,6 +177,65 @@ export async function updateReason(req: Request, res: Response) {
 
   try {
     return res.json(await questionsService.updateReason(String(req.params.reasonId), changes));
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+// ---------- Indicadores (sql/028) ----------
+
+const INDICATOR_NAME_ERROR = 'name deve ter de 1 a 60 caracteres';
+
+// espaços repetidos viram um só: "Limpeza  das mesas" = "Limpeza das mesas"
+function indicatorName(value: unknown): string | null {
+  const name = text(value, 60);
+  return name ? name.replace(/\s+/g, ' ') : null;
+}
+
+export async function listIndicators(_req: Request, res: Response) {
+  try {
+    return res.json(await questionsService.listIndicators());
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+export async function createIndicator(req: Request, res: Response) {
+  const name = indicatorName(req.body?.name);
+  if (!name) return res.status(400).json({ error: INDICATOR_NAME_ERROR });
+
+  try {
+    return res.status(201).json(await questionsService.createIndicator(name));
+  } catch (err) {
+    return handleServiceError(res, err);
+  }
+}
+
+export async function updateIndicator(req: Request, res: Response) {
+  const body = req.body ?? {};
+  const changes: { name?: string; position?: number; active?: boolean } = {};
+
+  if (body.name !== undefined) {
+    const name = indicatorName(body.name);
+    if (!name) return res.status(400).json({ error: INDICATOR_NAME_ERROR });
+    changes.name = name;
+  }
+  if (body.position !== undefined) {
+    if (!isPosition(body.position))
+      return res.status(400).json({ error: 'position deve ser um inteiro >= 0' });
+    changes.position = body.position;
+  }
+  if (body.active !== undefined) {
+    if (typeof body.active !== 'boolean')
+      return res.status(400).json({ error: 'active deve ser true ou false' });
+    changes.active = body.active;
+  }
+  if (Object.keys(changes).length === 0) {
+    return res.status(400).json({ error: 'Nada para alterar' });
+  }
+
+  try {
+    return res.json(await questionsService.updateIndicator(String(req.params.id), changes));
   } catch (err) {
     return handleServiceError(res, err);
   }

@@ -1,17 +1,19 @@
 import { supabase } from '../lib/supabase';
-import { AnswerType, Question, QuestionReason } from '../types/evaluation';
+import { AnswerType, Question, QuestionIndicator, QuestionReason } from '../types/evaluation';
 import { INVALID_ID, ServiceError } from '../utils/service-error';
 import { toAnswerType } from './answer-types.service';
 
 // Perguntas (indicadores), motivos e configurações da avaliação — editáveis
 // pelo painel admin sem mudar código (sustentabilidade da ferramenta).
 
-// Código do Postgres para FK inexistente (tipo de resposta que não existe)
+// Código do Postgres para FK inexistente (tipo de resposta ou indicador que
+// não existe) e para nome repetido
 const FK_VIOLATION = '23503';
+const UNIQUE_VIOLATION = '23505';
 
 // answer_types vem embutido pela FK answer_type_id, com as opções do tipo
 const QUESTION_COLUMNS =
-  'id, code, dimension, prompt, answer_type_id, required, position, active, answer_types(id, code, name, position, answer_options(id, answer_type_id, value, label, score, negative, position, active)), question_reasons(id, question_id, label, position, active)';
+  'id, code, dimension, indicator_id, prompt, answer_type_id, required, position, active, answer_types(id, code, name, position, answer_options(id, answer_type_id, value, label, score, negative, position, active)), question_reasons(id, question_id, label, position, active)';
 
 type AnswerTypeEmbed = Parameters<typeof toAnswerType>[0];
 type QuestionRow = Omit<Question, 'reasons' | 'answer_type'> & {
@@ -56,7 +58,7 @@ export async function listQuestions(onlyActive: boolean): Promise<Question[]> {
 
 export interface CreateQuestionInput {
   code: string;
-  dimension: string;
+  indicatorId: string;
   prompt: string;
   answerTypeId: string;
   required: boolean;
@@ -69,7 +71,8 @@ export async function createQuestion(input: CreateQuestionInput): Promise<Questi
     .from('questions')
     .insert({
       code: input.code,
-      dimension: input.dimension,
+      // o banco copia o nome do indicador para dimension (gatilho da 028)
+      indicator_id: input.indicatorId,
       prompt: input.prompt,
       answer_type_id: input.answerTypeId,
       required: input.required,
@@ -79,11 +82,11 @@ export async function createQuestion(input: CreateQuestionInput): Promise<Questi
     .single();
 
   if (error || !data) {
-    if (error?.code === '23505') {
+    if (error?.code === UNIQUE_VIOLATION) {
       throw new ServiceError(409, 'Já existe uma pergunta com esse código');
     }
     if (error?.code === FK_VIOLATION) {
-      throw new ServiceError(400, 'Tipo de resposta inexistente');
+      throw new ServiceError(400, 'Tipo de resposta ou indicador inexistente');
     }
     console.error('Erro ao criar pergunta:', error);
     throw new ServiceError(500, 'Não foi possível criar a pergunta');
@@ -132,7 +135,7 @@ async function getQuestion(id: string): Promise<Question> {
 // quando foi dada (evaluation_answers.option_id), então o histórico não
 // se perde; só a média passa a misturar faixas se os tipos forem diferentes.
 export interface UpdateQuestionInput {
-  dimension?: string;
+  indicatorId?: string;
   prompt?: string;
   answerTypeId?: string;
   required?: boolean;
@@ -142,7 +145,7 @@ export interface UpdateQuestionInput {
 
 export async function updateQuestion(id: string, input: UpdateQuestionInput): Promise<Question> {
   const changes: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  if (input.dimension !== undefined) changes.dimension = input.dimension;
+  if (input.indicatorId !== undefined) changes.indicator_id = input.indicatorId;
   if (input.prompt !== undefined) changes.prompt = input.prompt;
   if (input.answerTypeId !== undefined) changes.answer_type_id = input.answerTypeId;
   if (input.required !== undefined) changes.required = input.required;
@@ -158,7 +161,7 @@ export async function updateQuestion(id: string, input: UpdateQuestionInput): Pr
 
   if (error) {
     if (error.code === FK_VIOLATION) {
-      throw new ServiceError(400, 'Tipo de resposta inexistente');
+      throw new ServiceError(400, 'Tipo de resposta ou indicador inexistente');
     }
     if (error.code === INVALID_ID) throw new ServiceError(404, 'Pergunta não encontrada');
     console.error('Erro ao atualizar pergunta:', error);
@@ -218,6 +221,69 @@ export async function updateReason(
   }
 
   return getQuestion(data.question_id);
+}
+
+// ---------- Indicadores (sql/028) ----------
+// A lista de onde cada pergunta escolhe o indicador. Não se apaga: um
+// indicador desativado some da lista de escolha, mas as perguntas que já o
+// usam continuam com ele. Renomear renomeia as perguntas (gatilho no banco).
+
+const INDICATOR_COLUMNS = 'id, name, position, active';
+
+export async function listIndicators(): Promise<QuestionIndicator[]> {
+  const { data, error } = await supabase
+    .from('question_indicators')
+    .select(INDICATOR_COLUMNS)
+    .order('position', { ascending: true })
+    .order('name', { ascending: true });
+
+  if (error) {
+    console.error('Erro ao listar indicadores:', error);
+    throw new ServiceError(500, 'Não foi possível carregar os indicadores');
+  }
+  return (data ?? []) as QuestionIndicator[];
+}
+
+export async function createIndicator(name: string): Promise<QuestionIndicator> {
+  const indicators = await listIndicators();
+  const position = Math.max(0, ...indicators.map((i) => i.position)) + 10;
+  const { data, error } = await supabase
+    .from('question_indicators')
+    .insert({ name, position })
+    .select(INDICATOR_COLUMNS)
+    .single();
+
+  if (error || !data) {
+    if (error?.code === UNIQUE_VIOLATION) {
+      throw new ServiceError(409, 'Já existe um indicador com esse nome');
+    }
+    console.error('Erro ao criar indicador:', error);
+    throw new ServiceError(500, 'Não foi possível criar o indicador');
+  }
+  return data as QuestionIndicator;
+}
+
+export async function updateIndicator(
+  id: string,
+  input: { name?: string; position?: number; active?: boolean }
+): Promise<QuestionIndicator> {
+  const { data, error } = await supabase
+    .from('question_indicators')
+    .update(input)
+    .eq('id', id)
+    .select(INDICATOR_COLUMNS)
+    .maybeSingle();
+
+  if (error) {
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Indicador não encontrado');
+    if (error.code === UNIQUE_VIOLATION) {
+      throw new ServiceError(409, 'Já existe um indicador com esse nome');
+    }
+    console.error('Erro ao atualizar indicador:', error);
+    throw new ServiceError(500, 'Não foi possível atualizar o indicador');
+  }
+  if (!data) throw new ServiceError(404, 'Indicador não encontrado');
+  return data as QuestionIndicator;
 }
 
 // ---------- Configurações ----------

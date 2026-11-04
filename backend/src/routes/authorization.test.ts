@@ -222,12 +222,15 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
     path: '/questions',
     body: {
       code: 'sobremesa',
-      dimension: 'Sobremesa',
+      indicatorId: '22222222-2222-4222-8222-222222222222',
       prompt: 'Como estava?',
       answerTypeId: '11111111-1111-4111-8111-111111111111',
     },
     okStatus: 201,
   },
+  { method: 'get', path: '/questions/indicators', okStatus: 200 },
+  { method: 'post', path: '/questions/indicators', body: { name: 'Sobremesa' }, okStatus: 201 },
+  { method: 'patch', path: '/questions/indicators/i-1', body: { active: false }, okStatus: 200 },
   { method: 'patch', path: '/questions/q-1', body: { active: false }, okStatus: 200 },
   { method: 'post', path: '/questions/q-1/reasons', body: { label: 'Fria' }, okStatus: 201 },
   { method: 'patch', path: '/questions/reasons/r-1', body: { active: false }, okStatus: 200 },
@@ -313,6 +316,9 @@ const routePermissions: Record<string, AdminPermission[] | 'admin'> = {
   'patch /questions/q-1': ['perguntas'],
   'post /questions/q-1/reasons': ['perguntas'],
   'patch /questions/reasons/r-1': ['perguntas'],
+  'get /questions/indicators': ['dashboard', 'historico', 'denuncias', 'perguntas'],
+  'post /questions/indicators': ['perguntas'],
+  'patch /questions/indicators/i-1': ['perguntas'],
   'get /questions/settings': ['dashboard', 'perguntas'],
   'put /questions/settings': ['perguntas'], // body manda retroDays
   'get /answer-types': ['dashboard', 'historico', 'denuncias', 'perguntas'],
@@ -2222,6 +2228,63 @@ describe('temas dos comentários (RF08, RF09 — regras locais)', () => {
       label: 'Bebidas',
       keywords: ['cafe', 'suco'],
       position: 40,
+    });
+  });
+});
+
+// RF05 — o indicador da pergunta vem da lista (sql/028), não de texto livre.
+describe('indicadores das perguntas', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const QUESTION = {
+    code: 'sobremesa',
+    prompt: 'Como estava a sobremesa?',
+    answerTypeId: '11111111-1111-4111-8111-111111111111',
+  };
+
+  it.each([
+    ['post', '/questions', { ...QUESTION, dimension: 'Sobremesa' }, /indicatorId/],
+    ['post', '/questions', QUESTION, /indicatorId/],
+    ['post', '/questions', { ...QUESTION, indicatorId: 'nao-e-uuid' }, /indicatorId/],
+    ['patch', '/questions/q-1', { dimension: 'Sobremesa' }, /indicatorId/],
+    ['patch', '/questions/q-1', { indicatorId: 42 }, /indicatorId/],
+    ['post', '/questions/indicators', { name: '   ' }, /name/],
+    ['post', '/questions/indicators', { name: 'x'.repeat(61) }, /name/],
+    ['patch', '/questions/indicators/i-1', {}, /Nada para alterar/],
+    ['patch', '/questions/indicators/i-1', { active: 'sim' }, /active/],
+  ] as const)('%s %s recusa %j', async (method, path, body, message) => {
+    authenticateAs('admin');
+    const res = await call(method, path).set('Authorization', 'Bearer token-valido').send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(message);
+  });
+
+  it('POST /questions grava o indicator_id (o nome vem do banco)', async () => {
+    authenticateAs('admin');
+    await call('post', '/questions')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ ...QUESTION, indicatorId: '22222222-2222-4222-8222-222222222222' });
+    expect(mocks.insert).toHaveBeenCalledWith(
+      'questions',
+      expect.objectContaining({ indicator_id: '22222222-2222-4222-8222-222222222222' })
+    );
+    expect(mocks.insert.mock.calls.find(([t]) => t === 'questions')?.[1]).not.toHaveProperty(
+      'dimension'
+    );
+  });
+
+  it('POST /questions/indicators junta espaços e põe o novo no fim da lista', async () => {
+    authenticateAs('admin');
+    mocks.list.mockReturnValueOnce({
+      data: [{ id: 'i-1', name: 'Comida', position: 10, active: true }],
+      error: null,
+    });
+    await call('post', '/questions/indicators')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ name: '  Limpeza   das mesas ' });
+    expect(mocks.insert).toHaveBeenCalledWith('question_indicators', {
+      name: 'Limpeza das mesas',
+      position: 20,
     });
   });
 });

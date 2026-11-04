@@ -29,6 +29,7 @@ const question: Question = {
   id: 'q1',
   code: 'comida',
   dimension: 'Comida',
+  indicator_id: 'ind-Comida',
   prompt: 'Como estava a comida?',
   answer_type_id: ESCALA.id,
   answer_type: ESCALA,

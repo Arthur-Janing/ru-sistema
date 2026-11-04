@@ -19,6 +19,20 @@ const canUseSettings = requirePermission('dashboard', 'perguntas');
 
 questionsRouter.get('/', canRead, questionsController.list);
 questionsRouter.post('/', canEdit, audit('pergunta_criada'), questionsController.create);
+// lista de indicadores (sql/028): as perguntas escolhem o indicador dela
+questionsRouter.get('/indicators', canRead, questionsController.listIndicators);
+questionsRouter.post(
+  '/indicators',
+  canEdit,
+  audit('indicador_criado'),
+  questionsController.createIndicator
+);
+questionsRouter.patch(
+  '/indicators/:id',
+  canEdit,
+  audit('indicador_alterado'),
+  questionsController.updateIndicator
+);
 questionsRouter.get('/settings', canUseSettings, questionsController.getSettings);
 questionsRouter.put(
   '/settings',
