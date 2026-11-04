@@ -146,14 +146,14 @@ from (
   select 'sobremesa', btrim(dessert), false, false, false, updated_at
   from public.menu_entries where dessert is not null
   union all
-  select 'fixo', btrim(item), false, false, false, updated_at
-  from public.menu_entries, jsonb_array_elements_text(fixed_items) as item
-  where jsonb_typeof(fixed_items) = 'array'
+  select 'fixo', btrim(f.item), false, false, false, m.updated_at
+  from public.menu_entries m, jsonb_array_elements_text(m.fixed_items) as f(item)
+  where jsonb_typeof(m.fixed_items) = 'array'
   union all
   -- a lista padrão de itens fixos (Configurações, sql/015)
-  select 'fixo', btrim(item), false, false, false, updated_at
-  from public.app_settings, jsonb_array_elements_text(value) as item
-  where key = 'cardapio_itens_fixos' and jsonb_typeof(value) = 'array'
+  select 'fixo', btrim(f.item), false, false, false, s.updated_at
+  from public.app_settings s, jsonb_array_elements_text(s.value) as f(item)
+  where s.key = 'cardapio_itens_fixos' and jsonb_typeof(s.value) = 'array'
 ) as history
 where char_length(name) between 2 and 200 and public.dish_name_key(name) <> ''
 order by category, public.dish_name_key(name), updated_at desc

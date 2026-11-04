@@ -57,6 +57,15 @@ a partir das `dimension` existentes, as 7 perguntas com `indicator_id` e
 O `apply_migration` do MCP recusa ("declined") migration com `drop` —
 os gatilhos usam `create or replace trigger` (Postgres 14+) por isso.
 
+A 029 (catálogo de pratos) foi aplicada pelo MCP em 04/11/2026, **antes** do
+deploy do código. A primeira tentativa parou em `column reference "value" is
+ambiguous` (a coluna de saída de `jsonb_array_elements_text` também se chama
+`value`, como `app_settings.value`) e não deixou nada no banco — a migration
+roda numa transação; o arquivo passou a usar alias de coluna (`as f(item)`).
+Depois de aplicada: 114 pratos (52 carne, 33 guarnição, 9 saladas, 16
+sobremesas, 4 fixos — os dos quadros de 28/09 a 08/11 mais os que já estavam
+em `menu_entries`), `dish_name_key` e `dishes` sem acesso para `anon`.
+
 ## 2. Deploy do backend na Vercel
 
 Ver o raciocínio completo em
