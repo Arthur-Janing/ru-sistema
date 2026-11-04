@@ -241,6 +241,7 @@ describe('AdminMenuWeek', () => {
     // os itens fixos aparecem ao escolher o prato, já marcados com a lista padrão
     expect(screen.queryByRole('group', { name: `Itens fixos — ${label}` })).toBeNull();
     await user.type(screen.getByLabelText(`Prato principal — ${label}`), 'Sopa');
+    await user.click(await screen.findByRole('button', { name: `Mudar itens fixos — ${label}` }));
     const group = await screen.findByRole('group', { name: `Itens fixos — ${label}` });
     expect(
       within(group)
@@ -276,6 +277,7 @@ describe('AdminMenuWeek', () => {
     render(<AdminMenuWeek />);
 
     const label = `Almoço de ${mondayLabel}`;
+    await user.click(await screen.findByRole('button', { name: `Mudar itens fixos — ${label}` }));
     const group = await screen.findByRole('group', { name: `Itens fixos — ${label}` });
     await within(group).findByRole('button', { name: 'Arroz branco', pressed: false });
     expect(

@@ -215,9 +215,18 @@ describe('AdminMenuManager — itens fixos desta refeição', () => {
     expect(lastPostBody().fixedItems).toBeUndefined();
   });
 
-  it('os itens fixos já vêm marcados com a lista padrão', async () => {
+  it('os itens fixos já vêm preenchidos com a lista padrão; a seta abre para mudar', async () => {
+    const user = userEvent.setup();
     render(<AdminMenuManager />);
 
+    // fechado: só o resumo, já preenchido
+    const toggle = await screen.findByRole('button', { name: /^Mudar itens fixos — / });
+    await screen.findByText('Arroz branco · Arroz integral · Feijão');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('group', { name: /^Itens fixos — / })).toBeNull();
+
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
     const group = await screen.findByRole('group', { name: /^Itens fixos — / });
     await within(group).findByRole('button', { name: 'Arroz integral', pressed: true });
     expect(
@@ -233,6 +242,7 @@ describe('AdminMenuManager — itens fixos desta refeição', () => {
     render(<AdminMenuManager />);
 
     await user.type(screen.getByLabelText('Prato principal'), 'Feijoada');
+    await user.click(screen.getByRole('button', { name: /^Mudar itens fixos — / }));
     const group = await screen.findByRole('group', { name: /^Itens fixos — / });
     await user.click(await within(group).findByRole('button', { name: 'Arroz integral' }));
     await user.click(within(group).getByRole('button', { name: 'Feijão' }));
@@ -240,6 +250,9 @@ describe('AdminMenuManager — itens fixos desta refeição', () => {
     await user.type(screen.getByLabelText(/^Outro item fixo — /), 'Feijão preto{enter}');
     expect(post).not.toHaveBeenCalled();
     expect(within(group).getByRole('button', { name: 'Feijão preto', pressed: true })).toBeTruthy();
+    // o resumo acompanha e avisa que é só desta refeição
+    expect(screen.getByText('Arroz branco · Feijão preto')).toBeTruthy();
+    expect(screen.getByText('Só nesta refeição')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
 
@@ -255,6 +268,7 @@ describe('AdminMenuManager — itens fixos desta refeição', () => {
     render(<AdminMenuManager />);
 
     await user.type(screen.getByLabelText('Prato principal'), 'Feijoada');
+    await user.click(screen.getByRole('button', { name: /^Mudar itens fixos — / }));
     const group = await screen.findByRole('group', { name: /^Itens fixos — / });
     const integral = await within(group).findByRole('button', { name: 'Arroz integral' });
     await user.click(integral);

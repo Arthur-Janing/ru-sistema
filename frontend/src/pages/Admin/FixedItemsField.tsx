@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Plus, RotateCcw } from 'lucide-react';
+import { Check, ChevronDown, Plus, RotateCcw } from 'lucide-react';
 import { sameDishName } from '../../lib/dishes';
 import { parseFixedItemsText } from '../../lib/fixedItems';
 
@@ -80,6 +80,9 @@ function sameItems(a: string[], b: string[]) {
  * estão no catálogo; "Outro item" acrescenta um novo (entra no catálogo ao
  * salvar). Voltar à lista padrão (mesmos itens) volta a `null` — a refeição
  * segue a lista de Configurações, como antes.
+ *
+ * Fechado, mostra só o resumo ("Arroz branco · Feijão · …") e a seta; a seta
+ * abre os botões para a nutricionista mudar rápido quando precisar.
  */
 export function FixedItemsField({
   id,
@@ -103,6 +106,7 @@ export function FixedItemsField({
   catalogItems?: string[];
 }) {
   const [other, setOther] = useState('');
+  const [open, setOpen] = useState(false);
   const custom = value !== null;
   const current = custom ? parseFixedItemsText(value) : defaultItems;
   const isOn = (item: string) => current.some((line) => sameDishName(line, item));
@@ -130,71 +134,89 @@ export function FixedItemsField({
 
   return (
     <div className="field fixed-items">
-      <span className="field__label" id={`${id}-label`}>
-        Itens fixos
-      </span>
-      <div className="choice-chips" role="group" aria-label={`Itens fixos — ${label}`}>
-        {chips.map((item) => {
-          const on = isOn(item);
-          return (
-            <button
-              key={item}
-              type="button"
-              className="choice-chip"
-              aria-pressed={on}
-              onClick={() => toggle(item)}
-            >
-              {on ? <Check size={13} aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />}
-              {item}
-            </button>
-          );
-        })}
-      </div>
-      <div className="fixed-items__add">
-        <input
-          id={id}
-          className="input"
-          maxLength={60}
-          aria-label={`Outro item fixo — ${label}`}
-          placeholder="Outro item (ex.: Feijão preto)"
-          value={other}
-          onChange={(e) => setOther(e.target.value)}
-          onKeyDown={(e) => {
-            // Enter acrescenta o item em vez de enviar o formulário
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              addOther();
-            }
-          }}
-        />
-        <button
-          type="button"
-          className="btn btn-sm"
-          aria-label={`Adicionar item fixo — ${label}`}
-          onClick={addOther}
-        >
-          <Plus size={14} /> Adicionar
-        </button>
-      </div>
-      <p className="field__hint fixed-items__hint">
-        {custom
-          ? current.length === 0
-            ? 'Sem itens fixos nesta refeição.'
-            : 'Ajustado só nesta refeição.'
-          : compact
-            ? 'Lista padrão.'
-            : 'Lista padrão de “Configurações”. Desmarque ou acrescente para mudar só nesta refeição.'}
-        {custom && (
+      <button
+        type="button"
+        className="fixed-items__toggle"
+        aria-expanded={open}
+        aria-controls={`${id}-panel`}
+        aria-label={`${open ? 'Fechar' : 'Mudar'} itens fixos — ${label}`}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="fixed-items__title">Itens fixos</span>
+        <span className="fixed-items__summary">
+          {current.length > 0 ? current.join(' · ') : 'Nenhum nesta refeição'}
+        </span>
+        {custom && <span className="badge badge-mustard">Só nesta refeição</span>}
+        <ChevronDown size={16} className="fixed-items__chevron" aria-hidden="true" />
+      </button>
+      <div id={`${id}-panel`} className="fixed-items__panel" hidden={!open}>
+        <div className="choice-chips" role="group" aria-label={`Itens fixos — ${label}`}>
+          {chips.map((item) => {
+            const on = isOn(item);
+            return (
+              <button
+                key={item}
+                type="button"
+                className="choice-chip"
+                aria-pressed={on}
+                onClick={() => toggle(item)}
+              >
+                {on ? (
+                  <Check size={13} aria-hidden="true" />
+                ) : (
+                  <Plus size={13} aria-hidden="true" />
+                )}
+                {item}
+              </button>
+            );
+          })}
+        </div>
+        <div className="fixed-items__add">
+          <input
+            id={id}
+            className="input"
+            maxLength={60}
+            aria-label={`Outro item fixo — ${label}`}
+            placeholder="Outro item (ex.: Feijão preto)"
+            value={other}
+            onChange={(e) => setOther(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter acrescenta o item em vez de enviar o formulário
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                addOther();
+              }
+            }}
+          />
           <button
             type="button"
-            className="link-button"
-            aria-label={`Voltar aos itens fixos padrão — ${label}`}
-            onClick={() => onChange(null)}
+            className="btn btn-sm"
+            aria-label={`Adicionar item fixo — ${label}`}
+            onClick={addOther}
           >
-            <RotateCcw size={13} aria-hidden="true" /> Voltar ao padrão
+            <Plus size={14} /> Adicionar
           </button>
-        )}
-      </p>
+        </div>
+        <p className="field__hint fixed-items__hint">
+          {custom
+            ? current.length === 0
+              ? 'Sem itens fixos nesta refeição.'
+              : 'Ajustado só nesta refeição.'
+            : compact
+              ? 'Lista padrão.'
+              : 'Lista padrão de “Configurações”. Desmarque ou acrescente para mudar só nesta refeição.'}
+          {custom && (
+            <button
+              type="button"
+              className="link-button"
+              aria-label={`Voltar aos itens fixos padrão — ${label}`}
+              onClick={() => onChange(null)}
+            >
+              <RotateCcw size={13} aria-hidden="true" /> Voltar ao padrão
+            </button>
+          )}
+        </p>
+      </div>
     </div>
   );
 }
