@@ -152,8 +152,13 @@ describe('AdminReports (CRM de denúncias)', () => {
 
     const kpis = screen.getByRole('group', { name: 'Indicadores das denúncias' });
     expect(within(kpis).getByRole('button', { name: /Atrasadas\s*1/ })).toBeTruthy();
-    expect(within(kpis).getByRole('button', { name: /Sem responsável\s*1/ })).toBeTruthy();
     expect(within(kpis).getByText('100% dentro do prazo')).toBeTruthy();
+    // só os três blocos: em aberto, atrasadas e resolvidas
+    expect(Array.from(kpis.querySelectorAll('.stat-card__label'), (el) => el.textContent)).toEqual([
+      'Em aberto',
+      'Atrasadas',
+      'Resolvidas',
+    ]);
 
     // cada denúncia na coluna da sua situação
     expect(within(column(/Recebidas/)).getByText('“Cabelo na comida”')).toBeTruthy();
