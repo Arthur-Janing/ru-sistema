@@ -20,6 +20,7 @@ import {
   ChevronDown,
   CircleAlert,
   CircleCheck,
+  FileText,
   Minus,
   Printer,
   TrendingDown,
@@ -158,6 +159,8 @@ interface Props {
   questions: Question[];
   // leva para a aba Denúncias (os alertas de prazo apontam para lá)
   onOpenReports?: () => void;
+  // RF10 — abre o relatório mensal (botão ao lado do "Salvar em PDF")
+  onOpenMonthlyReport?: () => void;
 }
 
 interface Loaded {
@@ -173,7 +176,13 @@ interface Loaded {
 // de prioridades, a distribuição das respostas, o dia da semana, os motivos
 // por dimensão, o SLA das denúncias e a participação ficam em "análises
 // detalhadas", recolhidas. RF10 — comparativo com o período anterior e PDF.
-export function AdminDashboard({ filters, onFiltersChange, questions, onOpenReports }: Props) {
+export function AdminDashboard({
+  filters,
+  onFiltersChange,
+  questions,
+  onOpenReports,
+  onOpenMonthlyReport,
+}: Props) {
   // guarda a query que gerou o relatório, para saber se ele está desatualizado
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loadedPrevious, setLoadedPrevious] = useState<Loaded | null>(null);
@@ -261,6 +270,7 @@ export function AdminDashboard({ filters, onFiltersChange, questions, onOpenRepo
           target={targetOverride ?? report.index.target}
           onTargetChange={setTargetOverride}
           onOpenReports={onOpenReports}
+          onOpenMonthlyReport={onOpenMonthlyReport}
         />
       )}
     </div>
@@ -276,6 +286,7 @@ function DashboardBody({
   target,
   onTargetChange,
   onOpenReports,
+  onOpenMonthlyReport,
 }: {
   report: EvaluationReport;
   previous: EvaluationReport | null;
@@ -285,6 +296,7 @@ function DashboardBody({
   target: number;
   onTargetChange: (target: number) => void;
   onOpenReports?: () => void;
+  onOpenMonthlyReport?: () => void;
 }) {
   // análises de apoio ficam recolhidas: a tela principal mostra só o que
   // pede decisão (o que está fora da meta e onde)
@@ -313,9 +325,16 @@ function DashboardBody({
           Comparado com o período anterior ({previousLabel}) · índice de 0 a 100, meta {target}
         </p>
       </div>
-      <button type="button" className="btn btn-sm btn-secondary" onClick={() => window.print()}>
-        <Printer size={16} /> Salvar em PDF
-      </button>
+      <div className="row row--wrap" style={{ gap: 'var(--space-2)' }}>
+        {onOpenMonthlyReport && (
+          <button type="button" className="btn btn-sm btn-secondary" onClick={onOpenMonthlyReport}>
+            <FileText size={16} /> Relatório mensal
+          </button>
+        )}
+        <button type="button" className="btn btn-sm btn-secondary" onClick={() => window.print()}>
+          <Printer size={16} /> Salvar em PDF
+        </button>
+      </div>
     </div>
   );
 

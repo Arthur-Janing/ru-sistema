@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Printer, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Printer, TriangleAlert } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr, todayISO } from '../../lib/dates';
 import { normalizedScore } from '../../lib/evaluation';
@@ -77,7 +77,14 @@ function highlights(l: Loaded): string[] {
 // anterior, onde estão os problemas e o andamento das denúncias. Monta-se
 // com os mesmos relatórios do Dashboard (agregados no banco), então os
 // números batem com o painel. "Salvar em PDF" usa a impressão do navegador.
-export function AdminMonthlyReport({ initialMonth }: { initialMonth?: string }) {
+export function AdminMonthlyReport({
+  initialMonth,
+  onBack,
+}: {
+  initialMonth?: string;
+  // aberto a partir do Dashboard: volta para ele
+  onBack?: () => void;
+}) {
   const today = todayISO();
   const [month, setMonth] = useState(initialMonth ?? lastClosedMonth(today));
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -119,6 +126,16 @@ export function AdminMonthlyReport({ initialMonth }: { initialMonth?: string }) 
     <div className="stack monthly">
       <div className="row row--between row--wrap no-print">
         <div className="row row--wrap" style={{ gap: 'var(--space-1)' }}>
+          {onBack && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={onBack}
+              style={{ marginRight: 'var(--space-2)' }}
+            >
+              <ArrowLeft size={16} /> Dashboard
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-sm"
