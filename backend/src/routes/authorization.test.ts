@@ -2336,19 +2336,41 @@ describe('catálogo de pratos (RF01/RF02, sql/029)', () => {
     });
   });
 
-  it('POST /dishes devolve 409 quando o prato já existe na seção', async () => {
+  // leituras na ordem: perfil do requireAuth, insert recusado pelo unique,
+  // o prato que já existe (e, se reativar, o update)
+  function mockDuplicate(existing: Record<string, unknown>) {
     authenticateAs('admin');
-    // 1ª leitura: perfil do requireAuth; 2ª: o insert recusado pelo unique
     mocks.single
       .mockResolvedValueOnce({
         data: { name: 'Fulano', role: 'admin', permissions: [], is_super_admin: false },
         error: null,
       })
-      .mockResolvedValueOnce({ data: null, error: { code: '23505' } });
+      .mockResolvedValueOnce({ data: null, error: { code: '23505' } })
+      .mockResolvedValueOnce({ data: existing, error: null })
+      .mockResolvedValueOnce({ data: { ...existing, active: true }, error: null });
+  }
+
+  it('POST /dishes devolve 409 quando o prato já está ativo na lista', async () => {
+    mockDuplicate({ id: 'prato-1', category: 'carne', name: 'Frango xadrez', active: true });
     const res = await call('post', '/dishes')
       .set('Authorization', 'Bearer token-valido')
       .send({ category: 'carne', name: 'Frango xadrez' });
     expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/já está na lista/);
+    expect(mocks.update).not.toHaveBeenCalledWith('dishes', expect.anything());
+  });
+
+  it('POST /dishes de um prato desativado o traz de volta, com as marcações novas', async () => {
+    mockDuplicate({ id: 'prato-1', category: 'carne', name: 'FRANGO XADREZ', active: false });
+    const res = await call('post', '/dishes')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ category: 'carne', name: 'Frango xadrez', gluten: true });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ id: 'prato-1', active: true });
+    expect(mocks.update).toHaveBeenCalledWith(
+      'dishes',
+      expect.objectContaining({ name: 'Frango xadrez', gluten: true, active: true })
+    );
   });
 
   it('PATCH /dishes/:id exige algo para alterar', async () => {

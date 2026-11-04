@@ -123,10 +123,19 @@ export function AdminDishes({ dishes, onDishesChange }: Props) {
         name: trimmed,
         ...flagsBody(category, flags),
       });
-      onDishesChange((current) => [...current, dish]);
+      // prato desativado com o mesmo nome volta para a lista (o backend
+      // reativa em vez de recusar): troca a linha em vez de duplicar
+      const existed = dishes.some((d) => d.id === dish.id);
+      onDishesChange((current) =>
+        existed ? current.map((d) => (d.id === dish.id ? dish : d)) : [...current, dish]
+      );
       setName('');
       setFlags(NO_FLAGS);
-      setSuccess(`“${dish.name}” cadastrado em ${DISH_CATEGORY_LABELS[dish.category]}.`);
+      setSuccess(
+        existed
+          ? `“${dish.name}” estava desativado e voltou para a lista de ${DISH_CATEGORY_LABELS[dish.category]}.`
+          : `“${dish.name}” cadastrado em ${DISH_CATEGORY_LABELS[dish.category]}.`
+      );
     } catch (err) {
       setError(errorText(err, 'Não foi possível cadastrar o prato.'));
     } finally {
