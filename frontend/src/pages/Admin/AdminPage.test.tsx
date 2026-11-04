@@ -18,13 +18,29 @@ vi.mock('../../lib/api', async (importOriginal) => ({
   api: { get: (...args: unknown[]) => get(...args) },
 }));
 // as abas em si têm testes próprios; aqui só importa qual aparece
-vi.mock('./AdminDashboard', () => ({ AdminDashboard: () => <p>conteúdo dashboard</p> }));
+vi.mock('./AdminDashboard', () => ({
+  AdminDashboard: ({ onOpenMonthlyReport }: { onOpenMonthlyReport?: () => void }) => (
+    <div>
+      <p>conteúdo dashboard</p>
+      <button type="button" onClick={onOpenMonthlyReport}>
+        abrir relatório
+      </button>
+    </div>
+  ),
+}));
 vi.mock('./AdminMenuManager', () => ({ AdminMenuManager: () => <p>conteúdo cardápio</p> }));
 vi.mock('./AdminNotifications', () => ({ AdminNotifications: () => <p>conteúdo avisos</p> }));
 vi.mock('./AdminUsers', () => ({ AdminUsers: () => <p>conteúdo usuários</p> }));
 vi.mock('./AdminAuditLog', () => ({ AdminAuditLog: () => <p>conteúdo logs</p> }));
 vi.mock('./AdminMonthlyReport', () => ({
-  AdminMonthlyReport: () => <p>conteúdo relatório mensal</p>,
+  AdminMonthlyReport: ({ onBack }: { onBack?: () => void }) => (
+    <div>
+      <p>conteúdo relatório mensal</p>
+      <button type="button" onClick={onBack}>
+        voltar
+      </button>
+    </div>
+  ),
 }));
 
 const ALL: AdminPermission[] = [
@@ -60,7 +76,6 @@ describe('AdminPage — abas por papel', () => {
 
     expect(tabNames()).toEqual([
       'Dashboard',
-      'Relatório mensal',
       'Histórico',
       'Denúncias',
       'Perguntas',
@@ -107,10 +122,24 @@ describe('AdminPage — abas por papel', () => {
     as('nutricionista', ['dashboard']);
     render(<AdminPage />);
 
-    // o relatório mensal vem junto com o Dashboard (mesma permissão)
-    expect(tabNames()).toEqual(['Dashboard', 'Relatório mensal']);
+    // o relatório mensal não é aba: é um botão dentro do Dashboard
+    expect(tabNames()).toEqual(['Dashboard']);
     expect(await screen.findByText('conteúdo dashboard')).toBeTruthy();
     expect(get).toHaveBeenCalledWith('/questions');
+  });
+
+  it('o botão do Dashboard abre o relatório mensal e o "voltar" retorna', async () => {
+    as('nutricionista', ['dashboard']);
+    render(<AdminPage />);
+
+    (await screen.findByRole('button', { name: 'abrir relatório' })).click();
+    expect(await screen.findByText('conteúdo relatório mensal')).toBeTruthy();
+    // a aba Dashboard continua marcada enquanto o relatório está aberto
+    expect(screen.getByRole('button', { name: /Dashboard/ }).getAttribute('aria-pressed')).toBe(
+      'true'
+    );
+    screen.getByRole('button', { name: 'voltar' }).click();
+    expect(await screen.findByText('conteúdo dashboard')).toBeTruthy();
   });
 
   it('nutricionista sem nenhuma aba vê o aviso para pedir liberação', () => {

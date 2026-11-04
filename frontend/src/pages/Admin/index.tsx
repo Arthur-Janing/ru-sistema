@@ -54,10 +54,10 @@ type AdminTab =
 // abas que não dependem das perguntas da avaliação (não esperam carregá-las)
 const STANDALONE_TABS: AdminTab[] = ['relatorio', 'cardapio', 'avisos', 'usuarios', 'logs'];
 
+// 'relatorio' não é aba: é uma tela do Dashboard (RF10 — o mês numa página
+// para a CIAE), aberta pelo botão "Relatório mensal" ou pelo aviso do mês
 const TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  // RF10 — o mês numa página para a CIAE (mesma permissão do Dashboard)
-  { id: 'relatorio', label: 'Relatório mensal', icon: FileText },
   { id: 'historico', label: 'Histórico', icon: History },
   // RF08 — gestão das denúncias (CRM: quadro, responsável, prazo, histórico)
   { id: 'denuncias', label: 'Denúncias', icon: ShieldAlert },
@@ -100,22 +100,28 @@ export function AdminPage() {
       ? isAdmin
       : id === 'logs'
         ? isSuperAdmin
-        : permissions.includes(id === 'relatorio' ? 'dashboard' : id)
+        : permissions.includes(id as AdminPermission)
   );
+  // o relatório mensal vem com o Dashboard (mesma permissão)
+  const canSeeMonthlyReport = permissions.includes('dashboard');
   // RF10 — nos primeiros dias do mês, avisa que o relatório do mês fechado
   // está pronto (até abrir ou dispensar, neste navegador)
   const today = todayISO();
   const [reportNotice, setReportNotice] = useState(() => shouldShowReportNotice(today));
-  const showReportNotice = reportNotice && visibleTabs.some((t) => t.id === 'relatorio');
+  const showReportNotice = reportNotice && canSeeMonthlyReport;
   function dismissReportNotice(open: boolean) {
     markReportNoticeSeen(today);
     setReportNotice(false);
     if (open) setSelectedTab('relatorio');
   }
   // aba escolhida, ou a primeira liberada se ela sumiu/nunca esteve liberada
-  const tab = visibleTabs.some((t) => t.id === selectedTab)
-    ? selectedTab
-    : (visibleTabs[0]?.id ?? null);
+  const tab =
+    (selectedTab === 'relatorio' && canSeeMonthlyReport) ||
+    visibleTabs.some((t) => t.id === selectedTab)
+      ? selectedTab
+      : (visibleTabs[0]?.id ?? null);
+  // no relatório mensal, a aba Dashboard continua marcada
+  const activeTab = tab === 'relatorio' ? 'dashboard' : tab;
   const needsQuestions = hasPanelAccess && QUESTION_TABS.some((p) => permissions.includes(p));
 
   useEffect(() => {
@@ -224,7 +230,7 @@ export function AdminPage() {
             key={id}
             type="button"
             onClick={() => setSelectedTab(id)}
-            aria-pressed={tab === id}
+            aria-pressed={activeTab === id}
             className="admin-tabs__tab"
           >
             <Icon size={18} aria-hidden="true" /> {label}
@@ -288,6 +294,7 @@ export function AdminPage() {
           onOpenReports={
             permissions.includes('denuncias') ? () => setSelectedTab('denuncias') : undefined
           }
+          onOpenMonthlyReport={() => setSelectedTab('relatorio')}
         />
       )}
       {questions && tab === 'historico' && (
@@ -313,7 +320,7 @@ export function AdminPage() {
           <AdminCommentThemes />
         </div>
       )}
-      {tab === 'relatorio' && <AdminMonthlyReport />}
+      {tab === 'relatorio' && <AdminMonthlyReport onBack={() => setSelectedTab('dashboard')} />}
       {tab === 'cardapio' && <AdminMenuManager />}
       {tab === 'avisos' && (
         <div className="stack">
