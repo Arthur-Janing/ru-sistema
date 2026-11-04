@@ -10,6 +10,7 @@ import { notificationsRouter } from './routes/notifications';
 import { auditLogRouter } from './routes/audit-log';
 import { productionRouter } from './routes/production';
 import { commentThemesRouter } from './routes/comment-themes';
+import { dishesRouter } from './routes/dishes';
 import { securityHeaders } from './middleware/securityHeaders';
 
 const app = express();
@@ -58,6 +59,7 @@ app.use('/notifications', notificationsRouter);
 app.use('/audit-log', auditLogRouter);
 app.use('/production', productionRouter);
 app.use('/comment-themes', commentThemesRouter);
+app.use('/dishes', dishesRouter);
 
 // Rota inexistente: JSON como o resto da API, não a página HTML padrão.
 app.use((_req, res) => {
