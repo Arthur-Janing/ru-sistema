@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { TriangleAlert, Trash2, UtensilsCrossed } from 'lucide-react';
 import { ConfirmDialog } from '../../components/Dialog';
 import { MealIcon } from '../../components/MealIcon';
+import { useDishes } from '../../hooks/useDishes';
 import { api, ApiError } from '../../lib/api';
 import { addDays } from '../../lib/evaluation';
 import { MAX_FIXED_ITEMS, parseFixedItemsText } from '../../lib/fixedItems';
@@ -15,9 +16,11 @@ import {
   type NutritionFormFields,
 } from '../../lib/nutrition';
 import type { DishFlags, GarnishFlags, Meal, MenuEntry, MenuSettings } from '../../types';
+import { AdminDishes } from './AdminDishes';
 import { AdminMenuProduction } from './AdminMenuProduction';
 import { AdminMenuSettings } from './AdminMenuSettings';
 import { AdminMenuWeek } from './AdminMenuWeek';
+import { DishPicker } from './DishPicker';
 import { FixedItemsField } from './FixedItemsField';
 
 const emptyForm = {
@@ -47,11 +50,12 @@ const NUTRITION_AMOUNT_INPUTS: {
   { key: 'gorduras', label: 'Gorduras (g)' },
 ];
 
-type Mode = 'uma' | 'semana' | 'producao' | 'config';
+type Mode = 'uma' | 'semana' | 'pratos' | 'producao' | 'config';
 
 const MODE_OPTIONS: { value: Mode; label: string }[] = [
   { value: 'uma', label: 'Uma refeição' },
   { value: 'semana', label: 'Semana inteira' },
+  { value: 'pratos', label: 'Pratos' },
   { value: 'producao', label: 'Produção e resto' },
   { value: 'config', label: 'Configurações' },
 ];
@@ -96,9 +100,10 @@ export function FlagFields({
 // RF01 Cadastro de Cardápio / RF02 Atualização de Cardápio.
 // POST /menu faz upsert por (date, meal), então o mesmo formulário serve
 // tanto para cadastrar quanto para atualizar uma entrada existente. O modo
-// "Semana inteira" (AdminMenuWeek) cadastra os 7 dias de uma vez e
-// "Configurações" (AdminMenuSettings) cuida dos itens fixos, da
-// nutricionista e do aviso.
+// "Semana inteira" (AdminMenuWeek) cadastra os 7 dias de uma vez, "Pratos"
+// (AdminDishes) cuida do catálogo em que os campos escolhem o prato e
+// "Configurações" (AdminMenuSettings), dos itens fixos, da nutricionista e
+// do aviso.
 export function AdminMenuManager() {
   const [mode, setMode] = useState<Mode>('uma');
   const [entries, setEntries] = useState<MenuEntry[]>([]);
@@ -115,6 +120,9 @@ export function AdminMenuManager() {
   // lista padrão de itens fixos ("Configurações"), que preenche o campo
   // "Ajustar itens fixos"; [] enquanto não carrega ou se a API falhar
   const [defaultFixedItems, setDefaultFixedItems] = useState<string[]>([]);
+  // catálogo de pratos (sql/028): as listas de escolha dos campos
+  const { dishes, setDishes, reload: reloadDishes } = useDishes();
+  const fixedCatalog = dishes.filter((d) => d.category === 'fixo' && d.active).map((d) => d.name);
 
   async function loadEntries() {
     setLoading(true);
@@ -208,7 +216,8 @@ export function AdminMenuManager() {
         alsoDinner ? 'Cardápio salvo para almoço e jantar.' : 'Cardápio salvo com sucesso.'
       );
       setForm((f) => ({ ...emptyForm, date: f.date, meal: f.meal }));
-      await loadEntries();
+      // pratos novos digitados entraram no catálogo (backend)
+      await Promise.all([loadEntries(), reloadDishes()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Não foi possível salvar o cardápio.');
     } finally {
@@ -242,9 +251,9 @@ export function AdminMenuManager() {
   }
 
   const modeSwitch = (
-    <div className="field" style={{ maxWidth: 480 }}>
+    <div className="field" style={{ maxWidth: 720 }}>
       <label id="menu-mode-label">Como cadastrar</label>
-      <div className="segmented" role="group" aria-labelledby="menu-mode-label">
+      <div className="segmented segmented--wrap" role="group" aria-labelledby="menu-mode-label">
         {MODE_OPTIONS.map(({ value, label }) => (
           <button
             key={value}
@@ -263,7 +272,22 @@ export function AdminMenuManager() {
     return (
       <div className="stack">
         {modeSwitch}
-        <AdminMenuWeek onSaved={loadEntries} />
+        <AdminMenuWeek
+          dishes={dishes}
+          onSaved={() => {
+            loadEntries();
+            reloadDishes();
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (mode === 'pratos') {
+    return (
+      <div className="stack">
+        {modeSwitch}
+        <AdminDishes dishes={dishes} onDishesChange={setDishes} />
       </div>
     );
   }
@@ -337,11 +361,20 @@ export function AdminMenuManager() {
 
           <div className="field">
             <label htmlFor="menu-form-main">Prato principal</label>
-            <input
+            <DishPicker
               id="menu-form-main"
-              className="input"
+              category="carne"
+              dishes={dishes}
+              placeholder="Escolha da lista ou digite um prato novo"
               value={form.mainDish}
-              onChange={(e) => setForm((f) => ({ ...f, mainDish: e.target.value }))}
+              onChange={(mainDish) => setForm((f) => ({ ...f, mainDish }))}
+              onPick={(dish) =>
+                setForm((f) => ({
+                  ...f,
+                  mainDish: dish.name,
+                  mainFlags: { lactose: dish.lactose, gluten: dish.gluten },
+                }))
+              }
             />
             <FlagFields
               idPrefix="menu-form-main-flags"
@@ -352,12 +385,24 @@ export function AdminMenuManager() {
 
           <div className="field">
             <label htmlFor="menu-form-garnish">Guarnição</label>
-            <input
+            <DishPicker
               id="menu-form-garnish"
-              className="input"
+              category="guarnicao"
+              dishes={dishes}
               placeholder="Ex.: macarrão ao molho pesto"
               value={form.garnish}
-              onChange={(e) => setForm((f) => ({ ...f, garnish: e.target.value }))}
+              onChange={(garnish) => setForm((f) => ({ ...f, garnish }))}
+              onPick={(dish) =>
+                setForm((f) => ({
+                  ...f,
+                  garnish: dish.name,
+                  garnishFlags: {
+                    lactose: dish.lactose,
+                    gluten: dish.gluten,
+                    animal_origin: dish.animal_origin,
+                  },
+                }))
+              }
             />
             {form.garnish.trim() !== '' && (
               <FlagFields
@@ -374,21 +419,23 @@ export function AdminMenuManager() {
           <div className="grid-2">
             <div className="field">
               <label htmlFor="menu-form-salads">Saladas</label>
-              <input
+              <DishPicker
                 id="menu-form-salads"
-                className="input"
+                category="salada"
+                dishes={dishes}
                 placeholder="Ex.: 2 opções"
                 value={form.salads}
-                onChange={(e) => setForm((f) => ({ ...f, salads: e.target.value }))}
+                onChange={(salads) => setForm((f) => ({ ...f, salads }))}
               />
             </div>
             <div className="field">
               <label htmlFor="menu-form-dessert">Sobremesa</label>
-              <input
+              <DishPicker
                 id="menu-form-dessert"
-                className="input"
+                category="sobremesa"
+                dishes={dishes}
                 value={form.dessert}
-                onChange={(e) => setForm((f) => ({ ...f, dessert: e.target.value }))}
+                onChange={(dessert) => setForm((f) => ({ ...f, dessert }))}
               />
             </div>
           </div>
@@ -412,6 +459,7 @@ export function AdminMenuManager() {
             label={`${MEAL_LABELS[form.meal]} de ${formatDatePtBr(form.date)}`}
             value={form.fixedItems}
             defaultItems={defaultFixedItems}
+            catalogItems={fixedCatalog}
             onChange={(fixedItems) => setForm((f) => ({ ...f, fixedItems }))}
           />
 
