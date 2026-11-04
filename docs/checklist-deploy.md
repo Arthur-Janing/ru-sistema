@@ -66,6 +66,12 @@ Depois de aplicada: 114 pratos (52 carne, 33 guarnição, 9 saladas, 16
 sobremesas, 4 fixos — os dos quadros de 28/09 a 08/11 mais os que já estavam
 em `menu_entries`), `dish_name_key` e `dishes` sem acesso para `anon`.
 
+A 030 (`dish_usage`, vezes de cada prato no cardápio) foi aplicada pelo MCP
+em 04/11/2026, **antes** do deploy do código. O corpo rodou antes como
+consulta só de leitura em produção (252 refeições; todo nome usado casou com
+o catálogo); depois de aplicada, os mesmos totais por seção, e `anon` e
+`authenticated` sem execute.
+
 ## 2. Deploy do backend na Vercel
 
 Ver o raciocínio completo em
