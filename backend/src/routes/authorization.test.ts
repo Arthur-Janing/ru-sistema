@@ -2373,6 +2373,68 @@ describe('catálogo de pratos (RF01/RF02, sql/029)', () => {
     );
   });
 
+  it('GET /dishes traz quantas vezes cada prato saiu no cardápio (sql/030)', async () => {
+    authenticateAs('nutricionista', ['cardapio']);
+    const row = (id: string, category: string, name: string, name_key: string) => ({
+      id,
+      category,
+      name,
+      name_key,
+      lactose: false,
+      gluten: false,
+      animal_origin: false,
+      active: true,
+      updated_at: '2026-11-04T12:00:00Z',
+    });
+    mocks.list.mockReturnValueOnce({
+      data: [
+        row('p-1', 'carne', 'Frango xadrez', 'frango xadrez'),
+        row('p-2', 'carne', 'Toscana assada', 'toscana assada'),
+        row('p-3', 'fixo', 'Feijão', 'feijao'),
+      ],
+      error: null,
+    });
+    mocks.rpc.mockImplementation((fn: string) =>
+      Promise.resolve(
+        fn === 'dish_usage'
+          ? {
+              data: [
+                { dish_category: 'carne', dish_key: 'frango xadrez', uses: 12 },
+                // mesma chave em outra seção não conta para a carne
+                { dish_category: 'guarnicao', dish_key: 'toscana assada', uses: 9 },
+                { dish_category: 'fixo', dish_key: 'feijao', uses: 168 },
+              ],
+              error: null,
+            }
+          : { data: null, error: null }
+      )
+    );
+
+    const res = await call('get', '/dishes').set('Authorization', 'Bearer token-valido');
+
+    expect(res.status).toBe(200);
+    expect(res.body.map((d: { id: string; uses: number }) => [d.id, d.uses])).toEqual([
+      ['p-1', 12],
+      ['p-2', 0],
+      ['p-3', 168],
+    ]);
+    expect(res.body[0]).not.toHaveProperty('name_key');
+  });
+
+  it('GET /dishes sai mesmo se a contagem de uso falhar (todos com 0)', async () => {
+    authenticateAs('admin');
+    mocks.list.mockReturnValueOnce({
+      data: [{ id: 'p-1', category: 'carne', name: 'Frango xadrez', name_key: 'frango xadrez' }],
+      error: null,
+    });
+    mocks.rpc.mockResolvedValue({ data: null, error: { message: 'function does not exist' } });
+
+    const res = await call('get', '/dishes').set('Authorization', 'Bearer token-valido');
+
+    expect(res.status).toBe(200);
+    expect(res.body[0].uses).toBe(0);
+  });
+
   it('PATCH /dishes/:id exige algo para alterar', async () => {
     authenticateAs('admin');
     const res = await call('patch', '/dishes/prato-1')

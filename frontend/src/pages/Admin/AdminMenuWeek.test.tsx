@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatDatePtBr, todayISO, weekRange } from '../../lib/dates';
@@ -238,15 +238,20 @@ describe('AdminMenuWeek', () => {
     await user.click(screen.getByLabelText(mirrorOf(monday)));
 
     const label = `Almoço de ${mondayLabel}`;
-    // o botão só aparece com prato preenchido
-    expect(screen.queryByRole('button', { name: `Ajustar itens fixos — ${label}` })).toBeNull();
+    // os itens fixos aparecem ao escolher o prato, já marcados com a lista padrão
+    expect(screen.queryByRole('group', { name: `Itens fixos — ${label}` })).toBeNull();
     await user.type(screen.getByLabelText(`Prato principal — ${label}`), 'Sopa');
-    await user.click(await screen.findByRole('button', { name: `Ajustar itens fixos — ${label}` }));
+    await user.click(await screen.findByRole('button', { name: `Mudar itens fixos — ${label}` }));
+    const group = await screen.findByRole('group', { name: `Itens fixos — ${label}` });
+    expect(
+      within(group)
+        .getAllByRole('button', { pressed: true })
+        .map((b) => b.textContent)
+    ).toEqual(['Arroz branco', 'Feijão']);
 
-    const field = screen.getByLabelText(`Itens fixos — ${label}`) as HTMLTextAreaElement;
-    expect(field.value).toBe('Arroz branco\nFeijão');
-    await user.clear(field);
-    await user.type(field, 'Feijão preto');
+    await user.click(within(group).getByRole('button', { name: 'Arroz branco' }));
+    await user.click(within(group).getByRole('button', { name: 'Feijão' }));
+    await user.type(screen.getByLabelText(`Outro item fixo — ${label}`), 'Feijão preto{enter}');
     await user.click(screen.getByRole('button', { name: 'Salvar semana' }));
 
     expect(post).toHaveBeenCalledTimes(1);
@@ -260,14 +265,26 @@ describe('AdminMenuWeek', () => {
     expect(await screen.findByText('1 refeição salva.')).toBeTruthy();
   });
 
-  it('refeição já com itens fixos próprios aparece com o campo preenchido e "Voltar ao padrão" limpa', async () => {
-    get.mockResolvedValue([entry({ fixed_items: ['Feijão preto'] })]);
+  it('refeição já com itens fixos próprios aparece com eles marcados e "Voltar ao padrão" volta à lista padrão', async () => {
+    get.mockImplementation(async (path: string) =>
+      path.startsWith('/menu/settings')
+        ? { fixedItems: ['Arroz branco', 'Feijão'], nutritionist: '', notice: '' }
+        : path.startsWith('/menu?')
+          ? [entry({ fixed_items: ['Feijão preto'] })]
+          : []
+    );
     const user = userEvent.setup();
     render(<AdminMenuWeek />);
 
     const label = `Almoço de ${mondayLabel}`;
-    const field = (await screen.findByLabelText(`Itens fixos — ${label}`)) as HTMLTextAreaElement;
-    expect(field.value).toBe('Feijão preto');
+    await user.click(await screen.findByRole('button', { name: `Mudar itens fixos — ${label}` }));
+    const group = await screen.findByRole('group', { name: `Itens fixos — ${label}` });
+    await within(group).findByRole('button', { name: 'Arroz branco', pressed: false });
+    expect(
+      within(group)
+        .getAllByRole('button', { pressed: true })
+        .map((b) => b.textContent)
+    ).toEqual(['Feijão preto']);
     // com "jantar igual ao almoço" o jantar (não cadastrado) já contaria como alterado
     await user.click(screen.getByLabelText(mirrorOf(monday)));
     expect(screen.getByText('Nenhuma alteração para salvar.')).toBeTruthy();
@@ -276,7 +293,11 @@ describe('AdminMenuWeek', () => {
       screen.getByRole('button', { name: `Voltar aos itens fixos padrão — ${label}` })
     );
 
-    expect(screen.queryByLabelText(`Itens fixos — ${label}`)).toBeNull();
+    expect(
+      within(group)
+        .getAllByRole('button', { pressed: true })
+        .map((b) => b.textContent)
+    ).toEqual(['Arroz branco', 'Feijão']);
     expect(screen.getByText('1 refeição alterada.')).toBeTruthy();
   });
 

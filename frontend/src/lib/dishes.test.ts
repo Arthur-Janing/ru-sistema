@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Dish } from '../types';
-import { categoryFlags, findDish, normalizeDishName, searchDishes } from './dishes';
+import {
+  activeNamesByUse,
+  categoryFlags,
+  findDish,
+  normalizeDishName,
+  searchDishes,
+  usesLabel,
+} from './dishes';
 
 function dish(name: string, overrides: Partial<Dish> = {}): Dish {
   return {
@@ -53,13 +60,39 @@ describe('catálogo de pratos', () => {
     ]);
   });
 
-  it('sem texto lista a seção inteira em ordem alfabética', () => {
+  it('sem uso registrado, a seção inteira em ordem alfabética', () => {
     expect(searchDishes(CATALOG, 'carne', '  ').map((d) => d.name)).toEqual([
       'Almôndegas ao molho pomodoro',
       'Filé de frango grelhado ao molho branco',
       'Frango assado c/ ervas',
       'Frango xadrez',
     ]);
+  });
+
+  it('os mais usados no cardápio vêm primeiro (empate em ordem alfabética)', () => {
+    const used = CATALOG.map((d) =>
+      d.name === 'Frango xadrez'
+        ? { ...d, uses: 12 }
+        : d.name === 'Filé de frango grelhado ao molho branco'
+          ? { ...d, uses: 3 }
+          : d
+    );
+    expect(searchDishes(used, 'carne', '').map((d) => d.name)).toEqual([
+      'Frango xadrez',
+      'Filé de frango grelhado ao molho branco',
+      'Almôndegas ao molho pomodoro',
+      'Frango assado c/ ervas',
+    ]);
+    // com texto: primeiro quem começa por ele, e dentro do grupo, o mais usado
+    expect(searchDishes(used, 'carne', 'frango').map((d) => d.name)).toEqual([
+      'Frango xadrez',
+      'Frango assado c/ ervas',
+      'Filé de frango grelhado ao molho branco',
+    ]);
+    expect(activeNamesByUse(used, 'carne')[0]).toBe('Frango xadrez');
+    expect(usesLabel(12)).toBe('12 vezes no cardápio');
+    expect(usesLabel(1)).toBe('1 vez no cardápio');
+    expect(usesLabel(0)).toBeNull();
   });
 
   it('acha o prato pelo nome exato, ignorando acento e maiúsculas', () => {

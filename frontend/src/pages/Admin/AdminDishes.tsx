@@ -8,6 +8,7 @@ import {
   DISH_CATEGORY_LABELS,
   maxNameLength,
   normalizeDishName,
+  usesLabel,
 } from '../../lib/dishes';
 import type { Dish, DishCategory } from '../../types';
 
@@ -103,7 +104,10 @@ export function AdminDishes({ dishes, onDishesChange }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   function replace(dish: Dish) {
-    onDishesChange((current) => current.map((d) => (d.id === dish.id ? dish : d)));
+    // POST/PATCH não trazem a contagem de uso (só GET /dishes): mantém a que já tinha
+    onDishesChange((current) =>
+      current.map((d) => (d.id === dish.id ? { ...dish, uses: d.uses } : d))
+    );
   }
 
   async function handleCreate(e: FormEvent) {
@@ -127,7 +131,9 @@ export function AdminDishes({ dishes, onDishesChange }: Props) {
       // reativa em vez de recusar): troca a linha em vez de duplicar
       const existed = dishes.some((d) => d.id === dish.id);
       onDishesChange((current) =>
-        existed ? current.map((d) => (d.id === dish.id ? dish : d)) : [...current, dish]
+        existed
+          ? current.map((d) => (d.id === dish.id ? { ...dish, uses: d.uses } : d))
+          : [...current, dish]
       );
       setName('');
       setFlags(NO_FLAGS);
@@ -375,6 +381,9 @@ export function AdminDishes({ dishes, onDishesChange }: Props) {
                                 </span>
                               )}
                               {!dish.active && <span className="badge">Desativado</span>}
+                              {usesLabel(dish.uses) && (
+                                <span className="dish-row__uses">{usesLabel(dish.uses)}</span>
+                              )}
                             </div>
                             <div className="dish-row__actions">
                               <button
