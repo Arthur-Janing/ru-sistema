@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import * as dishesService from '../services/dishes.service';
 import * as menuService from '../services/menu.service';
 import { CreateMenuEntryInput, MenuSettings } from '../types/menu';
 import { handleServiceError } from '../utils/service-error';
@@ -155,7 +156,10 @@ export async function updateSettings(req: Request, res: Response) {
   };
 
   try {
-    return res.json(await menuService.updateMenuSettings(settings));
+    const saved = await menuService.updateMenuSettings(settings);
+    // item fixo novo entra no catálogo de pratos (sql/028)
+    await dishesService.registerDishes(dishesService.dishesOfMenu([], saved.fixedItems));
+    return res.json(saved);
   } catch (err) {
     return handleServiceError(res, err);
   }
@@ -172,6 +176,8 @@ export async function create(req: Request, res: Response) {
 
   try {
     const entry = await menuService.upsertMenuEntry(parsed.value, req.user!.id);
+    // prato digitado que não estava no catálogo passa a aparecer na lista
+    await dishesService.registerDishes(dishesService.dishesOfMenu([parsed.value]));
     return res.status(201).json(entry);
   } catch (err) {
     return handleServiceError(res, err);
@@ -217,6 +223,7 @@ export async function createMany(req: Request, res: Response) {
 
   try {
     const saved = await menuService.upsertMenuEntries(inputs, req.user!.id);
+    await dishesService.registerDishes(dishesService.dishesOfMenu(inputs));
     return res.status(201).json(saved);
   } catch (err) {
     return handleServiceError(res, err);

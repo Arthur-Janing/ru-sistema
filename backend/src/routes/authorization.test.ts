@@ -47,6 +47,7 @@ const mocks = vi.hoisted(() => {
     // conferido por aqui
     insert: vi.fn(),
     update: vi.fn(),
+    upsert: vi.fn(),
   };
 });
 
@@ -67,7 +68,6 @@ vi.mock('../lib/supabase', () => {
       'not',
       'neq',
       'lt',
-      'upsert',
       'delete',
     ]) {
       builder[method] = () => builder;
@@ -79,6 +79,10 @@ vi.mock('../lib/supabase', () => {
     };
     builder.update = (payload: unknown) => {
       mocks.update(table, payload);
+      return builder;
+    };
+    builder.upsert = (payload: unknown, options?: unknown) => {
+      mocks.upsert(table, payload, options);
       return builder;
     };
     builder.single = () => mocks.single();
@@ -297,6 +301,14 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
     okStatus: 201,
   },
   { method: 'patch', path: '/comment-themes/t-9', body: { active: false }, okStatus: 200 },
+  { method: 'get', path: '/dishes', okStatus: 200 },
+  {
+    method: 'post',
+    path: '/dishes',
+    body: { category: 'carne', name: 'Frango xadrez' },
+    okStatus: 201,
+  },
+  { method: 'patch', path: '/dishes/prato-1', body: { active: false }, okStatus: 200 },
 ];
 
 // RF12 — aba do painel que libera cada rota para a nutricionista (qualquer
@@ -341,6 +353,9 @@ const routePermissions: Record<string, AdminPermission[] | 'admin'> = {
   'get /comment-themes/report': ['dashboard'],
   'post /comment-themes': ['perguntas'],
   'patch /comment-themes/t-9': ['perguntas'],
+  'get /dishes': ['cardapio'],
+  'post /dishes': ['cardapio'],
+  'patch /dishes/prato-1': ['cardapio'],
 };
 
 const permissionOf = (route: (typeof adminRoutes)[number]) =>
@@ -364,6 +379,7 @@ beforeEach(() => {
   mocks.list.mockReturnValue({ data: [], error: null });
   mocks.insert.mockReset();
   mocks.update.mockReset();
+  mocks.upsert.mockReset();
   mocks.rpc.mockReset();
   // nome diferente por chamada: check_and_increment_daily_limit (RF14, limite
   // diário por aparelho e teto por IP) decide passo a passo antes de
@@ -2286,5 +2302,115 @@ describe('indicadores das perguntas', () => {
       name: 'Limpeza das mesas',
       position: 20,
     });
+  });
+});
+
+describe('catálogo de pratos (RF01/RF02, sql/028)', () => {
+  it.each([
+    [{ name: 'Frango xadrez' }, /category/],
+    [{ category: 'bebida', name: 'Suco' }, /category/],
+    [{ category: 'carne', name: 'x' }, /name/],
+    [{ category: 'carne', name: 42 }, /name/],
+    [{ category: 'fixo', name: 'a'.repeat(61) }, /name deve ter de 2 a 60/],
+    [{ category: 'carne', name: 'Frango xadrez', lactose: 'sim' }, /lactose/],
+  ])('POST /dishes recusa %j', async (body, message) => {
+    authenticateAs('admin');
+    const res = await call('post', '/dishes')
+      .set('Authorization', 'Bearer token-valido')
+      .send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(message);
+    expect(mocks.insert).not.toHaveBeenCalledWith('dishes', expect.anything());
+  });
+
+  it('POST /dishes apara o nome e grava as marcações no formato da tabela', async () => {
+    authenticateAs('admin');
+    const res = await call('post', '/dishes')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ category: 'guarnicao', name: '  Farofa   c/ banana ', animalOrigin: true });
+    expect(res.status).toBe(201);
+    expect(mocks.insert).toHaveBeenCalledWith('dishes', {
+      category: 'guarnicao',
+      name: 'Farofa c/ banana',
+      animal_origin: true,
+    });
+  });
+
+  it('POST /dishes devolve 409 quando o prato já existe na seção', async () => {
+    authenticateAs('admin');
+    // 1ª leitura: perfil do requireAuth; 2ª: o insert recusado pelo unique
+    mocks.single
+      .mockResolvedValueOnce({
+        data: { name: 'Fulano', role: 'admin', permissions: [], is_super_admin: false },
+        error: null,
+      })
+      .mockResolvedValueOnce({ data: null, error: { code: '23505' } });
+    const res = await call('post', '/dishes')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ category: 'carne', name: 'Frango xadrez' });
+    expect(res.status).toBe(409);
+  });
+
+  it('PATCH /dishes/:id exige algo para alterar', async () => {
+    authenticateAs('admin');
+    const res = await call('patch', '/dishes/prato-1')
+      .set('Authorization', 'Bearer token-valido')
+      .send({});
+    expect(res.status).toBe(400);
+  });
+
+  it('salvar o cardápio cadastra no catálogo os pratos novos, sem sobrescrever os que existem', async () => {
+    authenticateAs('nutricionista', ['cardapio']);
+    const entry = {
+      date: '2026-11-09',
+      meal: 'almoco',
+      mainDish: 'Frango  xadrez',
+      garnish: 'Polenta tradicional',
+      salads: '2 opções',
+      itemFlags: {
+        main_dish: { lactose: false, gluten: true },
+        garnish: { lactose: false, gluten: false, animal_origin: false },
+      },
+      fixedItems: ['Arroz branco', 'Feijão preto'],
+    };
+    const res = await call('post', '/menu/bulk')
+      .set('Authorization', 'Bearer token-valido')
+      // almoço + jantar igual: o mesmo prato duas vezes vira uma linha só
+      .send({ entries: [entry, { ...entry, meal: 'jantar' }] });
+    expect(res.status).toBe(201);
+
+    const call_ = mocks.upsert.mock.calls.find(([table]) => table === 'dishes');
+    expect(call_?.[2]).toEqual({ onConflict: 'category,name_key', ignoreDuplicates: true });
+    expect(call_?.[1]).toEqual([
+      {
+        category: 'carne',
+        name: 'Frango xadrez',
+        lactose: false,
+        gluten: true,
+        animal_origin: false,
+      },
+      {
+        category: 'guarnicao',
+        name: 'Polenta tradicional',
+        lactose: false,
+        gluten: false,
+        animal_origin: false,
+      },
+      { category: 'salada', name: '2 opções', lactose: false, gluten: false, animal_origin: false },
+      {
+        category: 'fixo',
+        name: 'Arroz branco',
+        lactose: false,
+        gluten: false,
+        animal_origin: false,
+      },
+      {
+        category: 'fixo',
+        name: 'Feijão preto',
+        lactose: false,
+        gluten: false,
+        animal_origin: false,
+      },
+    ]);
   });
 });

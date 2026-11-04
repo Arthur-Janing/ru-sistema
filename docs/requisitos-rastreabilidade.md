@@ -32,6 +32,18 @@ Caminhos completos dos arquivos de backend citados acima:
 método HTTP + path ao controller correspondente, sem lógica de negócio —
 ver [arquitetura.md](arquitetura.md).
 
+**Catálogo de pratos (RF01/RF02):** quem preenche o cardápio escolhe o
+prato numa lista em vez de digitar (`DishPicker` nos campos de "Uma refeição"
+e "Semana inteira"; itens fixos marcados com um toque). O catálogo fica em
+`dishes` (`backend/sql/028_create_dishes.sql`), separado nas seções do quadro
+do RU (fixo, carne, guarnição, saladas, sobremesa) e com o sim/não de
+lácteos, glúten e origem animal que o formulário preenche ao escolher o
+prato. Gerenciado em Admin → Cardápio → Pratos (`AdminDishes`,
+`GET/POST/PATCH /dishes`, aba Cardápio). Prato digitado que não estava na
+lista entra sozinho ao salvar o cardápio (`dishes.service.ts`,
+`registerDishes`). `menu_entries` continua guardando o texto, então
+renomear ou desativar um prato não muda cardápio já publicado.
+
 **Informação nutricional (RF01/RF02/RF03, campo opcional):** o admin pode
 informar calorias, proteínas, carboidratos, gorduras e alérgenos ao
 cadastrar/atualizar uma refeição (`AdminMenuManager`, seção "Informação

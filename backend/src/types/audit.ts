@@ -13,6 +13,9 @@ export const AUDIT_ACTIONS = [
   'cardapio_lote_salvo',
   'cardapio_removido',
   'cardapio_config_alterada',
+  // catálogo de pratos (sql/028)
+  'prato_criado',
+  'prato_alterado',
   // refeições servidas e resto-ingesta (sql/026)
   'producao_registrada',
   // perguntas e motivos
