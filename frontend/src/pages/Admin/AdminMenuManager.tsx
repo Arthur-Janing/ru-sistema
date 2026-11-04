@@ -451,7 +451,7 @@ export function AdminMenuManager() {
             />
             <span className="field__hint">
               Os itens fixos (arroz, feijão, proteína vegetal…) já vêm marcados com a lista de
-              “Configurações”. Se nesta refeição a lista for diferente, ajuste abaixo.
+              “Configurações”. Se nesta refeição a lista for diferente, abra pela seta abaixo.
             </span>
           </div>
 

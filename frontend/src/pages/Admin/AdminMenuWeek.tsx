@@ -351,8 +351,8 @@ export function AdminMenuWeek({ onSaved, dishes = [] }: Props) {
         “Jantar igual ao almoço” grava o jantar como cópia do almoço — o interruptor de cima vale
         para a semana toda e o de cada dia só para aquele dia; desligue no dia em que o jantar for
         diferente. Só o que você alterar é enviado. Ao escolher o prato, os itens fixos aparecem já
-        marcados com a lista de “Configurações” — desmarque ou acrescente quando a refeição for
-        diferente; a informação nutricional fica em “Uma refeição”.
+        marcados com a lista de “Configurações” — abra pela seta para desmarcar ou acrescentar
+        quando a refeição for diferente; a informação nutricional fica em “Uma refeição”.
       </p>
 
       {loading ? (
