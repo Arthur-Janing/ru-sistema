@@ -84,8 +84,7 @@ begin
 end;
 $$;
 
-drop trigger if exists questions_sync_dimension on public.questions;
-create trigger questions_sync_dimension
+create or replace trigger questions_sync_dimension
   before insert or update of indicator_id, dimension on public.questions
   for each row execute function public.questions_sync_dimension();
 
@@ -104,8 +103,7 @@ begin
 end;
 $$;
 
-drop trigger if exists question_indicators_sync_name on public.question_indicators;
-create trigger question_indicators_sync_name
+create or replace trigger question_indicators_sync_name
   after update of name on public.question_indicators
   for each row
   when (old.name is distinct from new.name)
