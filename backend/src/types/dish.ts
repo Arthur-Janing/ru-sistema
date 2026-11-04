@@ -16,6 +16,9 @@ export interface Dish {
   animal_origin: boolean;
   active: boolean;
   updated_at: string;
+  // vezes que o prato saiu no cardápio (sql/030) — só em GET /dishes, que
+  // ordena a lista de escolha pelos mais usados
+  uses?: number;
 }
 
 // Corpo de POST /dishes e PATCH /dishes/:id, já validado (camelCase, como
