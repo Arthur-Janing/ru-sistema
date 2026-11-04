@@ -1,4 +1,5 @@
-import { Check, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Plus, RotateCcw } from 'lucide-react';
 import { sameDishName } from '../../lib/dishes';
 import { parseFixedItemsText } from '../../lib/fixedItems';
 
@@ -62,6 +63,24 @@ export function FixedItemsCatalog({
   );
 }
 
+// mesma lista, sem olhar a ordem nem acento/maiúsculas
+function sameItems(a: string[], b: string[]) {
+  return (
+    a.length === b.length &&
+    a.every((item) => b.some((other) => sameDishName(item, other))) &&
+    b.every((item) => a.some((other) => sameDishName(item, other)))
+  );
+}
+
+/**
+ * Itens fixos da refeição, sempre preenchidos: a refeição começa com a lista
+ * padrão de Configurações já marcada, e quem preenche só desmarca ou
+ * acrescenta o que for diferente naquele dia. Os botões são os itens da
+ * seção "Fixo" do catálogo (mais usados primeiro) e os da lista que não
+ * estão no catálogo; "Outro item" acrescenta um novo (entra no catálogo ao
+ * salvar). Voltar à lista padrão (mesmos itens) volta a `null` — a refeição
+ * segue a lista de Configurações, como antes.
+ */
 export function FixedItemsField({
   id,
   label,
@@ -75,53 +94,107 @@ export function FixedItemsField({
   // nome da refeição para leitores de tela ("Almoço de 13/10")
   label: string;
   value: string | null;
-  // lista padrão (GET /menu/settings) que preenche o campo ao ajustar
+  // lista padrão (GET /menu/settings): o que vem marcado
   defaultItems: string[];
   onChange: (value: string | null) => void;
-  // na grade da semana: só o botão, sem a dica
+  // na grade da semana: dica mais curta
   compact?: boolean;
-  // nomes da seção "Fixo" do catálogo de pratos, para marcar com um toque
+  // nomes da seção "Fixo" do catálogo de pratos, mais usados primeiro
   catalogItems?: string[];
 }) {
-  if (value === null) {
-    return (
-      <button
-        type="button"
-        className="btn btn-sm"
-        onClick={() => onChange(defaultItems.join('\n'))}
-        aria-label={`Ajustar itens fixos — ${label}`}
-      >
-        <SlidersHorizontal size={14} /> Ajustar itens fixos
-      </button>
-    );
+  const [other, setOther] = useState('');
+  const custom = value !== null;
+  const current = custom ? parseFixedItemsText(value) : defaultItems;
+  const isOn = (item: string) => current.some((line) => sameDishName(line, item));
+  // catálogo (mais usados primeiro), depois a lista padrão e a desta
+  // refeição no que faltar — desmarcar nunca some com o botão
+  const chips: string[] = [];
+  for (const item of [...catalogItems, ...defaultItems, ...current]) {
+    if (!chips.some((c) => sameDishName(c, item))) chips.push(item);
+  }
+
+  function commit(list: string[]) {
+    onChange(sameItems(list, defaultItems) ? null : list.join('\n'));
+  }
+
+  function toggle(item: string) {
+    commit(isOn(item) ? current.filter((line) => !sameDishName(line, item)) : [...current, item]);
+  }
+
+  function addOther() {
+    const item = other.trim().replace(/\s+/g, ' ');
+    if (item.length < 2) return;
+    if (!isOn(item)) commit([...current, item]);
+    setOther('');
   }
 
   return (
-    <div className="field">
-      <label htmlFor={id}>Itens fixos desta refeição (um por linha)</label>
-      <textarea
-        id={id}
-        className="input"
-        rows={compact ? 3 : 4}
-        value={value}
-        aria-label={`Itens fixos — ${label}`}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <FixedItemsCatalog value={value} onChange={onChange} items={catalogItems} label={label} />
-      {!compact && (
-        <span className="muted" style={{ fontSize: '0.75rem' }}>
-          Vale só para esta refeição. Deixe vazio para não mostrar itens fixos nela.
-        </span>
-      )}
-      <button
-        type="button"
-        className="btn btn-sm"
-        style={{ alignSelf: 'flex-start' }}
-        onClick={() => onChange(null)}
-        aria-label={`Voltar aos itens fixos padrão — ${label}`}
-      >
-        <RotateCcw size={14} /> Voltar ao padrão
-      </button>
+    <div className="field fixed-items">
+      <span className="field__label" id={`${id}-label`}>
+        Itens fixos
+      </span>
+      <div className="choice-chips" role="group" aria-label={`Itens fixos — ${label}`}>
+        {chips.map((item) => {
+          const on = isOn(item);
+          return (
+            <button
+              key={item}
+              type="button"
+              className="choice-chip"
+              aria-pressed={on}
+              onClick={() => toggle(item)}
+            >
+              {on ? <Check size={13} aria-hidden="true" /> : <Plus size={13} aria-hidden="true" />}
+              {item}
+            </button>
+          );
+        })}
+      </div>
+      <div className="fixed-items__add">
+        <input
+          id={id}
+          className="input"
+          maxLength={60}
+          aria-label={`Outro item fixo — ${label}`}
+          placeholder="Outro item (ex.: Feijão preto)"
+          value={other}
+          onChange={(e) => setOther(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter acrescenta o item em vez de enviar o formulário
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              addOther();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-label={`Adicionar item fixo — ${label}`}
+          onClick={addOther}
+        >
+          <Plus size={14} /> Adicionar
+        </button>
+      </div>
+      <p className="field__hint fixed-items__hint">
+        {custom
+          ? current.length === 0
+            ? 'Sem itens fixos nesta refeição.'
+            : 'Ajustado só nesta refeição.'
+          : compact
+            ? 'Lista padrão.'
+            : 'Lista padrão de “Configurações”. Desmarque ou acrescente para mudar só nesta refeição.'}
+        {custom && (
+          <button
+            type="button"
+            className="link-button"
+            aria-label={`Voltar aos itens fixos padrão — ${label}`}
+            onClick={() => onChange(null)}
+          >
+            <RotateCcw size={13} aria-hidden="true" /> Voltar ao padrão
+          </button>
+        )}
+      </p>
     </div>
   );
 }

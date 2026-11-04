@@ -59,6 +59,8 @@ export interface Dish {
   animal_origin: boolean;
   active: boolean;
   updated_at: string;
+  // vezes que saiu no cardápio (backend/sql/030); só vem em GET /dishes
+  uses?: number;
 }
 
 // GET/PUT /menu/settings — itens servidos todo dia (padrão; cada refeição pode

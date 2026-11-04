@@ -57,20 +57,35 @@ export function findDish(dishes: Dish[], category: DishCategory, name: string): 
   return dishes.find((d) => d.category === category && normalizeDishName(d.name) === key);
 }
 
+// Mais usados no cardápio primeiro (`uses`, sql/030); empate em ordem
+// alfabética.
+export function byUse(a: Dish, b: Dish) {
+  return (b.uses ?? 0) - (a.uses ?? 0) || a.name.localeCompare(b.name, 'pt-BR');
+}
+
+// Nomes ativos de uma seção, dos mais usados para os menos (os botões de
+// itens fixos).
+export function activeNamesByUse(dishes: Dish[], category: DishCategory): string[] {
+  return dishes
+    .filter((d) => d.category === category && d.active)
+    .sort(byUse)
+    .map((d) => d.name);
+}
+
 /**
  * Pratos ativos da seção que combinam com o que foi digitado: cada palavra
  * digitada precisa aparecer no nome ("fran ervas" acha "Frango assado c/
  * ervas"). Primeiro os que começam pelo texto, depois os que têm uma palavra
- * começando por ele, depois o resto — em ordem alfabética dentro de cada
- * grupo. Sem texto, a seção inteira em ordem alfabética.
+ * começando por ele, depois o resto — e, dentro de cada grupo, os mais
+ * usados no cardápio primeiro. Sem texto, a seção inteira dos mais usados
+ * para os menos.
  */
 export function searchDishes(dishes: Dish[], category: DishCategory, query: string): Dish[] {
   const q = normalizeDishName(query);
   const terms = q.split(' ').filter(Boolean);
   const inCategory = dishes.filter((d) => d.category === category && d.active);
-  const byName = (a: Dish, b: Dish) => a.name.localeCompare(b.name, 'pt-BR');
 
-  if (terms.length === 0) return [...inCategory].sort(byName);
+  if (terms.length === 0) return [...inCategory].sort(byUse);
 
   const rank = (name: string) => {
     if (name.startsWith(q)) return 0;
@@ -81,6 +96,12 @@ export function searchDishes(dishes: Dish[], category: DishCategory, query: stri
   return inCategory
     .map((dish) => ({ dish, key: normalizeDishName(dish.name) }))
     .filter(({ key }) => terms.every((term) => key.includes(term)))
-    .sort((a, b) => rank(a.key) - rank(b.key) || byName(a.dish, b.dish))
+    .sort((a, b) => rank(a.key) - rank(b.key) || byUse(a.dish, b.dish))
     .map(({ dish }) => dish);
+}
+
+// "12 vezes no cardápio" (o que a lista mostra ao lado de cada prato).
+export function usesLabel(uses: number | undefined): string | null {
+  if (!uses) return null;
+  return uses === 1 ? '1 vez no cardápio' : `${uses} vezes no cardápio`;
 }
