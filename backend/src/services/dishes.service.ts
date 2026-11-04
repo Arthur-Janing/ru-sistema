@@ -1,0 +1,133 @@
+import { supabase } from '../lib/supabase';
+import { Dish, DishCategory, DishInput } from '../types/dish';
+import { CreateMenuEntryInput } from '../types/menu';
+import { INVALID_ID, ServiceError } from '../utils/service-error';
+import { normalizeText } from '../utils/themes';
+
+// RF01/RF02 — catálogo de pratos (sql/029): a lista em que quem preenche o
+// cardápio escolhe o prato em vez de digitar.
+
+const COLUMNS = 'id, category, name, lactose, gluten, animal_origin, active, updated_at';
+const UNIQUE_VIOLATION = '23505';
+const DUPLICATE_MESSAGE = 'Já existe um prato com esse nome nesta seção';
+
+// O catálogo inteiro (ativos e desativados): é pequeno — dezenas de pratos
+// por seção — e o painel filtra na tela.
+export async function listDishes(): Promise<Dish[]> {
+  const { data, error } = await supabase
+    .from('dishes')
+    .select(COLUMNS)
+    .order('category', { ascending: true })
+    .order('name', { ascending: true });
+
+  if (error) {
+    console.error('Erro ao listar pratos:', error);
+    throw new ServiceError(500, 'Não foi possível carregar os pratos');
+  }
+  return (data ?? []) as Dish[];
+}
+
+function toRow(input: DishInput) {
+  const row: Record<string, unknown> = {};
+  if (input.category !== undefined) row.category = input.category;
+  if (input.name !== undefined) row.name = input.name;
+  if (input.lactose !== undefined) row.lactose = input.lactose;
+  if (input.gluten !== undefined) row.gluten = input.gluten;
+  if (input.animalOrigin !== undefined) row.animal_origin = input.animalOrigin;
+  if (input.active !== undefined) row.active = input.active;
+  return row;
+}
+
+export async function createDish(
+  input: DishInput & { category: DishCategory; name: string }
+): Promise<Dish> {
+  const { data, error } = await supabase
+    .from('dishes')
+    .insert(toRow(input))
+    .select(COLUMNS)
+    .single();
+
+  if (error || !data) {
+    if (error?.code === UNIQUE_VIOLATION) throw new ServiceError(409, DUPLICATE_MESSAGE);
+    console.error('Erro ao cadastrar prato:', error);
+    throw new ServiceError(500, 'Não foi possível cadastrar o prato');
+  }
+  return data as Dish;
+}
+
+export async function updateDish(id: string, input: DishInput): Promise<Dish> {
+  const { data, error } = await supabase
+    .from('dishes')
+    .update({ ...toRow(input), updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select(COLUMNS)
+    .maybeSingle();
+
+  if (error) {
+    if (error.code === INVALID_ID) throw new ServiceError(404, 'Prato não encontrado');
+    if (error.code === UNIQUE_VIOLATION) throw new ServiceError(409, DUPLICATE_MESSAGE);
+    console.error('Erro ao alterar prato:', error);
+    throw new ServiceError(500, 'Não foi possível alterar o prato');
+  }
+  if (!data) throw new ServiceError(404, 'Prato não encontrado');
+  return data as Dish;
+}
+
+interface NewDishRow {
+  category: DishCategory;
+  name: string;
+  lactose: boolean;
+  gluten: boolean;
+  animal_origin: boolean;
+}
+
+// Os pratos de um cardápio salvo, uma linha por (seção, nome) — repetir a
+// mesma chave no mesmo insert faria o Postgres recusar o lote.
+export function dishesOfMenu(entries: CreateMenuEntryInput[], fixedItems: string[] = []) {
+  const rows = new Map<string, NewDishRow>();
+  const add = (
+    category: DishCategory,
+    name: string | null | undefined,
+    flags: Partial<Pick<NewDishRow, 'lactose' | 'gluten' | 'animal_origin'>> = {}
+  ) => {
+    const trimmed = name?.trim().replace(/\s+/g, ' ') ?? '';
+    const key = normalizeText(trimmed);
+    if (trimmed.length < 2 || !key || rows.has(`${category}|${key}`)) return;
+    rows.set(`${category}|${key}`, {
+      category,
+      name: trimmed,
+      lactose: flags.lactose ?? false,
+      gluten: flags.gluten ?? false,
+      animal_origin: flags.animal_origin ?? false,
+    });
+  };
+
+  for (const entry of entries) {
+    add('carne', entry.mainDish, entry.itemFlags?.main_dish);
+    add('guarnicao', entry.garnish, entry.itemFlags?.garnish);
+    add('salada', entry.salads);
+    add('sobremesa', entry.dessert);
+    for (const item of entry.fixedItems ?? []) add('fixo', item);
+  }
+  for (const item of fixedItems) add('fixo', item);
+  return [...rows.values()];
+}
+
+/**
+ * Prato novo digitado no cardápio entra no catálogo, com as marcações com
+ * que foi salvo, para aparecer na lista da próxima vez. O que já está no
+ * catálogo fica como está (mesmo desativado: quem desativou não quer o
+ * prato de volta na lista). Nunca derruba o salvamento do cardápio — o
+ * cardápio já foi gravado; uma falha aqui só fica no log.
+ */
+export async function registerDishes(rows: NewDishRow[]): Promise<void> {
+  if (rows.length === 0) return;
+  try {
+    const { error } = await supabase
+      .from('dishes')
+      .upsert(rows, { onConflict: 'category,name_key', ignoreDuplicates: true });
+    if (error) console.error('Erro ao cadastrar pratos novos do cardápio:', error);
+  } catch (err) {
+    console.error('Erro ao cadastrar pratos novos do cardápio:', err);
+  }
+}

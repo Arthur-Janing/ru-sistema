@@ -251,4 +251,44 @@ describe('AdminMenuManager — itens fixos desta refeição', () => {
     await screen.findByText(/Cardápio salvo/);
     expect(lastPostBody().fixedItems).toBeUndefined();
   });
+
+  it('escolher o prato na lista do catálogo marca lácteos, glúten e origem animal', async () => {
+    const user = userEvent.setup();
+    const dish = (name: string, category: string, flags: Record<string, boolean>) => ({
+      id: name,
+      category,
+      name,
+      lactose: false,
+      gluten: false,
+      animal_origin: false,
+      active: true,
+      updated_at: '2026-11-03T12:00:00Z',
+      ...flags,
+    });
+    get.mockImplementation(async (path: string) =>
+      path === '/dishes'
+        ? [
+            dish('Lasanha à bolonhesa', 'carne', { lactose: true, gluten: true }),
+            dish('Farofa c/ banana', 'guarnicao', { animal_origin: true }),
+          ]
+        : []
+    );
+    render(<AdminMenuManager />);
+
+    await user.type(screen.getByLabelText('Prato principal'), 'bolonh');
+    await user.click(await screen.findByRole('option', { name: /Lasanha à bolonhesa/ }));
+    await user.type(screen.getByLabelText('Guarnição'), 'farofa');
+    await user.click(await screen.findByRole('option', { name: /Farofa c\/ banana/ }));
+    await user.click(screen.getByRole('button', { name: 'Salvar cardápio' }));
+
+    await screen.findByText(/Cardápio salvo/);
+    expect(lastPostBody()).toMatchObject({
+      mainDish: 'Lasanha à bolonhesa',
+      garnish: 'Farofa c/ banana',
+      itemFlags: {
+        main_dish: { lactose: true, gluten: true },
+        garnish: { lactose: false, gluten: false, animal_origin: true },
+      },
+    });
+  });
 });

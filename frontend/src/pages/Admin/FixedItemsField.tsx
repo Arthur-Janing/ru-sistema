@@ -1,4 +1,6 @@
-import { RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { Check, Plus, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { sameDishName } from '../../lib/dishes';
+import { parseFixedItemsText } from '../../lib/fixedItems';
 
 // RF01/RF02 — itens fixos de uma refeição em particular. Por padrão toda
 // refeição mostra a lista de "Configurações" (arroz, feijão, proteína
@@ -8,6 +10,58 @@ import { RotateCcw, SlidersHorizontal } from 'lucide-react';
 // `fixedItems` no POST /menu (lista vazia = sem itens fixos). Conversão do
 // texto em lista: lib/fixedItems.ts.
 
+/**
+ * Itens da seção "Fixo" do catálogo de pratos (sql/029) como botões de
+ * ligar/desligar: marcar acrescenta a linha no texto, desmarcar tira — sem
+ * digitar "Arroz integral" de novo. Itens fora do catálogo continuam
+ * digitáveis no campo de texto.
+ */
+export function FixedItemsCatalog({
+  value,
+  onChange,
+  items,
+  label,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  items: string[];
+  label: string;
+}) {
+  if (items.length === 0) return null;
+  const lines = parseFixedItemsText(value);
+
+  function toggle(item: string) {
+    const included = lines.some((line) => sameDishName(line, item));
+    onChange(
+      (included ? lines.filter((line) => !sameDishName(line, item)) : [...lines, item]).join('\n')
+    );
+  }
+
+  return (
+    <div className="choice-chips" role="group" aria-label={`Itens fixos do catálogo — ${label}`}>
+      {items.map((item) => {
+        const included = lines.some((line) => sameDishName(line, item));
+        return (
+          <button
+            key={item}
+            type="button"
+            className="choice-chip"
+            aria-pressed={included}
+            onClick={() => toggle(item)}
+          >
+            {included ? (
+              <Check size={13} aria-hidden="true" />
+            ) : (
+              <Plus size={13} aria-hidden="true" />
+            )}
+            {item}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function FixedItemsField({
   id,
   label,
@@ -15,6 +69,7 @@ export function FixedItemsField({
   defaultItems,
   onChange,
   compact,
+  catalogItems = [],
 }: {
   id: string;
   // nome da refeição para leitores de tela ("Almoço de 13/10")
@@ -25,6 +80,8 @@ export function FixedItemsField({
   onChange: (value: string | null) => void;
   // na grade da semana: só o botão, sem a dica
   compact?: boolean;
+  // nomes da seção "Fixo" do catálogo de pratos, para marcar com um toque
+  catalogItems?: string[];
 }) {
   if (value === null) {
     return (
@@ -50,6 +107,7 @@ export function FixedItemsField({
         aria-label={`Itens fixos — ${label}`}
         onChange={(e) => onChange(e.target.value)}
       />
+      <FixedItemsCatalog value={value} onChange={onChange} items={catalogItems} label={label} />
       {!compact && (
         <span className="muted" style={{ fontSize: '0.75rem' }}>
           Vale só para esta refeição. Deixe vazio para não mostrar itens fixos nela.

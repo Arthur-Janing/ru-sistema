@@ -8,6 +8,7 @@ import { menuRouter } from './menu';
 import { notificationsRouter } from './notifications';
 import { productionRouter } from './production';
 import { commentThemesRouter } from './comment-themes';
+import { dishesRouter } from './dishes';
 import { questionsRouter } from './questions';
 
 // só a estrutura das rotas importa aqui; nada chega ao banco
@@ -29,6 +30,7 @@ const routers: Record<string, Router> = {
   '/audit-log': auditLogRouter,
   '/production': productionRouter,
   '/comment-themes': commentThemesRouter,
+  '/dishes': dishesRouter,
 };
 
 const NOT_AUDITED: Record<string, string> = {
