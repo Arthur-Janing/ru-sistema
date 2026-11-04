@@ -59,8 +59,13 @@ export async function create(req: Request, res: Response) {
   if (typeof flags === 'string') return res.status(400).json({ error: flags });
 
   try {
-    const dish = await dishesService.createDish({ ...flags, category: body.category, name });
-    return res.status(201).json(dish);
+    const { dish, reactivated } = await dishesService.createDish({
+      ...flags,
+      category: body.category,
+      name,
+    });
+    // desativado que voltou para a lista: não é registro novo
+    return res.status(reactivated ? 200 : 201).json(dish);
   } catch (err) {
     return handleServiceError(res, err);
   }
