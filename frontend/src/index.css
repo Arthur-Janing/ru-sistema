@@ -3816,6 +3816,13 @@ details > summary {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+/* 3 cartões em 2 colunas (celular): o último ocupa a linha inteira, sem buraco */
+@media (max-width: 719px) {
+  .report-kpis > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (min-width: 720px) {
   .report-kpis {
     grid-template-columns: repeat(3, minmax(0, 1fr));

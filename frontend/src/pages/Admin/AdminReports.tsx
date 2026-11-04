@@ -17,8 +17,6 @@ import {
   compareReports,
   computeReportKpis,
   DEFAULT_REPORT_FILTERS,
-  formatDays,
-  formatHours,
   hasActiveFilters,
   isOpen,
   matchesReportFilters,
@@ -303,24 +301,6 @@ export function AdminReports({ questions, currentUser }: Props) {
               {filters.onlyOverdue ? ' · filtrando' : ''}
             </span>
           </button>
-          <div className={`stat-card${kpis.critical > 0 ? ' stat-card--bad' : ''}`}>
-            <span className="stat-card__label">Alta / urgente</span>
-            <span className="stat-card__value">{kpis.critical}</span>
-            <span className="stat-card__hint">abertas com prioridade alta ou urgente</span>
-          </div>
-          <button
-            type="button"
-            className={`stat-card stat-card--button${kpis.unassigned > 0 ? ' stat-card--warn' : ''}`}
-            aria-pressed={filters.assignee === 'sem'}
-            onClick={() => setFilter('assignee', filters.assignee === 'sem' ? 'todos' : 'sem')}
-          >
-            <span className="stat-card__label">Sem responsável</span>
-            <span className="stat-card__value">{kpis.unassigned}</span>
-            <span className="stat-card__hint">
-              abertas sem ninguém designado
-              {filters.assignee === 'sem' ? ' · filtrando' : ''}
-            </span>
-          </button>
           <div className="stat-card stat-card--good">
             <span className="stat-card__label">Resolvidas</span>
             <span className="stat-card__value">{kpis.resolved}</span>
@@ -328,15 +308,6 @@ export function AdminReports({ questions, currentUser }: Props) {
               {kpis.resolved > 0
                 ? `${Math.round((kpis.resolvedOnTime / kpis.resolved) * 100)}% dentro do prazo`
                 : 'nenhuma no período'}
-            </span>
-          </div>
-          <div className="stat-card">
-            <span className="stat-card__label">Tempo médio</span>
-            <span className="stat-card__value stat-card__value--text">
-              {formatDays(kpis.avgResolutionDays)}
-            </span>
-            <span className="stat-card__hint">
-              para resolver · 1ª ação em {formatHours(kpis.avgFirstResponseHours)}
             </span>
           </div>
         </div>
