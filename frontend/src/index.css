@@ -1976,167 +1976,208 @@ details > summary {
   background: var(--color-surface);
 }
 
-/* ----- Visão da semana inteira: 7 dias × 3 refeições ----- */
+/* ----- Visão da semana inteira: o quadro em colunas, como o PDF do RU -----
+   Dias nas colunas, seções do quadro (Fixo, Carne, Guarnição...) nas linhas.
+   No celular a tabela rola para o lado dentro do próprio contêiner, com a
+   coluna das seções presa à esquerda — a página em si não rola. */
 
-.week-table {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.week-row {
-  border: 1px solid var(--color-steel);
+.week-board-wrap {
+  --meal-color: var(--color-mustard-ink);
+  --meal-soft: var(--color-mustard-soft);
+  /* position: os textos só para leitor de tela (absolute) ficam presos aqui
+     dentro — sem isso escapam do overflow e alargam a página no celular */
+  position: relative;
+  overflow-x: auto;
+  border: 1px solid var(--color-steel-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-  overflow: hidden;
+  -webkit-overflow-scrolling: touch;
 }
 
-.week-row--today {
-  border-color: var(--color-mustard);
+.meal-tone-scope--cafe {
+  --meal-color: var(--color-coffee);
+  --meal-soft: var(--color-coffee-soft);
 }
 
-.week-row__day {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: 0.5rem var(--space-3);
-  background: var(--color-panel);
-  border-bottom: 1px solid var(--color-steel);
-  font-family: var(--font-display);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  font-size: var(--text-md);
+.meal-tone-scope--almoco {
+  --meal-color: var(--color-mustard-ink);
+  --meal-soft: var(--color-mustard-soft);
 }
 
-.week-row--today .week-row__day {
-  background: var(--color-mustard-soft);
+.meal-tone-scope--jantar {
+  --meal-color: var(--color-green);
+  --meal-soft: var(--color-green-soft);
 }
 
-.week-row__day .muted {
-  font-family: var(--font-body);
-  text-transform: none;
-  letter-spacing: 0;
+.week-board {
+  width: 100%;
+  min-width: 56rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
   font-size: var(--text-sm);
 }
 
-.week-row__meals {
-  display: grid;
-  grid-template-columns: 1fr;
-}
-
-.week-cell {
-  --meal-color: var(--color-mustard-ink);
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  width: 100%;
-  text-align: left;
-  padding: var(--space-3);
-  border: none;
+.week-board th,
+.week-board td {
+  border-right: 1px solid var(--color-steel);
   border-bottom: 1px solid var(--color-steel);
-  border-left: 3px solid var(--meal-color);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  transition: background-color 0.15s var(--ease);
+  padding: 0.6rem 0.55rem;
+  vertical-align: top;
+  text-align: center;
 }
 
-.week-cell:last-child {
+.week-board tr > :last-child {
+  border-right: none;
+}
+
+.week-board tbody tr:last-child > * {
   border-bottom: none;
 }
 
-.week-cell:hover {
+/* coluna das seções (Fixo, Carne...) — presa à esquerda ao rolar */
+.week-board tbody th,
+.week-board__corner {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 7.5rem;
   background: var(--color-panel);
-}
-
-.week-cell--cafe {
-  --meal-color: var(--color-coffee);
-}
-
-.week-cell--almoco {
-  --meal-color: var(--color-mustard-ink);
-}
-
-.week-cell--jantar {
-  --meal-color: var(--color-green);
-}
-
-.week-cell__meal {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
   font-family: var(--font-display);
+  font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-size: var(--text-xs);
+  color: var(--color-charcoal);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.week-board thead .week-board__corner {
+  z-index: 2;
+  padding: 0.6rem 0.55rem;
   color: var(--meal-color);
 }
 
-.week-cell__dish {
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.week-cell__extra {
-  font-size: var(--text-sm);
-  color: var(--color-ink-soft);
-}
-
-.week-cell__empty {
-  color: var(--color-ink-faint);
-  font-size: var(--text-sm);
-}
-
-/* Legenda das cores de refeição */
-.meal-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-family: var(--font-display);
-  color: var(--color-ink-soft);
-}
-
-.meal-legend span {
+.week-board__corner span {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
 }
 
-.meal-tone--cafe {
-  color: var(--color-coffee);
+.week-board thead th {
+  padding: 0;
+  background: var(--color-panel);
+  border-bottom: 3px solid var(--meal-color);
 }
 
-.meal-tone--almoco {
+.week-board thead th.is-today {
+  background: var(--meal-soft);
+}
+
+.week-board__day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  width: 100%;
+  min-height: 100%;
+  padding: 0.55rem 0.4rem;
+  border: none;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease);
+}
+
+.week-board__day:hover {
+  background: var(--color-ufsc-blue-soft);
+}
+
+.week-board__day > span:first-child {
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: var(--text-xs);
+  color: var(--color-ink-soft);
+}
+
+.week-board__day strong {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: var(--text-lg);
+  line-height: 1.1;
+  color: var(--color-charcoal);
+}
+
+.week-board__today {
+  margin-top: 0.15rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--color-mustard);
+  color: var(--color-charcoal);
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 0.62rem;
+}
+
+.week-board td.is-today {
+  background: color-mix(in srgb, var(--meal-soft) 45%, var(--color-surface));
+}
+
+.week-board td p {
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.week-board__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  line-height: 1.3;
+}
+
+.week-board__dish {
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--color-charcoal);
+}
+
+/* "CONTÉM LÁCTEOS: NÃO" do quadro impresso, em letra miúda */
+.week-board__flags {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  font-size: 0.64rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-ink-soft);
+}
+
+.week-board__flags .is-contains {
   color: var(--color-mustard-ink);
+  font-weight: 600;
 }
 
-.meal-tone--jantar {
-  color: var(--color-green);
+.week-board__empty {
+  color: var(--color-ink-faint);
+  font-size: var(--text-sm);
 }
 
 @media (min-width: 720px) {
   .meal-grid {
     grid-template-columns: repeat(auto-fit, minmax(13.5rem, 1fr));
-  }
-
-  .week-row__meals {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .week-cell {
-    border-bottom: none;
-    border-right: 1px solid var(--color-steel);
-    border-left: none;
-    border-top: 3px solid var(--meal-color);
-  }
-
-  .week-cell:last-child {
-    border-right: none;
   }
 }
 
