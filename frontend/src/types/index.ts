@@ -46,7 +46,7 @@ export interface MenuItemFlags {
   garnish?: GarnishFlags;
 }
 
-// RF01/RF02 — catálogo de pratos (backend/sql/028, GET /dishes): a lista em
+// RF01/RF02 — catálogo de pratos (backend/sql/029, GET /dishes): a lista em
 // que quem preenche o cardápio escolhe o prato, nas seções do quadro do RU.
 export type DishCategory = 'fixo' | 'carne' | 'guarnicao' | 'salada' | 'sobremesa';
 

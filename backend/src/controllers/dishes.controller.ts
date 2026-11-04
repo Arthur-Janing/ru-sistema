@@ -3,7 +3,7 @@ import * as dishesService from '../services/dishes.service';
 import { DISH_CATEGORIES, DishCategory, DishInput } from '../types/dish';
 import { handleServiceError } from '../utils/service-error';
 
-// RF01/RF02 — catálogo de pratos (sql/028), na aba Cardápio do painel.
+// RF01/RF02 — catálogo de pratos (sql/029), na aba Cardápio do painel.
 
 const NAME_LENGTH = { min: 2, max: 200 };
 // itens fixos têm o limite da lista de itens fixos (menu.controller.ts)

@@ -120,7 +120,7 @@ export function AdminMenuManager() {
   // lista padrão de itens fixos ("Configurações"), que preenche o campo
   // "Ajustar itens fixos"; [] enquanto não carrega ou se a API falhar
   const [defaultFixedItems, setDefaultFixedItems] = useState<string[]>([]);
-  // catálogo de pratos (sql/028): as listas de escolha dos campos
+  // catálogo de pratos (sql/029): as listas de escolha dos campos
   const { dishes, setDishes, reload: reloadDishes } = useDishes();
   const fixedCatalog = dishes.filter((d) => d.category === 'fixo' && d.active).map((d) => d.name);
 

@@ -11,7 +11,7 @@ import { parseFixedItemsText } from '../../lib/fixedItems';
 // texto em lista: lib/fixedItems.ts.
 
 /**
- * Itens da seção "Fixo" do catálogo de pratos (sql/028) como botões de
+ * Itens da seção "Fixo" do catálogo de pratos (sql/029) como botões de
  * ligar/desligar: marcar acrescenta a linha no texto, desmarcar tira — sem
  * digitar "Arroz integral" de novo. Itens fora do catálogo continuam
  * digitáveis no campo de texto.
