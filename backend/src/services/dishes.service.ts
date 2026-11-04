@@ -11,20 +11,51 @@ const COLUMNS = 'id, category, name, lactose, gluten, animal_origin, active, upd
 const UNIQUE_VIOLATION = '23505';
 const DUPLICATE_MESSAGE = 'Esse prato já está na lista desta seção';
 
+interface UsageRow {
+  dish_category: string;
+  dish_key: string;
+  uses: number;
+}
+
+// Vezes que cada prato saiu no cardápio (RPC dish_usage, sql/030), por
+// `${seção}|${chave do nome}`. Sem a contagem a lista continua saindo
+// (em ordem alfabética): uma falha aqui não pode travar o cardápio.
+async function usageByKey(): Promise<Map<string, number>> {
+  try {
+    const { data, error } = await supabase.rpc('dish_usage');
+    if (error) {
+      console.error('Erro ao contar o uso dos pratos:', error);
+      return new Map();
+    }
+    const rows = Array.isArray(data) ? (data as UsageRow[]) : [];
+    return new Map(rows.map((r) => [`${r.dish_category}|${r.dish_key}`, Number(r.uses) || 0]));
+  } catch (err) {
+    console.error('Erro ao contar o uso dos pratos:', err);
+    return new Map();
+  }
+}
+
 // O catálogo inteiro (ativos e desativados): é pequeno — dezenas de pratos
-// por seção — e o painel filtra na tela.
+// por seção — e o painel filtra na tela. Cada prato vem com `uses` (vezes
+// no cardápio), para a lista de escolha pôr os mais usados primeiro.
 export async function listDishes(): Promise<Dish[]> {
-  const { data, error } = await supabase
-    .from('dishes')
-    .select(COLUMNS)
-    .order('category', { ascending: true })
-    .order('name', { ascending: true });
+  const [{ data, error }, usage] = await Promise.all([
+    supabase
+      .from('dishes')
+      .select(`${COLUMNS}, name_key`)
+      .order('category', { ascending: true })
+      .order('name', { ascending: true }),
+    usageByKey(),
+  ]);
 
   if (error) {
     console.error('Erro ao listar pratos:', error);
     throw new ServiceError(500, 'Não foi possível carregar os pratos');
   }
-  return (data ?? []) as Dish[];
+  return ((data ?? []) as (Dish & { name_key: string })[]).map(({ name_key, ...dish }) => ({
+    ...dish,
+    uses: usage.get(`${dish.category}|${name_key}`) ?? 0,
+  }));
 }
 
 function toRow(input: DishInput) {

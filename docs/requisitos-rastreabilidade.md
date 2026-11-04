@@ -42,7 +42,10 @@ prato. Gerenciado em Admin → Cardápio → Pratos (`AdminDishes`,
 `GET/POST/PATCH /dishes`, aba Cardápio). Prato digitado que não estava na
 lista entra sozinho ao salvar o cardápio (`dishes.service.ts`,
 `registerDishes`). `menu_entries` continua guardando o texto, então
-renomear ou desativar um prato não muda cardápio já publicado.
+renomear ou desativar um prato não muda cardápio já publicado. A lista põe
+primeiro os pratos mais usados (vezes no cardápio, RPC `dish_usage`,
+`backend/sql/030_create_dish_usage.sql`), e os itens fixos de cada refeição já
+vêm marcados com a lista padrão de Configurações (`FixedItemsField`).
 
 **Informação nutricional (RF01/RF02/RF03, campo opcional):** o admin pode
 informar calorias, proteínas, carboidratos, gorduras e alérgenos ao
