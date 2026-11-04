@@ -164,7 +164,8 @@ describe('AdminReports (CRM de denúncias)', () => {
     expect(within(column(/Recebidas/)).getByText('“Cabelo na comida”')).toBeTruthy();
     expect(within(column(/Em apuração/)).getByText('“Bandeja suja”')).toBeTruthy();
     expect(within(column(/Resolvidas/)).getByText('“Suco azedo”')).toBeTruthy();
-    expect(within(column(/Recebidas/)).getByText('Atrasada há 5 dias')).toBeTruthy();
+    // prazo 08/10 e hoje 14/10: 6 dias de calendário (24 h corridas davam 5)
+    expect(within(column(/Recebidas/)).getByText('Atrasada há 6 dias')).toBeTruthy();
   });
 
   it('o KPI "Atrasadas" filtra o quadro, e "Limpar filtros" volta tudo', async () => {
@@ -335,6 +336,73 @@ describe('AdminReports (CRM de denúncias)', () => {
       (within(dialog).getByRole('button', { name: 'Salvar alterações' }) as HTMLButtonElement)
         .disabled
     ).toBe(false);
+  });
+
+  it('a ficha abre pelo relato e sugere a categoria a partir do texto', async () => {
+    patch.mockResolvedValue(treatment({ number: 1, category: 'corpo_estranho' }));
+    const user = userEvent.setup();
+    render(<AdminReports questions={[]} currentUser={ME} />);
+    await screen.findByText('DEN-0001');
+
+    await user.click(screen.getByRole('button', { name: 'Abrir denúncia DEN-0001' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Denúncia DEN-0001' });
+
+    // o relato vem antes da gestão
+    const headings = within(dialog)
+      .getAllByRole('heading', { level: 3 })
+      .map((h) => h.textContent);
+    expect(headings.slice(0, 2)).toEqual(['Relato', 'Gestão']);
+    // prazo pelo calendário: venceu 08/10, hoje é 14/10
+    expect(within(dialog).getByText('Atrasada há 6 dias')).toBeTruthy();
+    expect(within(dialog).getByText(/Prazo era 08\/10\/2026/)).toBeTruthy();
+
+    // "Cabelo na comida" → corpo estranho, em um clique
+    await user.click(
+      within(dialog).getByRole('button', { name: /Usar sugestão: Corpo estranho na comida/ })
+    );
+    expect((within(dialog).getByLabelText('Categoria') as HTMLSelectElement).value).toBe(
+      'corpo_estranho'
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar alterações' }));
+    expect(patch).toHaveBeenCalledWith('/evaluations/ev-1/treatment', {
+      category: 'corpo_estranho',
+    });
+  });
+
+  it('fechar com anotação não salva pergunta antes de descartar', async () => {
+    const user = userEvent.setup();
+    render(<AdminReports questions={[]} currentUser={ME} />);
+    await screen.findByText('DEN-0001');
+
+    await user.click(screen.getByRole('button', { name: 'Abrir denúncia DEN-0001' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Nova anotação'), 'Falei com a cozinha');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    // continua aberta, com o aviso no rodapé
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(within(dialog).getByText(/Há alterações não salvas/)).toBeTruthy();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Continuar editando' }));
+    expect((within(dialog).getByLabelText('Nova anotação') as HTMLTextAreaElement).value).toBe(
+      'Falei com a cozinha'
+    );
+
+    await user.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Descartar e fechar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('sem nada digitado, "Fechar" fecha direto', async () => {
+    const user = userEvent.setup();
+    render(<AdminReports questions={[]} currentUser={ME} />);
+    await screen.findByText('DEN-0001');
+
+    await user.click(screen.getByRole('button', { name: 'Abrir denúncia DEN-0001' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('sem denúncias no período mostra o estado vazio', async () => {

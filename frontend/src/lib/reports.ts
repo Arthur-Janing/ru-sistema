@@ -90,6 +90,11 @@ function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+// meia-noite do dia, no fuso de quem está usando (o do RU)
+function startOfDay(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
 export type SlaState =
   'no_prazo' | 'vence_logo' | 'atrasada' | 'resolvida_no_prazo' | 'resolvida_fora';
 
@@ -134,17 +139,21 @@ export function slaInfo(row: EvaluationRow, now: Date): SlaInfo {
     };
   }
 
+  // dias de calendário entre hoje e o dia do prazo (o que a tela mostra como
+  // "Prazo: 05/10"): contar períodos de 24 h dava um dia a menos que o
+  // calendário quando o prazo vence à tarde
   const msLeft = dueAt.getTime() - now.getTime();
+  const calendarDays = Math.round((startOfDay(dueAt) - startOfDay(now)) / DAY_MS);
   if (msLeft < 0) {
-    const late = Math.max(1, Math.floor(-msLeft / DAY_MS));
+    const late = -calendarDays;
     return {
       state: 'atrasada',
       tone: 'bad',
-      label: `Atrasada há ${plural(late, 'dia', 'dias')}`,
+      label: late <= 0 ? 'Venceu hoje' : `Atrasada há ${plural(late, 'dia', 'dias')}`,
       dueAt,
     };
   }
-  const daysLeft = Math.floor(msLeft / DAY_MS);
+  const daysLeft = calendarDays;
   if (daysLeft <= DUE_SOON_DAYS) {
     return {
       state: 'vence_logo',
@@ -176,6 +185,105 @@ export function compareReports(a: EvaluationRow, b: EvaluationRow) {
   const priorityDiff = PRIORITY_RANK[tb.priority] - PRIORITY_RANK[ta.priority];
   if (priorityDiff !== 0) return priorityDiff;
   return a.created_at.localeCompare(b.created_at);
+}
+
+// ---------- Triagem rápida ----------
+
+// Palavras do relato que apontam a categoria (começo de palavra, sem acento:
+// "suj" pega "sujo" e "sujeira"). Na ordem de gravidade: um "cabelo na
+// bandeja suja" é corpo estranho antes de higiene.
+const CATEGORY_KEYWORDS: [ReportCategory, string[]][] = [
+  [
+    'corpo_estranho',
+    // sem "pelo": em português também é "por + o" ("pelo atendente")
+    [
+      'cabelo',
+      'inseto',
+      'barata',
+      'mosca',
+      'larva',
+      'bicho',
+      'plastic',
+      'pedra',
+      'grampo',
+      'unha',
+      'vidro',
+    ],
+  ],
+  [
+    'qualidade',
+    [
+      'crua',
+      'cru',
+      'estragad',
+      'azed',
+      'podre',
+      'vencid',
+      'mal passad',
+      'cheiro ruim',
+      'gosto ruim',
+      'passou do ponto',
+    ],
+  ],
+  [
+    'higiene',
+    ['suj', 'limpeza', 'higien', 'bandeja', 'talher', 'copo', 'prato sujo', 'mofo', 'lixo'],
+  ],
+  ['quantidade', ['porcao', 'pouca', 'pouco', 'acabou', 'faltou', 'repetir']],
+  ['atendimento', ['atendente', 'atendimento', 'grosse', 'mal educad', 'funcionari', 'ignorou']],
+  [
+    'estrutura',
+    [
+      'piso',
+      'molhad',
+      'escorreg',
+      'goteira',
+      'quebrad',
+      'cadeira',
+      'mesa',
+      'ar condicionado',
+      'ventilador',
+      'banheiro',
+    ],
+  ],
+];
+
+function startsWord(text: string, keyword: string) {
+  return ` ${text}`.includes(` ${keyword}`);
+}
+
+/**
+ * Categoria sugerida pelo texto da denúncia (regras locais, como os temas
+ * dos comentários) — a triagem fica em um clique. null quando nada bate.
+ */
+export function suggestCategory(text: string | null | undefined): ReportCategory | null {
+  if (!text) return null;
+  const normalized = normalize(text).replace(/[^a-z0-9]+/g, ' ');
+  for (const [category, keywords] of CATEGORY_KEYWORDS) {
+    if (keywords.some((k) => startsWord(normalized, k))) return category;
+  }
+  return null;
+}
+
+// Texto de partida para a resposta pública, pela categoria: quem trata só
+// ajusta ao que foi feito. Sem nomes nem detalhes internos.
+const PUBLIC_RESPONSE_TEMPLATES: Record<ReportCategory | 'geral', string> = {
+  corpo_estranho:
+    'Obrigado por avisar. A equipe da cozinha foi orientada e reforçamos o uso de touca e a conferência dos alimentos antes de servir.',
+  qualidade:
+    'Obrigado por avisar. Repassamos o problema à nutricionista e à cozinha, que revisaram o preparo desse prato.',
+  higiene:
+    'Obrigado por avisar. Reforçamos a limpeza e a higienização de bandejas, talheres e mesas no RU.',
+  quantidade:
+    'Obrigado por avisar. Revisamos a quantidade preparada e a reposição do buffet para não faltar até o fim do horário.',
+  atendimento: 'Obrigado por avisar. A equipe de atendimento foi orientada sobre o ocorrido.',
+  estrutura: 'Obrigado por avisar. O problema foi encaminhado para a manutenção do campus.',
+  outro: 'Obrigado por avisar. Sua denúncia foi analisada e a equipe do RU tomou as providências.',
+  geral: 'Obrigado por avisar. Sua denúncia foi analisada e a equipe do RU tomou as providências.',
+};
+
+export function suggestedPublicResponse(category: ReportCategory | null) {
+  return PUBLIC_RESPONSE_TEMPLATES[category ?? 'geral'];
 }
 
 // ---------- Filtros ----------

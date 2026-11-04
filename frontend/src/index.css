@@ -4323,6 +4323,33 @@ details > summary {
   gap: var(--space-3);
 }
 
+/* "Usar sugestão: …" (categoria pelo relato, texto da resposta pública) */
+.report-suggestion {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  align-self: flex-start;
+  text-align: left;
+  font-size: var(--text-sm);
+}
+
+/* rodapé da ficha ao tentar fechar com algo não salvo */
+.report-drawer__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.report-drawer__confirm > span {
+  flex: 1 1 12rem;
+  font-size: var(--text-sm);
+  color: var(--color-red-ink);
+  font-weight: 600;
+}
+
 /* Linha do tempo */
 .timeline {
   list-style: none;
