@@ -50,6 +50,13 @@ o default da 021 não vale para funções (ver `backend/sql/README.md`) — e o
 execute foi revogado na hora; todas as funções do `public` ficaram só com
 a `service_role`, e `anon`/`authenticated` sem acesso às tabelas novas.
 
+A 028 (lista de indicadores das perguntas, RF05) foi aplicada pelo MCP em
+03/11/2026, **antes** do deploy do código. Conferido: 7 indicadores criados
+a partir das `dimension` existentes, as 7 perguntas com `indicator_id` e
+`dimension` igual ao nome do indicador, gatilhos sem execute para `anon`.
+O `apply_migration` do MCP recusa ("declined") migration com `drop` —
+os gatilhos usam `create or replace trigger` (Postgres 14+) por isso.
+
 ## 2. Deploy do backend na Vercel
 
 Ver o raciocínio completo em
