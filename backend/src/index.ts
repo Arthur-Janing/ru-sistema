@@ -8,7 +8,6 @@ import { questionsRouter } from './routes/questions';
 import { answerTypesRouter } from './routes/answer-types';
 import { notificationsRouter } from './routes/notifications';
 import { auditLogRouter } from './routes/audit-log';
-import { commentThemesRouter } from './routes/comment-themes';
 import { dishesRouter } from './routes/dishes';
 import { securityHeaders } from './middleware/securityHeaders';
 
@@ -56,7 +55,6 @@ app.use('/questions', questionsRouter);
 app.use('/answer-types', answerTypesRouter);
 app.use('/notifications', notificationsRouter);
 app.use('/audit-log', auditLogRouter);
-app.use('/comment-themes', commentThemesRouter);
 app.use('/dishes', dishesRouter);
 
 // Rota inexistente: JSON como o resto da API, não a página HTML padrão.

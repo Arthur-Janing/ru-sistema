@@ -2,7 +2,7 @@ import { supabase } from '../lib/supabase';
 import { Dish, DishCategory, DishInput } from '../types/dish';
 import { CreateMenuEntryInput } from '../types/menu';
 import { INVALID_ID, ServiceError } from '../utils/service-error';
-import { normalizeText } from '../utils/themes';
+import { normalizeText } from '../utils/text';
 
 // RF01/RF02 — catálogo de pratos (sql/029): a lista em que quem preenche o
 // cardápio escolhe o prato em vez de digitar.

@@ -85,20 +85,6 @@ describe('AdminMonthlyReport', () => {
     vi.setSystemTime(new Date(2026, 10, 1, 9, 0)); // 01/11/2026
     get.mockReset();
     get.mockImplementation(async (path: string) => {
-      if (path.startsWith('/comment-themes')) {
-        return {
-          from: '2026-10-01',
-          to: '2026-10-31',
-          previous: { from: '2026-08-31', to: '2026-09-30' },
-          comments: 30,
-          classified: 20,
-          withProblem: 12,
-          themes: [
-            { id: 't', label: 'Temperatura', count: 9, previous: 4, withProblem: 9, examples: [] },
-          ],
-          truncated: false,
-        };
-      }
       return path.includes('from=2026-09-01')
         ? report({ index: { score: 68, target: 75, sampleSize: 90 }, totalEvaluations: 90 })
         : report();
@@ -115,7 +101,6 @@ describe('AdminMonthlyReport', () => {
     expect(await screen.findByText('Relatório mensal — outubro de 2026')).toBeTruthy();
     expect(get).toHaveBeenCalledWith('/evaluations/report?from=2026-10-01&to=2026-10-31');
     expect(get).toHaveBeenCalledWith('/evaluations/report?from=2026-09-01&to=2026-09-30');
-    expect(get).toHaveBeenCalledWith('/comment-themes/report?from=2026-10-01&to=2026-10-31');
 
     expect(
       screen.getByText('O índice de satisfação subiu de 68 para 72 (+4), com meta de 75.')
@@ -124,7 +109,6 @@ describe('AdminMonthlyReport', () => {
       screen.getByText(/pior resultado foi comida \(60; motivo mais citado: comida fria\)/)
     ).toBeTruthy();
     expect(screen.getByText(/1 denúncia do mês segue aberta há mais de 7 dias/)).toBeTruthy();
-    expect(screen.getByText(/Temperatura/)).toBeTruthy();
   });
 
   it('navega para o mês anterior; o mês em andamento sai marcado como parcial', async () => {
