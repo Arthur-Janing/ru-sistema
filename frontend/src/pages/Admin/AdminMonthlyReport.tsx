@@ -63,13 +63,6 @@ function highlights(l: Loaded): string[] {
       `${c.treatment.openOver7Days} ${c.treatment.openOver7Days === 1 ? 'denúncia do mês segue aberta' : 'denúncias do mês seguem abertas'} há mais de 7 dias.`
     );
   }
-  const rest = c.production?.rest?.index;
-  if (rest !== null && rest !== undefined) {
-    const limit = c.production!.restLimit;
-    lines.push(
-      `O índice de resto-ingesta foi ${rest.toLocaleString('pt-BR')}% (${rest <= limit ? 'dentro' : 'acima'} da referência de ${limit}%).`
-    );
-  }
   return lines;
 }
 
@@ -192,7 +185,6 @@ function MonthlyBody({ data, partial }: { data: Loaded; partial: boolean }) {
     .flatMap((q) => q.reasons.map((r) => ({ ...r, dimension: q.dimension })))
     .sort((a, b) => b.count - a.count)
     .slice(0, REASONS);
-  const production = c.production;
 
   return (
     <article className="monthly__page stack" aria-labelledby="mensal-titulo">
@@ -238,23 +230,6 @@ function MonthlyBody({ data, partial }: { data: Loaded; partial: boolean }) {
               change={null}
               hint={`${c.treatment.resolvida} resolvidas · ${c.reportsOpen} em aberto · ${c.treatment.openOver7Days} fora do prazo`}
             />
-            {production?.participation?.rate !== undefined &&
-              production.participation.rate !== null && (
-                <Kpi
-                  label="Taxa de participação"
-                  value={`${production.participation.rate.toLocaleString('pt-BR')}%`}
-                  change={null}
-                  hint={`${production.participation.served.toLocaleString('pt-BR')} refeições servidas`}
-                />
-              )}
-            {production?.rest?.index !== undefined && production.rest.index !== null && (
-              <Kpi
-                label="Resto-ingesta"
-                value={`${production.rest.index.toLocaleString('pt-BR')}%`}
-                change={null}
-                hint={`referência: até ${production.restLimit}%`}
-              />
-            )}
           </div>
 
           <section className="stack--tight">

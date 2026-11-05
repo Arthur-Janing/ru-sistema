@@ -18,7 +18,6 @@ import {
 } from '../../lib/nutrition';
 import type { DishFlags, GarnishFlags, Meal, MenuEntry, MenuSettings } from '../../types';
 import { AdminDishes } from './AdminDishes';
-import { AdminMenuProduction } from './AdminMenuProduction';
 import { AdminMenuSettings } from './AdminMenuSettings';
 import { AdminMenuWeek } from './AdminMenuWeek';
 import { DishPicker } from './DishPicker';
@@ -51,13 +50,12 @@ const NUTRITION_AMOUNT_INPUTS: {
   { key: 'gorduras', label: 'Gorduras (g)' },
 ];
 
-type Mode = 'uma' | 'semana' | 'pratos' | 'producao' | 'config';
+type Mode = 'uma' | 'semana' | 'pratos' | 'config';
 
 const MODE_OPTIONS: { value: Mode; label: string }[] = [
   { value: 'uma', label: 'Uma refeição' },
   { value: 'semana', label: 'Semana inteira' },
   { value: 'pratos', label: 'Pratos' },
-  { value: 'producao', label: 'Produção e resto' },
   { value: 'config', label: 'Configurações' },
 ];
 
@@ -289,15 +287,6 @@ export function AdminMenuManager() {
       <div className="stack">
         {modeSwitch}
         <AdminDishes dishes={dishes} onDishesChange={setDishes} />
-      </div>
-    );
-  }
-
-  if (mode === 'producao') {
-    return (
-      <div className="stack">
-        {modeSwitch}
-        <AdminMenuProduction />
       </div>
     );
   }
