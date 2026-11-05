@@ -160,17 +160,13 @@ export function CardapioPage() {
   }
 
   return (
-    <div className="page page--wide">
+    <div className="page page--wide page--menu">
       <header className="page-head">
         <div className="page-head__text">
           <span className="eyebrow eyebrow--blue">
             Restaurante Universitário · Campus Araranguá
           </span>
           <h1>Cardápio da semana</h1>
-          <p className="lead">
-            O que será servido no café da manhã, no almoço e no jantar — o RU abre todos os dias,
-            inclusive fins de semana e feriados.
-          </p>
         </div>
       </header>
 

@@ -171,6 +171,20 @@ describe('AvaliarPage', () => {
     expect(await screen.findByText('Frango grelhado')).toBeTruthy();
   });
 
+  it('aba Respostas públicas mostra o mural e o acompanhamento, sem perder o formulário', async () => {
+    const user = userEvent.setup();
+    render(<AvaliarPage />);
+
+    await user.click(await screen.findByLabelText('Hoje – Almoço'));
+    await user.click(screen.getByRole('button', { name: /Respostas públicas/ }));
+    expect(screen.queryByRole('group', { name: /Qual refeição/ })).toBeNull();
+    expect(await screen.findByText(/Ainda não há respostas publicadas/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Acompanhar uma denúncia' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Avaliar' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Hoje – Almoço').checked).toBe(true);
+  });
+
   it('aberto pelo QR code (?refeicao=), já vem com a refeição marcada', async () => {
     render(<AvaliarPage initialMeal="agora" />);
 
