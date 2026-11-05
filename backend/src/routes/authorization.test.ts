@@ -285,13 +285,6 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
   },
   { method: 'delete', path: '/notifications/aviso-1', okStatus: 204 },
   { method: 'get', path: '/auth/assignees', okStatus: 200 },
-  { method: 'get', path: '/production?from=2026-10-26&to=2026-11-01', okStatus: 200 },
-  {
-    method: 'put',
-    path: '/production',
-    body: { entries: [{ date: '2026-10-27', meal: 'almoco', servedCount: 480 }] },
-    okStatus: 200,
-  },
   { method: 'get', path: '/comment-themes', okStatus: 200 },
   { method: 'get', path: '/comment-themes/report', okStatus: 200 },
   {
@@ -347,8 +340,6 @@ const routePermissions: Record<string, AdminPermission[] | 'admin'> = {
   'post /notifications': ['avisos'],
   'delete /notifications/aviso-1': ['avisos'],
   'get /auth/assignees': ['denuncias'],
-  'get /production?from=2026-10-26&to=2026-11-01': ['cardapio', 'dashboard'],
-  'put /production': ['cardapio'],
   'get /comment-themes': ['dashboard', 'perguntas'],
   'get /comment-themes/report': ['dashboard'],
   'post /comment-themes': ['perguntas'],
@@ -2063,70 +2054,6 @@ describe('PATCH /evaluations/:id/public-response (resposta pública e mural, RF0
   ])('body inválido %o devolve 400', async (body) => {
     authenticateAs('admin');
     expect((await patch(body)).status).toBe(400);
-  });
-});
-
-describe('PUT /production (refeições servidas e resto-ingesta)', () => {
-  const put = (entries: unknown) =>
-    call('put', '/production').set('Authorization', 'Bearer token-valido').send({ entries });
-
-  beforeEach(() => authenticateAs('admin'));
-
-  it('grava a semana e apaga a refeição com todos os campos vazios', async () => {
-    const res = await put([
-      {
-        date: '2026-10-27',
-        meal: 'almoco',
-        servedCount: 480,
-        distributedKg: 210.456,
-        leftoverKg: 18,
-      },
-      { date: '2026-10-27', meal: 'jantar', servedCount: null, distributedKg: '' },
-    ]);
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual([
-      {
-        date: '2026-10-27',
-        meal: 'almoco',
-        servedCount: 480,
-        distributedKg: 210.46,
-        leftoverKg: 18,
-        surplusKg: null,
-      },
-    ]);
-  });
-
-  it.each([
-    [[{ date: '2026-10-27', meal: 'almoco', servedCount: 4.5 }], /inteiro/],
-    [[{ date: '2026-10-27', meal: 'almoco', servedCount: -1 }], /inteiro/],
-    [[{ date: '2026-10-27', meal: 'almoco', distributedKg: 0 }], /distribuído/],
-    [[{ date: '2026-10-27', meal: 'almoco', leftoverKg: '10' }], /resto/],
-    [
-      [{ date: '2026-10-27', meal: 'almoco', distributedKg: 10, leftoverKg: 20 }],
-      /não pode passar/,
-    ],
-    [[{ date: '27/10/2026', meal: 'almoco' }], /date/],
-    [[{ date: '2026-10-27', meal: 'ceia' }], /meal/],
-    [
-      [
-        { date: '2026-10-27', meal: 'almoco' },
-        { date: '2026-10-27', meal: 'almoco' },
-      ],
-      /repetida/,
-    ],
-    [[], /entries/],
-  ])('recusa %j', async (entries, message) => {
-    const res = await put(entries);
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(message);
-  });
-
-  it('GET /production exige período válido', async () => {
-    const res = await call('get', '/production?from=2026-11-01&to=2026-10-01').set(
-      'Authorization',
-      'Bearer token-valido'
-    );
-    expect(res.status).toBe(400);
   });
 });
 

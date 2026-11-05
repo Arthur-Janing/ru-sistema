@@ -1334,7 +1334,13 @@ Não há push quando a denúncia é resolvida: ligar a inscrição de push do
 aparelho à denúncia criaria um elo entre um identificador de aparelho e a
 denúncia, o que o RF14 evita.
 
-## Refeições servidas e resto-ingesta (RF09–RF11)
+## Refeições servidas e resto-ingesta (RF09–RF11) — removida em 11/2026
+
+> **Removida.** Em 05/11/2026 a dupla decidiu tirar a funcionalidade do
+> sistema: saíram a tela Cardápio → "Produção e resto", o bloco do
+> Dashboard, os indicadores do relatório mensal e a rota `/production`;
+> a tabela foi apagada pela `sql/031_drop_meal_production.sql`. O texto
+> abaixo fica como registro do que foi feito e por quê.
 
 O dashboard cruzava prato com satisfação, mas faltavam dois números que a
 gestão de restaurante coletivo usa de verdade:
@@ -1412,8 +1418,7 @@ vale na hora para todo o histórico.
 
 A aba **Relatório mensal** (mesma permissão do Dashboard) põe o mês numa
 página: frases de resumo tiradas dos números, índice e avaliações contra o
-mês anterior, denúncias (resolvidas, em aberto, fora do prazo), taxa de
-participação e resto-ingesta (quando há produção registrada), dimensões
+mês anterior, denúncias (resolvidas, em aberto, fora do prazo), dimensões
 com variação e motivo mais citado, melhores e piores pratos, principais
 problemas, temas dos comentários e refeições críticas. "Salvar em PDF" usa
 a impressão do navegador, como o Dashboard. Abre no último mês fechado;

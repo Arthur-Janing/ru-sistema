@@ -75,7 +75,6 @@ function report(overrides: Partial<EvaluationReport> = {}): EvaluationReport {
       withAttachments: 0,
     },
     participation: { withAttachments: 0, attachments: 0, sameDay: 100, answersPerEvaluation: 6 },
-    production: null,
     ...overrides,
   };
 }
