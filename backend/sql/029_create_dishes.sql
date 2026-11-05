@@ -14,7 +14,7 @@
 
 -- Chave de comparação do nome: minúsculas, sem acento, só letras e números
 -- separados por um espaço — "Almôndegas ao molho" e "ALMONDEGAS  AO MOLHO"
--- são o mesmo prato. Mesma regra de normalizeText (backend/src/utils/themes.ts)
+-- são o mesmo prato. Mesma regra de normalizeText (backend/src/utils/text.ts)
 -- para os caracteres do português. translate() em vez de unaccent: a coluna
 -- gerada exige função imutável.
 create or replace function public.dish_name_key(name text)

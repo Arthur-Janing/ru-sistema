@@ -5,11 +5,10 @@ import { formatDatePtBr, todayISO } from '../../lib/dates';
 import { normalizedScore } from '../../lib/evaluation';
 import { MEAL_LABELS } from '../../lib/meals';
 import { lastClosedMonth, monthLabel, monthOf, monthRange, shiftMonth } from '../../lib/monthly';
-import type { DishReport, EvaluationReport, Scale, ThemeReport } from '../../types';
+import type { DishReport, EvaluationReport, Scale } from '../../types';
 
 const DISHES = 3;
 const REASONS = 5;
-const THEMES = 5;
 const CRITICAL = 3;
 const MIN_DISH_ANSWERS = 3;
 
@@ -17,7 +16,6 @@ interface Loaded {
   month: string;
   current: EvaluationReport;
   previous: EvaluationReport;
-  themes: ThemeReport | null;
 }
 
 const fmt = (n: number | null | undefined) =>
@@ -94,11 +92,9 @@ export function AdminMonthlyReport({
     Promise.all([
       api.get<EvaluationReport>(`/evaluations/report?${q(range)}`),
       api.get<EvaluationReport>(`/evaluations/report?${q(before)}`),
-      // sem os temas o relatório ainda sai
-      api.get<ThemeReport>(`/comment-themes/report?${q(range)}`).catch(() => null),
     ])
-      .then(([current, previous, themes]) => {
-        if (!stale) setLoaded({ month, current, previous, themes });
+      .then(([current, previous]) => {
+        if (!stale) setLoaded({ month, current, previous });
       })
       .catch((err) => {
         if (!stale) {
@@ -171,7 +167,7 @@ export function AdminMonthlyReport({
 }
 
 function MonthlyBody({ data, partial }: { data: Loaded; partial: boolean }) {
-  const { current: c, previous: p, themes } = data;
+  const { current: c, previous: p } = data;
   const range = monthRange(data.month);
   const prevById = new Map(p.questions.map((q) => [q.id, q]));
   const dishQuestion = c.questions.find((q) => q.id === c.dishes.questionId);
@@ -306,21 +302,6 @@ function MonthlyBody({ data, partial }: { data: Loaded; partial: boolean }) {
                       {r.label}{' '}
                       <span className="muted small">
                         ({r.dimension}, {r.count})
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-            {themes && themes.themes.length > 0 && (
-              <div className="stack--tight">
-                <h3>Temas dos comentários</h3>
-                <ol className="monthly__list">
-                  {themes.themes.slice(0, THEMES).map((t) => (
-                    <li key={t.id}>
-                      {t.label}{' '}
-                      <span className="muted small">
-                        ({t.count}; mês anterior {t.previous})
                       </span>
                     </li>
                   ))}

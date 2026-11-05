@@ -1378,7 +1378,14 @@ A importação da catraca ficou de fora: o formato do arquivo da catraca do
 RU ainda não é conhecido. Quando for, é um parser que gera o mesmo `PUT
 /production`.
 
-## Temas dos comentários por regras locais, não por IA (RF08, RF09)
+## Temas dos comentários por regras locais, não por IA (RF08, RF09) — removida em 11/2026
+
+> **Removida.** Em 05/11/2026 a dupla decidiu tirar a funcionalidade do
+> sistema: saíram o painel "Temas dos comentários" do Dashboard, a seção do
+> relatório mensal, o editor em Perguntas e a rota `/comment-themes`; a
+> tabela foi apagada pela `sql/032_drop_comment_themes.sql`. Só o
+> `normalizeText` ficou, em `utils/text.ts`, porque o catálogo de pratos o
+> usa. O texto abaixo fica como registro do que foi feito e por quê.
 
 Ninguém lê centenas de comentários um por um. O Dashboard ganhou "Temas dos
 comentários": quantos comentários do período caíram em cada tema, a
@@ -1420,12 +1427,12 @@ A aba **Relatório mensal** (mesma permissão do Dashboard) põe o mês numa
 página: frases de resumo tiradas dos números, índice e avaliações contra o
 mês anterior, denúncias (resolvidas, em aberto, fora do prazo), dimensões
 com variação e motivo mais citado, melhores e piores pratos, principais
-problemas, temas dos comentários e refeições críticas. "Salvar em PDF" usa
+problemas e refeições críticas. "Salvar em PDF" usa
 a impressão do navegador, como o Dashboard. Abre no último mês fechado;
 o mês em andamento aparece marcado como parcial.
 
 **Monta-se no navegador, com os mesmos relatórios do Dashboard**
-(`/evaluations/report` do mês e do anterior, `/comment-themes/report`),
+(`/evaluations/report` do mês e do anterior),
 então os números batem com o painel e não há cálculo duplicado.
 
 **Aviso sem job agendado.** Do dia 1 ao dia 7 de cada mês, quem tem o

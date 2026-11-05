@@ -130,8 +130,6 @@ export type AuditAction =
   | 'opcao_removida'
   | 'indicador_criado'
   | 'indicador_alterado'
-  | 'tema_criado'
-  | 'tema_alterado'
   | 'aviso_enviado'
   | 'aviso_removido'
   | 'denuncia_tratada'
@@ -447,36 +445,6 @@ export interface EvaluationReport {
     sameDay: number;
     answersPerEvaluation: number | null;
   };
-}
-
-// ---------- Temas dos comentários (backend/src/types/themes.ts) ----------
-
-export interface CommentTheme {
-  id: string;
-  label: string;
-  keywords: string[];
-  position: number;
-  active: boolean;
-}
-
-export interface ThemeReport {
-  from: string;
-  to: string;
-  previous: { from: string; to: string };
-  comments: number;
-  classified: number;
-  // comentários de avaliações com algum problema (resposta negativa ou denúncia)
-  withProblem: number;
-  themes: {
-    id: string;
-    label: string;
-    count: number;
-    previous: number;
-    withProblem: number;
-    // trechos só para quem pode ler comentários (aba Histórico)
-    examples: string[];
-  }[];
-  truncated: boolean;
 }
 
 // ---------- Notificações (RF15 — backend/src/types/notification.ts) ----------
