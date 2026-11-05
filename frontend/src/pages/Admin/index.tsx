@@ -28,7 +28,6 @@ import { AdminUsers } from './AdminUsers';
 import { AdminNotifications } from './AdminNotifications';
 import { AdminAuditLog } from './AdminAuditLog';
 import { AdminQrPoster } from './AdminQrPoster';
-import { AdminCommentThemes } from './AdminCommentThemes';
 import { AdminMonthlyReport } from './AdminMonthlyReport';
 import { todayISO } from '../../lib/dates';
 import {
@@ -309,16 +308,12 @@ export function AdminPage() {
         <AdminReports questions={questions} currentUser={{ id: user.id, name: user.name }} />
       )}
       {questions && answerTypes && tab === 'perguntas' && (
-        <div className="stack">
-          <AdminQuestions
-            questions={questions}
-            onQuestionsChange={setQuestions}
-            answerTypes={answerTypes}
-            onAnswerTypesChange={setAnswerTypes}
-          />
-          {/* RF08/RF09 — palavras-chave dos temas que o Dashboard mostra */}
-          <AdminCommentThemes />
-        </div>
+        <AdminQuestions
+          questions={questions}
+          onQuestionsChange={setQuestions}
+          answerTypes={answerTypes}
+          onAnswerTypesChange={setAnswerTypes}
+        />
       )}
       {tab === 'relatorio' && <AdminMonthlyReport onBack={() => setSelectedTab('dashboard')} />}
       {tab === 'cardapio' && <AdminMenuManager />}

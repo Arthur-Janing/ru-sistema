@@ -285,15 +285,6 @@ const adminRoutes: { method: Method; path: string; body?: object; okStatus: numb
   },
   { method: 'delete', path: '/notifications/aviso-1', okStatus: 204 },
   { method: 'get', path: '/auth/assignees', okStatus: 200 },
-  { method: 'get', path: '/comment-themes', okStatus: 200 },
-  { method: 'get', path: '/comment-themes/report', okStatus: 200 },
-  {
-    method: 'post',
-    path: '/comment-themes',
-    body: { label: 'Bebidas', keywords: ['suco', 'café'] },
-    okStatus: 201,
-  },
-  { method: 'patch', path: '/comment-themes/t-9', body: { active: false }, okStatus: 200 },
   { method: 'get', path: '/dishes', okStatus: 200 },
   {
     method: 'post',
@@ -340,10 +331,6 @@ const routePermissions: Record<string, AdminPermission[] | 'admin'> = {
   'post /notifications': ['avisos'],
   'delete /notifications/aviso-1': ['avisos'],
   'get /auth/assignees': ['denuncias'],
-  'get /comment-themes': ['dashboard', 'perguntas'],
-  'get /comment-themes/report': ['dashboard'],
-  'post /comment-themes': ['perguntas'],
-  'patch /comment-themes/t-9': ['perguntas'],
   'get /dishes': ['cardapio'],
   'post /dishes': ['cardapio'],
   'patch /dishes/prato-1': ['cardapio'],
@@ -2054,124 +2041,6 @@ describe('PATCH /evaluations/:id/public-response (resposta pública e mural, RF0
   ])('body inválido %o devolve 400', async (body) => {
     authenticateAs('admin');
     expect((await patch(body)).status).toBe(400);
-  });
-});
-
-describe('temas dos comentários (RF08, RF09 — regras locais)', () => {
-  const THEMES = [
-    { id: 't-temp', label: 'Temperatura', keywords: ['fria', 'frio'], position: 10, active: true },
-    { id: 't-fila', label: 'Fila e espera', keywords: ['fila'], position: 20, active: true },
-    { id: 't-off', label: 'Desligado', keywords: ['comida'], position: 30, active: false },
-  ];
-  const neg = (negative: boolean) => [{ answer_options: { negative } }];
-
-  function mockComments() {
-    mocks.list
-      .mockReturnValueOnce({ data: THEMES, error: null })
-      // período atual
-      .mockReturnValueOnce({
-        data: [
-          {
-            comment: 'Comida FRIA de novo',
-            comment_kind: 'comentario',
-            evaluation_answers: neg(true),
-          },
-          {
-            comment: 'Arroz frio e fila longa',
-            comment_kind: 'denuncia',
-            evaluation_answers: neg(false),
-          },
-          {
-            comment: 'Tudo certo hoje',
-            comment_kind: 'comentario',
-            evaluation_answers: neg(false),
-          },
-        ],
-        error: null,
-      })
-      // período anterior
-      .mockReturnValueOnce({
-        data: [{ comment: 'fila', comment_kind: 'comentario', evaluation_answers: [] }],
-        error: null,
-      });
-  }
-
-  it('conta os temas do período, com o anterior e o "tom" tirado da avaliação', async () => {
-    authenticateAs('admin');
-    mockComments();
-    const res = await call('get', '/comment-themes/report?from=2026-10-01&to=2026-10-31').set(
-      'Authorization',
-      'Bearer token-valido'
-    );
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({
-      from: '2026-10-01',
-      to: '2026-10-31',
-      previous: { from: '2026-08-31', to: '2026-09-30' },
-      comments: 3,
-      classified: 2,
-      withProblem: 2,
-      truncated: false,
-    });
-    expect(res.body.themes).toEqual([
-      {
-        id: 't-temp',
-        label: 'Temperatura',
-        count: 2,
-        previous: 0,
-        withProblem: 2,
-        examples: ['Comida FRIA de novo', 'Arroz frio e fila longa'],
-      },
-      {
-        id: 't-fila',
-        label: 'Fila e espera',
-        count: 1,
-        previous: 1,
-        withProblem: 1,
-        examples: ['Arroz frio e fila longa'],
-      },
-    ]);
-  });
-
-  it('só com a aba Dashboard, vê as contagens mas não os trechos dos comentários', async () => {
-    authenticateAs('nutricionista', ['dashboard']);
-    mockComments();
-    const res = await call('get', '/comment-themes/report?from=2026-10-01&to=2026-10-31').set(
-      'Authorization',
-      'Bearer token-valido'
-    );
-    expect(res.status).toBe(200);
-    expect(res.body.themes[0].count).toBe(2);
-    expect(res.body.themes.every((t: { examples: string[] }) => t.examples.length === 0)).toBe(
-      true
-    );
-  });
-
-  it.each([
-    [{ label: 'x', keywords: ['suco'] }, /label/],
-    [{ label: 'Bebidas', keywords: [] }, /keywords/],
-    [{ label: 'Bebidas', keywords: ['a'] }, /keywords/],
-    [{ label: 'Bebidas', keywords: 'suco' }, /keywords/],
-  ])('POST /comment-themes recusa %j', async (body, message) => {
-    authenticateAs('admin');
-    const res = await call('post', '/comment-themes')
-      .set('Authorization', 'Bearer token-valido')
-      .send(body);
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(message);
-  });
-
-  it('POST /comment-themes normaliza as palavras (sem acento, sem repetir)', async () => {
-    authenticateAs('admin');
-    mocks.list.mockReturnValueOnce({ data: THEMES, error: null });
-    await call('post', '/comment-themes')
-      .set('Authorization', 'Bearer token-valido')
-      .send({ label: '  Bebidas ', keywords: ['Café', 'cafe', ' SUCO '] });
-    expect(mocks.insert).toHaveBeenCalledWith('comment_themes', {
-      label: 'Bebidas',
-      keywords: ['cafe', 'suco'],
-      position: 40,
-    });
   });
 });
 
