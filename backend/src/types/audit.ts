@@ -32,9 +32,6 @@ export const AUDIT_ACTIONS = [
   'opcao_criada',
   'opcao_alterada',
   'opcao_removida',
-  // temas dos comentários (sql/027)
-  'tema_criado',
-  'tema_alterado',
   // avisos (RF15)
   'aviso_enviado',
   'aviso_removido',
