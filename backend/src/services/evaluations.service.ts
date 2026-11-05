@@ -35,8 +35,6 @@ import {
   validateSubmission,
 } from './evaluation-rules';
 import * as questionsService from './questions.service';
-import { buildProductionReport } from './production-rules';
-import * as productionService from './production.service';
 
 // Código do Postgres para violação de unique — aqui, a mesma pessoa
 // (aparelho/conta) avaliando de novo a mesma refeição.
@@ -659,27 +657,17 @@ async function fetchReportFacts(
 // recortes por refeição, dia da semana e prato do cardápio.
 export async function getReport(filters: EvaluationFilters): Promise<EvaluationReport> {
   const now = new Date();
-  const [questions, menu, settings, production] = await Promise.all([
+  const [questions, menu, settings] = await Promise.all([
     questionsService.listQuestions(false),
     fetchMenuDishes(filters),
     questionsService.getSettings(),
-    // sem a produção o dashboard ainda é útil: sai sem esse bloco
-    productionService.listProduction(filters.from, filters.to).catch(() => []),
   ]);
   const facts = await fetchReportFacts(filters, questions, now);
 
-  const report = finalizeReport(facts, questions, filters, menu, {
+  return finalizeReport(facts, questions, filters, menu, {
     target: settings.satisfactionTarget,
     now,
   });
-  report.production = buildProductionReport(
-    production,
-    facts.slots,
-    menu,
-    filters,
-    report.dishes.items
-  );
-  return report;
 }
 
 // RF13 — CSV em formato "longo": uma linha por resposta, com os textos já

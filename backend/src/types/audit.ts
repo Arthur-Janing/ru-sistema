@@ -16,8 +16,6 @@ export const AUDIT_ACTIONS = [
   // catálogo de pratos (sql/029)
   'prato_criado',
   'prato_alterado',
-  // refeições servidas e resto-ingesta (sql/026)
-  'producao_registrada',
   // perguntas e motivos
   'pergunta_criada',
   'pergunta_alterada',
