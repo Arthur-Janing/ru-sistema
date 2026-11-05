@@ -8,8 +8,10 @@ const VISIBLE = 3;
 
 // RF08/RF16 — "Você falou, nós fizemos": denúncias resolvidas cuja resposta
 // o painel publicou. Só a categoria e a resposta; o texto da denúncia nunca
-// aparece. Sem nada publicado (ou se a consulta falhar), não ocupa espaço.
-export function ImprovementsWall() {
+// aparece. Sem nada publicado (ou se a consulta falhar), não ocupa espaço —
+// a não ser com showEmpty (aba "Respostas públicas"), que mostra o estado
+// vazio para a aba não ficar em branco.
+export function ImprovementsWall({ showEmpty = false }: { showEmpty?: boolean } = {}) {
   const [items, setItems] = useState<MuralItem[] | null>(null);
   const [expanded, setExpanded] = useState(false);
 
@@ -24,7 +26,10 @@ export function ImprovementsWall() {
     };
   }, []);
 
-  if (!items || items.length === 0) return null;
+  if (!items) {
+    return showEmpty ? <div className="skeleton" style={{ height: 160 }} aria-busy="true" /> : null;
+  }
+  if (items.length === 0 && !showEmpty) return null;
   const shown = expanded ? items : items.slice(0, VISIBLE);
 
   return (
@@ -34,17 +39,26 @@ export function ImprovementsWall() {
           <Megaphone size={18} aria-hidden="true" /> Você falou, nós fizemos
         </h2>
       </div>
-      <ul className="list-plain mural">
-        {shown.map((item, i) => (
-          <li key={i} className="stack--tight">
-            {item.category && <span className="badge">{item.category}</span>}
-            <p>{item.response}</p>
-            {item.resolvedOn && (
-              <span className="muted text-xs">Resolvido em {formatDatePtBr(item.resolvedOn)}</span>
-            )}
-          </li>
-        ))}
-      </ul>
+      {items.length === 0 ? (
+        <p className="muted">
+          Ainda não há respostas publicadas. Quando uma denúncia for resolvida e a equipe publicar a
+          resposta, ela aparece aqui.
+        </p>
+      ) : (
+        <ul className="list-plain mural">
+          {shown.map((item, i) => (
+            <li key={i} className="stack--tight">
+              {item.category && <span className="badge">{item.category}</span>}
+              <p>{item.response}</p>
+              {item.resolvedOn && (
+                <span className="muted text-xs">
+                  Resolvido em {formatDatePtBr(item.resolvedOn)}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {items.length > VISIBLE && (
         <button type="button" className="link-button" onClick={() => setExpanded((v) => !v)}>
           {expanded ? 'Ver menos' : `Ver todas (${items.length})`}

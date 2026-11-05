@@ -895,6 +895,11 @@ strong {
   gap: var(--space-4);
 }
 
+/* abas que ficam montadas e só escondem (Avaliar / Respostas públicas) */
+.stack[hidden] {
+  display: none;
+}
+
 .stack--tight {
   gap: var(--space-2);
 }
@@ -3870,6 +3875,42 @@ details > summary {
   }
 }
 
+/* KPIs das denúncias compactos: a lista é o foco da tela, não os números */
+.report-kpis {
+  gap: var(--space-2);
+}
+
+.report-kpis .stat-card {
+  padding: var(--space-2) var(--space-3);
+  gap: 0;
+}
+
+.report-kpis .stat-card__value {
+  font-size: var(--text-xl);
+  margin: 0.1rem 0;
+}
+
+.report-kpis .stat-card__hint {
+  font-size: var(--text-xs);
+}
+
+/* Filtros compactos: colunas mais estreitas para caber tudo em uma linha no desktop */
+.report-filters {
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.report-filters .field {
+  gap: 0.2rem;
+}
+
+.report-filters .input {
+  min-height: 2rem;
+  padding-top: 0.2rem;
+  padding-bottom: 0.2rem;
+}
+
 /* Filtros: a busca ocupa a linha toda no celular e duas colunas no desktop */
 .report-filters__search {
   grid-column: 1 / -1;
@@ -3886,7 +3927,7 @@ details > summary {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
-  min-height: var(--control-h-sm);
+  min-height: 2rem;
 }
 
 .report-filters__actions .checkbox-field {
@@ -5168,6 +5209,11 @@ fieldset.flag-fields:disabled {
   }
 }
 
+/* Cardápio: cabeçalho compacto (sem texto de apoio) */
+.page--menu .page-head {
+  padding-bottom: var(--space-3);
+}
+
 @media (min-width: 960px) {
   :root {
     --nav-size: 16rem;
@@ -5274,6 +5320,12 @@ fieldset.flag-fields:disabled {
 
   .page {
     padding: var(--space-6) var(--space-6) var(--space-8);
+  }
+
+  /* Cardápio: topo mais enxuto para os 3 cartões aparecerem sem rolar */
+  .page.page--menu {
+    padding-top: var(--space-4);
+    gap: var(--space-3);
   }
 
   .appfooter {

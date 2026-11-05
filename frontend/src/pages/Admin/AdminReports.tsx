@@ -312,7 +312,7 @@ export function AdminReports({ questions, currentUser }: Props) {
           </div>
         </div>
       ) : (
-        !error && <div className="skeleton" style={{ height: 110 }} aria-busy="true" />
+        !error && <div className="skeleton" style={{ height: 76 }} aria-busy="true" />
       )}
 
       <div className="filters-bar report-filters" role="group" aria-label="Filtros das denúncias">

@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CircleCheckBig, Copy, ShieldCheck, TriangleAlert } from 'lucide-react';
+import {
+  CircleCheckBig,
+  ClipboardPen,
+  Copy,
+  Megaphone,
+  ShieldCheck,
+  TriangleAlert,
+} from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import {
   getDeviceId,
@@ -117,6 +124,7 @@ export function AvaliarPage({ initialMeal }: { initialMeal?: MealLink | null } =
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [attempt, setAttempt] = useState(0); // remonta o formulário ao avaliar outra refeição
+  const [tab, setTab] = useState<'avaliar' | 'respostas'>('avaliar');
   const summaryRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -309,7 +317,34 @@ export function AvaliarPage({ initialMeal }: { initialMeal?: MealLink | null } =
         </div>
       </header>
 
-      <form key={attempt} onSubmit={handleSubmit} className="stack" noValidate>
+      <div className="segmented" role="group" aria-label="Seções da página">
+        <button type="button" aria-pressed={tab === 'avaliar'} onClick={() => setTab('avaliar')}>
+          <ClipboardPen size={15} aria-hidden="true" /> Avaliar
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === 'respostas'}
+          onClick={() => setTab('respostas')}
+        >
+          <Megaphone size={15} aria-hidden="true" /> Respostas públicas
+        </button>
+      </div>
+
+      {/* RF08 — o que já mudou por causa das denúncias, e o acompanhamento.
+          As duas abas ficam montadas: trocar de aba não perde o que já foi
+          marcado no formulário. */}
+      <div className="stack" hidden={tab !== 'respostas'}>
+        <ImprovementsWall showEmpty />
+        <ReportTracker />
+      </div>
+
+      <form
+        key={attempt}
+        onSubmit={handleSubmit}
+        className="stack"
+        noValidate
+        hidden={tab !== 'avaliar'}
+      >
         <section className="panel step" aria-labelledby="passo-refeicao">
           <StepHead
             number={1}
@@ -398,10 +433,6 @@ export function AvaliarPage({ initialMeal }: { initialMeal?: MealLink | null } =
           </p>
         </div>
       </form>
-
-      {/* RF08 — o que já mudou por causa das denúncias, e o acompanhamento */}
-      <ImprovementsWall />
-      <ReportTracker />
     </div>
   );
 }
