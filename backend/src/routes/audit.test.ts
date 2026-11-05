@@ -6,8 +6,6 @@ import { authRouter } from './auth';
 import { evaluationsRouter } from './evaluations';
 import { menuRouter } from './menu';
 import { notificationsRouter } from './notifications';
-import { productionRouter } from './production';
-import { commentThemesRouter } from './comment-themes';
 import { dishesRouter } from './dishes';
 import { questionsRouter } from './questions';
 
@@ -28,8 +26,6 @@ const routers: Record<string, Router> = {
   '/answer-types': answerTypesRouter,
   '/notifications': notificationsRouter,
   '/audit-log': auditLogRouter,
-  '/production': productionRouter,
-  '/comment-themes': commentThemesRouter,
   '/dishes': dishesRouter,
 };
 
