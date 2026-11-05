@@ -117,7 +117,6 @@ export type AuditAction =
   | 'cardapio_config_alterada'
   | 'prato_criado'
   | 'prato_alterado'
-  | 'producao_registrada'
   | 'pergunta_criada'
   | 'pergunta_alterada'
   | 'motivo_criado'
@@ -131,8 +130,6 @@ export type AuditAction =
   | 'opcao_removida'
   | 'indicador_criado'
   | 'indicador_alterado'
-  | 'tema_criado'
-  | 'tema_alterado'
   | 'aviso_enviado'
   | 'aviso_removido'
   | 'denuncia_tratada'
@@ -448,79 +445,6 @@ export interface EvaluationReport {
     sameDay: number;
     answersPerEvaluation: number | null;
   };
-  // refeições servidas e resto-ingesta (sql/026); null sem registro no período
-  production?: ProductionReport | null;
-}
-
-// ---------- Temas dos comentários (backend/src/types/themes.ts) ----------
-
-export interface CommentTheme {
-  id: string;
-  label: string;
-  keywords: string[];
-  position: number;
-  active: boolean;
-}
-
-export interface ThemeReport {
-  from: string;
-  to: string;
-  previous: { from: string; to: string };
-  comments: number;
-  classified: number;
-  // comentários de avaliações com algum problema (resposta negativa ou denúncia)
-  withProblem: number;
-  themes: {
-    id: string;
-    label: string;
-    count: number;
-    previous: number;
-    withProblem: number;
-    // trechos só para quem pode ler comentários (aba Histórico)
-    examples: string[];
-  }[];
-  truncated: boolean;
-}
-
-// ---------- Produção e resto-ingesta (backend/src/types/production.ts) ----------
-
-export interface MealProduction {
-  date: string;
-  meal: Meal;
-  servedCount: number | null;
-  distributedKg: number | null;
-  leftoverKg: number | null;
-  surplusKg: number | null;
-}
-
-export interface ProductionReport {
-  slots: number;
-  served: number;
-  participation: { evaluations: number; served: number; rate: number | null } | null;
-  rest: {
-    distributedKg: number;
-    leftoverKg: number;
-    index: number | null;
-    perCapitaG: number | null;
-  } | null;
-  surplus: { kg: number; perCapitaG: number | null } | null;
-  byMeal: {
-    meal: Meal;
-    served: number;
-    participationRate: number | null;
-    restIndex: number | null;
-  }[];
-  dishes: {
-    mainDish: string;
-    slots: number;
-    restIndex: number | null;
-    leftoverPerCapitaG: number | null;
-    average: number | null;
-    answered: number;
-    negatives: number;
-  }[];
-  // referência do índice de resto-ingesta (%)
-  restLimit: number;
 }
 
 // ---------- Notificações (RF15 — backend/src/types/notification.ts) ----------

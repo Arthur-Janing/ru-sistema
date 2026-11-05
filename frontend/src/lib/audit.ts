@@ -24,7 +24,6 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   cardapio_config_alterada: 'Configurações do cardápio',
   prato_criado: 'Prato cadastrado no catálogo',
   prato_alterado: 'Prato do catálogo alterado',
-  producao_registrada: 'Produção e resto registrados',
   pergunta_criada: 'Pergunta criada',
   pergunta_alterada: 'Pergunta alterada',
   motivo_criado: 'Motivo criado',
@@ -38,8 +37,6 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   opcao_criada: 'Opção de resposta criada',
   opcao_alterada: 'Opção de resposta alterada',
   opcao_removida: 'Opção de resposta removida',
-  tema_criado: 'Tema de comentário criado',
-  tema_alterado: 'Tema de comentário alterado',
   aviso_enviado: 'Aviso enviado',
   aviso_removido: 'Aviso removido',
   denuncia_tratada: 'Denúncia atualizada',
@@ -59,7 +56,6 @@ export const AUDIT_AREAS: { id: string; label: string; actions: AuditAction[] }[
       'cardapio_config_alterada',
       'prato_criado',
       'prato_alterado',
-      'producao_registrada',
     ],
   },
   {
@@ -79,8 +75,6 @@ export const AUDIT_AREAS: { id: string; label: string; actions: AuditAction[] }[
       'opcao_criada',
       'opcao_alterada',
       'opcao_removida',
-      'tema_criado',
-      'tema_alterado',
     ],
   },
   {
@@ -206,11 +200,6 @@ export function summarizeAudit(entry: AuditEntry): string {
         body.active === false ? 'desativado' : body.active === true ? 'reativado' : null
       );
       break;
-    case 'producao_registrada': {
-      const entries = Array.isArray(body.entries) ? body.entries.length : 0;
-      if (entries) parts.push(`${entries} ${entries === 1 ? 'refeição' : 'refeições'}`);
-      break;
-    }
     case 'pergunta_criada':
     case 'pergunta_alterada':
       parts.push(
@@ -235,14 +224,6 @@ export function summarizeAudit(entry: AuditEntry): string {
     case 'tipo_resposta_criado':
     case 'tipo_resposta_alterado':
       parts.push(str(body.name));
-      break;
-    case 'tema_criado':
-    case 'tema_alterado':
-      parts.push(
-        str(body.label),
-        body.active === false ? 'desativado' : body.active === true ? 'reativado' : null,
-        Array.isArray(body.keywords) ? `${body.keywords.length} palavras` : null
-      );
       break;
     case 'avaliacao_config_alterada':
       if (typeof body.retroDays === 'number') parts.push(`janela de ${body.retroDays} dias`);
