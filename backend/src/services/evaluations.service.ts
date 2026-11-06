@@ -27,6 +27,7 @@ import { addDays, todayInRuTimeZone } from '../utils/dates';
 import { dedupeKey, ipHashKey, trackingHash } from '../utils/dedupe';
 import { formatTrackingCode, generateTrackingCode, normalizeTrackingCode } from '../utils/tracking';
 import { ServiceError } from '../utils/service-error';
+import { positiveIntFromEnv } from '../utils/env';
 import {
   filterEvaluations,
   finalizeReport,
@@ -92,25 +93,15 @@ const CLEANUP_BATCH_SIZE = 500;
 // complementares à deduplicação por refeição (dedupe_key):
 // - por APARELHO (ou conta, se logado): 3 por dia — é o limite que vale pro
 //   uso normal; a chave é o mesmo HMAC do dedupe_key, nada em texto puro;
-// - por IP (rede): teto bem maior, só pra cortar spam saindo de um ponto só.
-//   Todo mundo no mesmo Wi-Fi (o do campus) divide um IP público, então um
-//   limite por IP apertado barrava gente de verdade — por isso ele é frouxo.
+// - por IP (rede): teto só pra cortar spam saindo de um ponto só. Todo mundo
+//   no Wi-Fi do campus divide UM IP público, então esse teto precisa caber o
+//   RU inteiro num dia (mais de 1.000 alunos, até 3 refeições): 3.000. O
+//   padrão antigo, 30, bloqueava o campus todo a partir da 31ª avaliação do
+//   dia (11/2026).
 // Os dois ajustáveis por variável de ambiente (ver .env.example e
 // decisoes-tecnicas.md); sql/017.
-const EVALUATIONS_PER_DEVICE_PER_DAY = limitFromEnv('EVALUATIONS_PER_DEVICE_PER_DAY', 3);
-const EVALUATIONS_PER_IP_PER_DAY = limitFromEnv('EVALUATIONS_PER_IP_PER_DAY', 30);
-
-// Inteiro positivo da variável de ambiente, ou o padrão se ausente/inválida.
-function limitFromEnv(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (raw === undefined || raw.trim() === '') return fallback;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) {
-    console.warn(`${name}="${raw}" inválido; usando o padrão ${fallback}.`);
-    return fallback;
-  }
-  return value;
-}
+const EVALUATIONS_PER_DEVICE_PER_DAY = positiveIntFromEnv('EVALUATIONS_PER_DEVICE_PER_DAY', 3);
+const EVALUATIONS_PER_IP_PER_DAY = positiveIntFromEnv('EVALUATIONS_PER_IP_PER_DAY', 3000);
 
 // Sobe as imagens antes de gravar a avaliação e devolve os caminhos. Se uma
 // falhar, apaga as que já subiram — nada de arquivo órfão sem avaliação.
