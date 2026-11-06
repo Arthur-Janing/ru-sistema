@@ -199,6 +199,6 @@ AdminAuditLog { id, actorId, actorName, action, targetId?, details (jsonb), crea
   string do banco ficam só em `backend/.env`, que deve estar no `.gitignore`.
 - Rodar `npm run lint` e `npm run format` (raiz) antes de commitar — ESLint e
   Prettier já configurados nos dois apps com a mesma config base.
-- Convenção de branches e commits documentada no README.md raiz
+- Convenção de branches e commits documentada no CONTRIBUTING.md raiz
   (`feature/rf01-...`, `fix(api): ...`) — seguir para manter a dupla sem
   conflitos e o histórico rastreável por RF.

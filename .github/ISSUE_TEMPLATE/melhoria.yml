@@ -1,0 +1,30 @@
+name: Melhoria ou funcionalidade
+description: Uma ideia nova ou um ajuste no que já existe.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Problema ou necessidade
+      description: Quem precisa disso (aluno, CIAE, nutricionista, admin) e por quê.
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: Proposta
+      description: Como você imagina que funcione. Telas, rotas e dados envolvidos, se souber.
+  - type: input
+    id: rf
+    attributes:
+      label: RF relacionado
+      placeholder: 'ex.: RF09, ou "novo"'
+  - type: dropdown
+    id: origem
+    attributes:
+      label: De onde veio o pedido
+      options:
+        - CIAE
+        - Nutricionista / equipe do RU
+        - Alunos
+        - Dupla do projeto
