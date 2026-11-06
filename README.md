@@ -1,5 +1,10 @@
 # RU Sistema
 
+[![CI](https://github.com/Arthur-Janing/ru-sistema/actions/workflows/ci.yml/badge.svg)](https://github.com/Arthur-Janing/ru-sistema/actions/workflows/ci.yml)
+
+**Em produção:** [ru-sistema-frontend.vercel.app](https://ru-sistema-frontend.vercel.app)
+· API: [ru-sistema-backend.vercel.app](https://ru-sistema-backend.vercel.app/health)
+
 O RU Sistema é uma plataforma web (com abordagem PWA para uso mobile) para
 divulgação do cardápio do Restaurante Universitário da UFSC — Campus
 Araranguá (unidade Jardim das Avenidas), coleta de avaliações de
@@ -18,7 +23,7 @@ técnicas: ver [docs/](docs/).
 
 ## Pré-requisitos
 
-- Node.js 20+ e npm 10+.
+- Node.js 22 (versão do CI — `nvm use` lê o `.nvmrc`; 20+ funciona) e npm 10+.
 - Uma conta/projeto no [Supabase](https://supabase.com) (gratuito). Para
   rodar o sistema é preciso ter as chaves de um projeto Supabase — ou peça
   acesso ao projeto Supabase da dupla para quem já tem, ou crie um projeto
@@ -180,43 +185,8 @@ EditorConfig, incluindo VS Code com a extensão).
 npm run build   # tsc no backend, tsc + vite build no frontend
 ```
 
-## Trabalhando em dupla
+## Contribuindo
 
-### Branches
-
-`tipo/rfXX-descricao-curta`, ex.:
-
-- `feature/rf01-cadastro-cardapio`
-- `feature/rf09-dashboard-gerencial`
-- `fix/rf12-bug-login-anonimo`
-
-Tipos: `feature`, `fix`, `chore`, `docs`. Uma branch por RF (ou por
-sub-tarefa de um RF grande) evita que as duas mudanças concorrentes toquem os
-mesmos arquivos ao mesmo tempo.
-
-### Commits
-
-Formato `tipo(escopo): descrição no imperativo`, em português, escopo
-`api` ou `web`:
-
-```
-feat(api): adiciona rota de cadastro de cardápio
-fix(web): corrige toggle de avaliação anônima
-docs: atualiza rastreabilidade de requisitos
-chore(api): configura eslint e prettier
-```
-
-Tipos: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`. Sempre que der,
-citar o(s) RF(s) atendido(s) na descrição do commit ou do PR — facilita
-montar a rastreabilidade pro relatório da disciplina (ver
-[docs/requisitos-rastreabilidade.md](docs/requisitos-rastreabilidade.md)).
-
-### Evitando conflito
-
-- Backend: mexeu em `routes/`, mexa também no `controller`/`service`
-  correspondente na mesma mudança — evita PR pela metade.
-- Frontend: cada tela vive na sua própria pasta em `frontend/src/pages/` —
-  trabalhar em telas diferentes já isola a maior parte dos conflitos.
-- Antes de começar algo grande, um aviso rápido pra dupla ("vou mexer em
-  X") evita retrabalho — mesmo com boa separação de pastas, dois PRs que
-  tocam o mesmo arquivo ainda podem conflitar.
+Fluxo de branch → Pull Request → merge, convenção de branches e commits,
+regras de migration e de segurança: ver [CONTRIBUTING.md](CONTRIBUTING.md).
+Para reportar uma falha de segurança: [SECURITY.md](SECURITY.md).
