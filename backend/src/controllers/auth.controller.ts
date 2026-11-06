@@ -140,6 +140,10 @@ export async function listUsers(_req: Request, res: Response) {
 }
 
 // RF12 — convida uma pessoa por e-mail (contas só por convite). Admin only.
+// Só para quem usa o painel (admin ou nutricionista): aluno avalia sem conta
+// (RF14), então convidar alguém como 'usuario' criaria uma conta sem uso. O
+// papel 'usuario' continua existindo para tirar o acesso de uma conta sem
+// apagá-la (PATCH /auth/users/:id/role).
 export async function inviteUser(req: Request, res: Response) {
   const { email, name, role } = req.body ?? {};
   const normalizedName = normalizeName(name);
@@ -150,10 +154,11 @@ export async function inviteUser(req: Request, res: Response) {
   if (!normalizedName) {
     return res.status(400).json({ error: 'name é obrigatório (até 120 caracteres)' });
   }
-  if (!isValidRole(role)) {
-    return res
-      .status(400)
-      .json({ error: "role é obrigatório e deve ser 'admin', 'nutricionista' ou 'usuario'" });
+  if (role !== 'admin' && role !== 'nutricionista') {
+    return res.status(400).json({
+      error:
+        "role é obrigatório e deve ser 'admin' ou 'nutricionista' (aluno usa o sistema sem conta)",
+    });
   }
 
   try {
