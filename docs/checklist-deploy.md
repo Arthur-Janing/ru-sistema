@@ -72,6 +72,22 @@ consulta só de leitura em produção (252 refeições; todo nome usado casou co
 o catálogo); depois de aplicada, os mesmos totais por seção, e `anon` e
 `authenticated` sem execute.
 
+As 031 e 032 (removem `meal_production` e `comment_themes`) foram aplicadas
+pelo MCP em 06/11/2026, **depois** do deploy do código que não usa mais as
+tabelas, e logo depois de um backup manual (`backup-database.yml`) concluído.
+Desta vez o `apply_migration` aceitou o `drop`. Conferido: as duas tabelas
+não existem mais e o backend continua respondendo.
+
+**Limpeza pré-lançamento (06/11/2026)**, feita depois do mesmo backup:
+apagadas as 1.048 avaliações da carga simulada (`dedupe_key` com o prefixo
+`carga-simulada-`), com respostas, motivos e histórico de denúncia em
+cascata, os 8 avisos de teste e **todas as 4 contas** (a pedido da dupla). Ficaram
+as 7 avaliações de teste com foto (de 13/10 a 05/11/2026) e os 84 cardápios.
+Cardápios, avisos e log do painel referenciam `profiles` com
+`on delete set null`, então perderam só o autor. **Sem nenhuma conta, o
+primeiro admin precisa ser criado de novo à mão** — ver "Primeiro admin" no
+README.
+
 ## 2. Deploy do backend na Vercel
 
 Ver o raciocínio completo em
@@ -332,7 +348,7 @@ depende de ajustes que só dá para fazer nos painéis:
    tabelas e as 7 funções; backend de produção respondendo normalmente e
    advisor de segurança sem nada novo (só os avisos já conhecidos da seção
    5).
-2. **SMTP próprio no Supabase** (Authentication → Emails → SMTP Settings).
+2. ~~**SMTP próprio no Supabase**~~ — feito em 06/11/2026 pela Management API: Gmail do projeto (`ru.sistema.ararangua@gmail.com`, `smtp.gmail.com:587`, senha de app em `backend/.env` como `SMTP_PASS` — guardar também no gerenciador de senhas da dupla), remetente "RU Sistema". Ao ligar o SMTP o Supabase deixou o limite em 2 e-mails/hora; subido para 30 (`rate_limit_email_sent`). Primeiro admin (admin + super admin) convidado nesse mesmo e-mail. Original: (Authentication → Emails → SMTP Settings).
    Sem ele, o Supabase só manda e-mail (convite e "Esqueci minha senha")
    para quem é membro da organização no painel do Supabase — qualquer outro
    endereço falha com "Email address not authorized", e o convite responde
@@ -340,11 +356,11 @@ depende de ajustes que só dá para fazer nos painéis:
    liberar, ou um serviço de e-mail transacional com plano gratuito (o
    volume do RU é pequeno). Preencher host, porta, usuário, senha e o
    remetente.
-3. **Desligar o cadastro aberto**: Authentication → Sign In / Providers →
+3. ~~**Desligar o cadastro aberto**~~ — feito em 06/11/2026 pela Management API (conferido: `/auth/v1/signup` responde `signup_disabled`; senha mínima do Supabase alinhada com a do app, 8 caracteres): Authentication → Sign In / Providers →
    "Allow new users to sign up" desligado. O app não tem mais "Criar conta",
    mas a API do Supabase Auth aceitaria cadastro direto com a chave
    anônima. Convites continuam funcionando com isso desligado.
-4. **E-mail de convite em português**: Authentication → Emails → Templates
+4. ~~**E-mail de convite em português**~~ — feito em 06/11/2026, junto com o de redefinição de senha (no plano gratuito o Supabase só deixa editar templates **depois** do SMTP próprio — a API responde 400 antes disso): Authentication → Emails → Templates
    → "Invite user". Sugestão:
    - Assunto: `Convite para o painel do RU Sistema`
    - Corpo:
@@ -362,7 +378,7 @@ depende de ajustes que só dá para fazer nos painéis:
    Se o modelo "Reset Password" ainda estiver em inglês, vale traduzir
    também.
 
-5. **Redirect URLs** (Authentication → URL Configuration): a URL do
+5. ~~**Redirect URLs**~~ — conferido em 06/11/2026: Site URL e Redirect URLs já apontam para `https://ru-sistema-frontend.vercel.app` (Authentication → URL Configuration): a URL do
    frontend (`FRONTEND_URL`) precisa estar na lista — agora vale também
    para o link de convite (seção 2, passo 4).
 6. **`BACKUP_PASSPHRASE`** no GitHub (seção 4, passo 3).
@@ -372,6 +388,6 @@ depende de ajustes que só dá para fazer nos painéis:
 8. **CSP x URLs**: se a URL do backend ou o projeto do Supabase mudarem,
    atualizar `connect-src`/`img-src` em `frontend/vercel.json` — senão o
    navegador bloqueia as chamadas à API e as fotos das denúncias.
-9. Opcional: GitHub → Settings → Code security → ligar "Dependabot alerts"
+9. ~~Opcional~~ feito em 06/11/2026: GitHub → Settings → Code security → ligar "Dependabot alerts"
    e "Dependabot security updates" (avisa e abre PR quando sai correção de
    vulnerabilidade numa dependência).
