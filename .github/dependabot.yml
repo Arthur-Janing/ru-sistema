@@ -1,0 +1,45 @@
+# Atualizações automáticas de dependências (Dependabot).
+#
+# Semanal e agrupado, para não abrir um PR por pacote: um PR para o que vai
+# para produção, um para as ferramentas de desenvolvimento e um para as
+# GitHub Actions. Correções de segurança continuam saindo na hora, fora do
+# calendário (Dependabot security updates, ligado em Settings → Code
+# security). O CI roda em todo PR — só fazer merge com ele verde.
+version: 2
+updates:
+  # Monorepo com npm workspaces: um package-lock.json só, na raiz, cobre
+  # backend e frontend.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Sao_Paulo
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: chore(deps)
+      prefix-development: chore(deps-dev)
+    groups:
+      producao:
+        dependency-type: production
+        update-types: [minor, patch]
+      desenvolvimento:
+        dependency-type: development
+        update-types: [minor, patch]
+    # Major muda API: sai em PR próprio, um por pacote, para revisar com calma.
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Sao_Paulo
+    labels: [dependencies, 'area: ci']
+    commit-message:
+      prefix: chore(ci)
+    groups:
+      actions:
+        patterns: ['*']
