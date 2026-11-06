@@ -1,4 +1,5 @@
 import rateLimit from 'express-rate-limit';
+import { positiveIntFromEnv } from '../utils/env';
 
 // RNF Segurança — limite de taxa nas rotas mais expostas a abuso: força
 // bruta de login/cadastro/redefinição de senha, e spam de avaliações (RF14
@@ -20,9 +21,16 @@ export const authLimiter = rateLimit({
   message: { error: 'Muitas tentativas. Tente novamente em alguns minutos.' },
 });
 
+// Contado por IP, e todo mundo no Wi-Fi do campus divide UM IP público: no
+// pico do almoço centenas de alunos avaliam pela mesma rede na mesma hora. O
+// padrão antigo (20/hora) barrava o 21º aluno do Wi-Fi. Quem segura cada
+// pessoa é o limite diário por aparelho (evaluations.service.ts); este só
+// corta script martelando a rota. Ajustável por EVALUATIONS_PER_IP_PER_HOUR.
+export const EVALUATIONS_PER_IP_PER_HOUR = positiveIntFromEnv('EVALUATIONS_PER_IP_PER_HOUR', 500);
+
 export const evaluationsLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hora
-  limit: 20,
+  limit: EVALUATIONS_PER_IP_PER_HOUR,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Muitas avaliações enviadas. Tente novamente mais tarde.' },

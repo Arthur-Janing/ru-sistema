@@ -703,7 +703,7 @@ describe('rotas públicas (não exigem login)', () => {
     expect(ipFn).toBe('check_and_increment_daily_limit');
     expect(ipArgs.p_key).toMatch(/^ip:/);
     expect(ipArgs.p_day).toBe(todayInRuTimeZone());
-    expect(ipArgs.p_limit).toBe(30);
+    expect(ipArgs.p_limit).toBe(3000);
   });
 
   it('POST /evaluations com login consome a cota diária da CONTA ("u:"), não do aparelho', async () => {

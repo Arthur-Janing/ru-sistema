@@ -444,6 +444,23 @@ deixa o IP só como teto frouxo. Os dois números são ajustáveis por variável
 de ambiente (`EVALUATIONS_PER_DEVICE_PER_DAY`, `EVALUATIONS_PER_IP_PER_DAY`
 — ver `backend/.env.example`), sem redeploy de código.
 
+**Tetos por IP do tamanho do campus (11/2026).** Mesmo "frouxos", os tetos
+por IP ainda eram pequenos para o lançamento a mais de 1.000 alunos: 30 por
+dia (no banco, sql/017) e 20 por hora (`evaluationsLimiter`, na memória da
+instância). Com o Wi-Fi do campus saindo por um IP só, o 21º aluno da rede
+numa hora recebia "Muitas avaliações enviadas", e da 31ª avaliação em diante o
+campus inteiro ficava bloqueado até o dia seguinte — só quem estava no 4G
+avaliava. Os padrões passaram a **3.000 por dia** (RU inteiro, até 3
+refeições) e **500 por hora** (pico do almoço), o da hora também ajustável
+(`EVALUATIONS_PER_IP_PER_HOUR`). O limite que segura cada pessoa continua o
+por aparelho (3/dia) e a deduplicação por refeição. Custo assumido: um script
+saindo de um IP só, trocando o id do aparelho a cada envio, consegue até 500
+avaliações falsas por hora antes de ser barrado — ficam identificáveis no
+banco (mesmo hash de IP) e removíveis; um teto por IP mais apertado puniria o
+uso legítimo do campus, que é o caso comum. Se a variável
+`EVALUATIONS_PER_IP_PER_DAY` estiver cadastrada na Vercel com o valor antigo,
+ela vence o padrão do código — conferir em Settings → Environment Variables.
+
 Limitação honesta e assumida: o id do aparelho vive no navegador. Limpar os
 dados do site, usar aba anônima ou outro navegador gera um id novo e, com
 ele, outra cota de 3 — quem quiser burlar consegue; o teto por rede e o
