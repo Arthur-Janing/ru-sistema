@@ -9,6 +9,9 @@ import app from '../index';
 
 vi.hoisted(() => {
   process.env.VERCEL = '1';
+  // limite por hora baixo só neste arquivo, pra não precisar de 500 envios;
+  // o padrão (500) é conferido em rateLimitDefaults.test.ts
+  process.env.EVALUATIONS_PER_IP_PER_HOUR = '5';
 });
 
 vi.mock('../lib/supabase', () => {
@@ -54,10 +57,10 @@ describe('authLimiter (login/cadastro/recuperação de senha)', () => {
 });
 
 describe('evaluationsLimiter (POST /evaluations, RF14 anônimo)', () => {
-  it('libera 20 avaliações por hora e barra a 21ª com 429', async () => {
+  it('respeita EVALUATIONS_PER_IP_PER_HOUR: libera 5 e barra a 6ª com 429', async () => {
     const evaluation = { mealDate: '2026-09-10', meal: 'almoco', answers: [] };
 
-    for (let n = 1; n <= 20; n += 1) {
+    for (let n = 1; n <= 5; n += 1) {
       const res = await request(app).post('/evaluations').send(evaluation);
       expect(res.status, `avaliação ${n}`).not.toBe(429);
     }
@@ -67,5 +70,6 @@ describe('evaluationsLimiter (POST /evaluations, RF14 anônimo)', () => {
     expect(blocked.body).toEqual({
       error: 'Muitas avaliações enviadas. Tente novamente mais tarde.',
     });
+    expect(blocked.headers['ratelimit-limit']).toBe('5');
   });
 });

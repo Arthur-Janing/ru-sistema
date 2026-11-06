@@ -19,9 +19,14 @@ const ROLE_OPTIONS: { value: Role; label: string; hint: string }[] = [
   {
     value: 'usuario',
     label: 'Usuário',
-    hint: 'Entra com a conta, mas só vê o painel quando a conta for promovida.',
+    hint: 'Sem acesso ao painel (a conta continua existindo).',
   },
 ];
+
+// O convite é só para quem usa o painel: aluno avalia sem conta (RF14), então
+// "Usuário" não aparece aqui. Ele continua na troca de papel das contas
+// existentes, para tirar o acesso ao painel sem apagar a conta.
+const INVITE_ROLE_OPTIONS = ROLE_OPTIONS.filter((option) => option.value !== 'usuario');
 
 const ROLE_BADGES: Record<Role, string> = {
   admin: 'badge badge--solid badge-mustard',
@@ -57,9 +62,10 @@ function plural(count: number, one: string, many: string) {
 }
 
 // RF12 Gerenciamento de Usuários — contas só por convite: o admin informa
-// nome, e-mail e papel, e a pessoa recebe um link no e-mail para definir a
-// própria senha. Aqui também se reenvia ou cancela um convite pendente, se
-// troca o papel (admin/nutricionista/usuario) e se escolhe quais abas do
+// nome, e-mail e papel (admin ou nutricionista), e a pessoa recebe um link no
+// e-mail para definir a própria senha. Aqui também se reenvia ou cancela um
+// convite pendente, se troca o papel (admin/nutricionista/usuario — este
+// último tira o acesso ao painel sem apagar a conta) e se escolhe quais abas do
 // painel a nutricionista pode usar. Toda a checagem de verdade acontece no
 // backend (requireAuth + requireAdmin em /auth/users*, requirePermission em
 // cada rota do painel), esta tela só chama a API.
@@ -212,7 +218,7 @@ export function AdminUsers() {
   const admins = active.filter((u) => u.role === 'admin').length;
   const nutritionists = active.filter((u) => u.role === 'nutricionista').length;
   const pending = users.length - active.length;
-  const roleHint = ROLE_OPTIONS.find((option) => option.value === form.role)?.hint;
+  const roleHint = INVITE_ROLE_OPTIONS.find((option) => option.value === form.role)?.hint;
 
   return (
     <div className="stack">
@@ -267,7 +273,7 @@ export function AdminUsers() {
         <div className="field">
           <label id="invite-role-label">Papel</label>
           <div className="segmented" role="group" aria-labelledby="invite-role-label">
-            {ROLE_OPTIONS.map(({ value, label }) => (
+            {INVITE_ROLE_OPTIONS.map(({ value, label }) => (
               <button
                 key={value}
                 type="button"
