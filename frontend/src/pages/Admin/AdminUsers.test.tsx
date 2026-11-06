@@ -112,7 +112,8 @@ describe('AdminUsers', () => {
       id: 'u-novo',
       name: 'Ciclana',
       email: 'ciclana@ufsc.br',
-      role: 'usuario',
+      role: 'nutricionista',
+      permissions: [],
       invitePending: true,
     });
     const user = userEvent.setup();
@@ -121,17 +122,35 @@ describe('AdminUsers', () => {
 
     await user.type(screen.getByLabelText('Nome'), '  Ciclana ');
     await user.type(screen.getByLabelText('E-mail'), 'ciclana@ufsc.br');
-    await user.click(screen.getByRole('button', { name: 'Usuário' }));
+    await user.click(screen.getByRole('button', { name: 'Nutricionista' }));
     await user.click(screen.getByRole('button', { name: 'Enviar convite' }));
 
     expect(post).toHaveBeenCalledWith('/auth/users/invite', {
       name: 'Ciclana',
       email: 'ciclana@ufsc.br',
-      role: 'usuario',
+      role: 'nutricionista',
     });
     expect(await screen.findByText(/Convite enviado para ciclana@ufsc.br/)).toBeTruthy();
     expect(within(rowOf('Ciclana')).getByText('Convite pendente')).toBeTruthy();
     expect((screen.getByLabelText('Nome') as HTMLInputElement).value).toBe('');
+  });
+
+  // aluno avalia sem conta: convite é só para quem usa o painel
+  it('o convite oferece só Admin e Nutricionista, sem Usuário', async () => {
+    render(<AdminUsers />);
+    await screen.findByText('Beltrano Convidado');
+
+    const papel = screen.getByRole('group', { name: 'Papel' });
+    expect(
+      within(papel)
+        .getAllByRole('button')
+        .map((b) => b.textContent)
+    ).toEqual(['Admin', 'Nutricionista']);
+    // continua na troca de papel de quem já tem conta (tirar o acesso)
+    const select = within(rowOf('Fulana Ativa')).getByRole('combobox', {
+      name: 'Papel de Fulana Ativa',
+    });
+    expect(within(select).getByRole('option', { name: 'Usuário' })).toBeTruthy();
   });
 
   it('o papel do convite começa como admin', async () => {
