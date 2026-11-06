@@ -1348,6 +1348,8 @@ describe('usuário logado com papel "admin"', () => {
       ['e-mail inválido', { email: 'nao-e-email', name: 'Fulano', role: 'admin' }],
       ['nome vazio', { email: 'a@b.co', name: '   ', role: 'admin' }],
       ['papel inválido', { email: 'a@b.co', name: 'Fulano', role: 'dono' }],
+      // aluno usa o sistema sem conta: convite é só para quem usa o painel
+      ['papel usuario', { email: 'a@b.co', name: 'Fulano', role: 'usuario' }],
       ['sem papel', { email: 'a@b.co', name: 'Fulano' }],
       ['campos de tipo errado', { email: { x: 1 }, name: 42, role: ['admin'] }],
     ])('POST /auth/users/invite com %s devolve 400', async (_label, body) => {

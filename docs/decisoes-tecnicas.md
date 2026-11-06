@@ -1070,6 +1070,11 @@ login, sessão, um alvo a mais —, e o e-mail nunca era comprovado. Agora:
 - Convite pendente pode ser reenviado (é só convidar de novo) ou cancelado
   (`DELETE /auth/users/:id/invite`, que apaga a conta pendente e invalida o
   link). Conta já ativa não sai por aí: para tirar o acesso, rebaixa-se.
+- O convite é só para quem usa o painel: papel `admin` ou `nutricionista`
+  (11/2026). Aluno avalia sem conta (RF14), então convidar alguém como
+  `usuario` só criava uma conta sem uso; o backend recusa com 400 e a tela
+  nem oferece a opção. `usuario` continua existindo na troca de papel, para
+  tirar o acesso ao painel de uma conta ativa sem apagá-la.
 - Convite pendente não conta como admin na regra "sempre resta um admin":
   senão dava para rebaixar o último admin ativo contando com alguém que
   nunca entrou.
