@@ -16,10 +16,10 @@
     "format:check": "prettier --check ."
   },
   "devDependencies": {
-    "concurrently": "^10.0.5",
+    "concurrently": "^10.0.7",
     "glob": "^14.0.4",
     "minimatch": "^11.0.5",
-    "prettier": "^3.9.6"
+    "prettier": "^3.9.10"
   },
   "allowScripts": {
     "esbuild": false
