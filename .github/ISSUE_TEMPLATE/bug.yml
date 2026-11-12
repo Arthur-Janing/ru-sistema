@@ -1,0 +1,48 @@
+name: Bug
+description: Algo não funciona como deveria.
+labels: [bug]
+body:
+  - type: textarea
+    id: o-que-aconteceu
+    attributes:
+      label: O que aconteceu
+      description: E o que você esperava que acontecesse.
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como reproduzir
+      placeholder: |
+        1. Abrir Admin → Cardápio
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Onde
+      options:
+        - Cardápio (público)
+        - Avaliar / Denunciar (público)
+        - Painel admin
+        - API / backend
+        - Banco / Supabase
+        - Instalação do app (PWA) / notificações
+    validations:
+      required: true
+  - type: input
+    id: aparelho
+    attributes:
+      label: Aparelho e navegador
+      placeholder: 'ex.: Android 14 + Chrome, iPhone + Safari, Windows + Edge'
+  - type: input
+    id: rf
+    attributes:
+      label: RF relacionado
+      placeholder: 'ex.: RF05'
+  - type: markdown
+    attributes:
+      value: >-
+        Não cole chaves, senhas, e-mails de alunos nem prints com dados
+        pessoais.

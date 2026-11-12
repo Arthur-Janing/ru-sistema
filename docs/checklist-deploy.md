@@ -295,6 +295,17 @@ que o que foi publicado tem teste quebrado — ou uma dependência com
 vulnerabilidade alta/crítica (corrigir com `npm audit fix` na raiz, rodar
 os testes e commitar o `package-lock.json`).
 
+Um segundo job, `secrets`, roda o [gitleaks](https://github.com/gitleaks/gitleaks)
+no histórico inteiro a cada push e PR — é o substituto do secret scanning do
+GitHub, que em repositório privado só existe no plano pago (conferido em
+06/11/2026: a API responde "Secret scanning is not available for this
+repository"). Pelo mesmo motivo **não há proteção de branch na `main`**
+(precisa de GitHub Pro ou repositório público): a regra "merge só com CI
+verde" é combinada da dupla, ver [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+Dependências: `.github/dependabot.yml` abre PRs semanais agrupados (produção,
+desenvolvimento e GitHub Actions); alertas e PRs de segurança saem na hora.
+
 ## 9. Notificações (RF15) — passo a passo do primeiro uso
 
 1. ~~Rodar `backend/sql/011_create_notifications.sql` no Supabase~~ —
