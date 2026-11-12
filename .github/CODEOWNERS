@@ -1,0 +1,4 @@
+# Revisores pedidos automaticamente em todo PR (a dupla do projeto).
+# Mais específico vence: dá para separar por pasta (ex.: /backend/sql/)
+# quando alguém passar a cuidar de uma parte só.
+* @Arthur-Janing @ArthurBogoni

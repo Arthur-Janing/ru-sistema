@@ -2,17 +2,16 @@
 node_modules/
 
 # Variáveis de ambiente (nunca commitar chaves do Supabase)
-.env
-.env.local
-.env.*.local
+.env*
+!.env.example
 
 # Build
 dist/
 build/
-frontend/dist/
+frontend/dev-dist/
 
-# Prisma
-backend/prisma/*.db
+# Hospedagem
+.vercel
 
 # Logs
 *.log
@@ -23,12 +22,6 @@ npm-debug.log*
 !.vscode/extensions.json
 .DS_Store
 Thumbs.db
-frontend/dev-dist/
-backend/dist/
-frontend/dist/
 
-.vercel
-.env*
-
-# configuração pessoal do Claude Code
+# Configuração pessoal do Claude Code
 .claude/settings.local.json

@@ -14,10 +14,11 @@ Plataforma web (com abordagem PWA para uso mobile) para divulgação do cardápi
 coleta de avaliações de satisfação (café da manhã/almoço/jantar) e um painel administrativo com
 dashboards e relatórios para apoiar a gestão do restaurante.
 
-Já existe um protótipo de referência em `docs/prototipo/ru-sistema.jsx` — um único
-componente React usando armazenamento chave-valor em memória. Ele define o comportamento
-esperado das telas e a identidade visual do projeto. Este projeto real substitui o
-armazenamento local por uma API HTTP de verdade com banco relacional.
+O ponto de partida foi um protótipo de referência (não versionado neste
+repositório) — um único componente React usando armazenamento chave-valor em memória.
+Ele definiu o comportamento esperado das telas e a identidade visual do projeto. Este
+projeto real substitui o armazenamento local por uma API HTTP de verdade com banco
+relacional.
 
 ## Stack
 
@@ -26,8 +27,8 @@ armazenamento local por uma API HTTP de verdade com banco relacional.
   concentra regras de negócio e validações, e é o único lugar que usa a
   `SUPABASE_SERVICE_ROLE_KEY`. O frontend nunca fala direto com o Supabase.
 - **Banco de dados + Auth**: Supabase (Postgres gerenciado + Supabase Auth para
-  login/papéis). Acesso ao banco a partir do backend via Prisma (apontando para a
-  connection string do Supabase) ou via `@supabase/supabase-js` com a service key.
+  login/papéis). Acesso ao banco a partir do backend via `@supabase/supabase-js`
+  com a service key; o esquema é mantido por migrations SQL em `backend/sql/`.
 - **Autenticação**: Supabase Auth, com papéis `admin` e `usuario` guardados numa
   tabela `profiles` (ligada ao `auth.users` do Supabase). O backend valida o token
   do Supabase em cada rota protegida antes de executar qualquer lógica.
@@ -70,7 +71,6 @@ raiz, um único `node_modules`/`package-lock.json`, `npm install` uma vez só
   arquitetura.md               -> diagrama frontend -> backend -> Supabase e o porquê
   requisitos-rastreabilidade.md -> RF01-RF16 -> endpoint/tela
   decisoes-tecnicas.md          -> decisões não óbvias e o raciocínio por trás delas
-  /prototipo -> protótipo de referência (não editar, só consultar)
 README.md
 CLAUDE.md
 ```
@@ -199,6 +199,6 @@ AdminAuditLog { id, actorId, actorName, action, targetId?, details (jsonb), crea
   string do banco ficam só em `backend/.env`, que deve estar no `.gitignore`.
 - Rodar `npm run lint` e `npm run format` (raiz) antes de commitar — ESLint e
   Prettier já configurados nos dois apps com a mesma config base.
-- Convenção de branches e commits documentada no README.md raiz
+- Convenção de branches e commits documentada no CONTRIBUTING.md raiz
   (`feature/rf01-...`, `fix(api): ...`) — seguir para manter a dupla sem
   conflitos e o histórico rastreável por RF.

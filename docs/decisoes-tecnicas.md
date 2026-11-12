@@ -1195,6 +1195,34 @@ de levar sessões e tokens do Supabase Auth e é criptografado quando o secret
 **O que só a equipe faz (painel do Supabase e do GitHub):** ver
 [checklist-deploy.md](checklist-deploy.md), seção 11.
 
+## Overrides de `minimatch` e `glob` na raiz (RNF Segurança, 11/2026)
+
+Ao ligar o Dependabot (06/11/2026) apareceram 25 alertas, todos em
+dependências de **desenvolvimento** (nada que roda no servidor — o CI já
+barrava as de produção). `npm audit fix` resolveu os três altos (undici, vite,
+zod) e os moderados de Vitest/fast-uri. Sobraram dois que o npm só sabia
+"corrigir" com **downgrade** de major (ESLint 10 → 9, vite-plugin-pwa 1.3 →
+1.1), o que não faz sentido:
+
+- **minimatch** (ReDoS, vulnerável `< 11.0.1`): o ESLint 10, o
+  `@eslint/config-array` e o `typescript-eslint` ainda pedem `^10`;
+- **glob** (vulnerável `<= 14.0.1`): o `workbox-build` (gera o service worker
+  do PWA) ainda pede `^11`.
+
+A correção foi declarar `minimatch@^11.0.5` e `glob@^14.0.4` como
+devDependencies da raiz e apontar os `overrides` do `package.json` para elas
+(`"$minimatch"`, `"$glob"`), só nesses pacotes — o resto da árvore que usa
+versões antigas e não vulneráveis (ex.: `minimatch@5` do `filelist`) não é
+tocado. Lint, testes e o build do PWA conferem que a API das versões novas
+continua servindo. **Quando** ESLint, typescript-eslint e workbox-build
+passarem a pedir versões corrigidas, apagar as duas devDependencies e o bloco
+`overrides` (`npm ls minimatch glob` mostra quem pede o quê).
+
+Sem correção: `deepmerge <= 4.3.1` (severidade baixa, usado pelo plugin de
+resolução do Rollup dentro do workbox-build) não tem versão corrigida
+publicada. Roda só no build, sobre a nossa própria config — sem entrada de
+usuário — então o alerta foi aceito e dispensado no GitHub com esse motivo.
+
 ## Super admin e log do painel (RF12, RNF Segurança)
 
 **O que é.** A aba **Logs** do painel mostra tudo o que foi feito nele —
