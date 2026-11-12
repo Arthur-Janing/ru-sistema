@@ -16,23 +16,23 @@ projeto Vercel recriado).
 Conferir se todas as migrations de `backend/sql/` já foram rodadas no
 projeto Supabase, **na ordem numérica** (ver `backend/sql/README.md`).
 
-Situação conferida via MCP do Supabase em 01/10/2026: **nenhuma pendente**
+Situação conferida no Supabase em 01/10/2026: **nenhuma pendente**
 — 001 a 011 aplicadas. A 004 (índices de FK) e a 005 (policies de
 `profiles` com `(select auth.uid())`) foram rodadas pelo SQL Editor, por
 isso não aparecem no histórico de migrations do Supabase
 (`supabase_migrations`); o efeito delas foi conferido direto no banco
 (índice `menu_entries_created_by_id_idx` e as duas policies reescritas).
-A 011 (`notifications` + `push_subscriptions`, RF15) foi aplicada pelo MCP.
+A 011 (`notifications` + `push_subscriptions`, RF15) foi aplicada no Supabase.
 
 A 022 (papel `nutricionista` + `profiles.permissions`, RF12) foi aplicada
-pelo MCP em 23/10/2026, **antes** do deploy do código que lê a coluna.
+no Supabase em 23/10/2026, **antes** do deploy do código que lê a coluna.
 Conferido no catálogo: `profiles_role_check` aceita os três papéis, os 4
 perfis existentes ficaram com `permissions = '{}'` e `update_report` aceita
 nutricionista com a aba Denúncias, continuando executável só pela
 `service_role`.
 
 A 023 (`profiles.is_super_admin` + `admin_audit_log.actor_name`, RF12) foi
-aplicada pelo MCP em 01/11/2026, **antes** do deploy do código que lê a
+aplicada no Supabase em 01/11/2026, **antes** do deploy do código que lê a
 coluna. Conferido no catálogo: check `profiles_super_admin_is_admin_check`,
 coluna `actor_name` e índice `admin_audit_log_action_created_at_idx` criados;
 `anon` continua sem acesso a `admin_audit_log`. Uma conta marcada como super
@@ -40,7 +40,7 @@ admin (promovida a admin junto, como o check exige) — para marcar outra, ver
 "Super admin e log do painel" em [decisoes-tecnicas.md](decisoes-tecnicas.md).
 
 As 024–027 (RPC do relatório agregado, acompanhamento da denúncia, produção e
-resto-ingesta, temas dos comentários) foram aplicadas pelo MCP em
+resto-ingesta, temas dos comentários) foram aplicadas no Supabase em
 02/11/2026, **antes** do deploy do código. Antes de aplicar, cada uma rodou
 em produção numa transação desfeita (checks recusando o que devem, 9 temas
 iniciais); depois, `npm run compare-report -w backend -- 2026-08-01
@@ -50,14 +50,13 @@ o default da 021 não vale para funções (ver `backend/sql/README.md`) — e o
 execute foi revogado na hora; todas as funções do `public` ficaram só com
 a `service_role`, e `anon`/`authenticated` sem acesso às tabelas novas.
 
-A 028 (lista de indicadores das perguntas, RF05) foi aplicada pelo MCP em
+A 028 (lista de indicadores das perguntas, RF05) foi aplicada no Supabase em
 03/11/2026, **antes** do deploy do código. Conferido: 7 indicadores criados
 a partir das `dimension` existentes, as 7 perguntas com `indicator_id` e
 `dimension` igual ao nome do indicador, gatilhos sem execute para `anon`.
-O `apply_migration` do MCP recusa ("declined") migration com `drop` —
-os gatilhos usam `create or replace trigger` (Postgres 14+) por isso.
+Os gatilhos usam `create or replace trigger` (Postgres 14+), sem `drop`.
 
-A 029 (catálogo de pratos) foi aplicada pelo MCP em 04/11/2026, **antes** do
+A 029 (catálogo de pratos) foi aplicada no Supabase em 04/11/2026, **antes** do
 deploy do código. A primeira tentativa parou em `column reference "value" is
 ambiguous` (a coluna de saída de `jsonb_array_elements_text` também se chama
 `value`, como `app_settings.value`) e não deixou nada no banco — a migration
@@ -66,14 +65,14 @@ Depois de aplicada: 114 pratos (52 carne, 33 guarnição, 9 saladas, 16
 sobremesas, 4 fixos — os dos quadros de 28/09 a 08/11 mais os que já estavam
 em `menu_entries`), `dish_name_key` e `dishes` sem acesso para `anon`.
 
-A 030 (`dish_usage`, vezes de cada prato no cardápio) foi aplicada pelo MCP
+A 030 (`dish_usage`, vezes de cada prato no cardápio) foi aplicada no Supabase
 em 04/11/2026, **antes** do deploy do código. O corpo rodou antes como
 consulta só de leitura em produção (252 refeições; todo nome usado casou com
 o catálogo); depois de aplicada, os mesmos totais por seção, e `anon` e
 `authenticated` sem execute.
 
 As 031 e 032 (removem `meal_production` e `comment_themes`) foram aplicadas
-pelo MCP em 06/11/2026, **depois** do deploy do código que não usa mais as
+no Supabase em 06/11/2026, **depois** do deploy do código que não usa mais as
 tabelas, e logo depois de um backup manual (`backup-database.yml`) concluído.
 Desta vez o `apply_migration` aceitou o `drop`. Conferido: as duas tabelas
 não existem mais e o backend continua respondendo.
@@ -197,7 +196,7 @@ não precisa de secret nenhum.
 
 ## 5. Advisors do Supabase — o que foi checado
 
-Rodado via MCP do Supabase em 2026-09-10, projeto `ru-sistema`
+Rodado no Supabase em 2026-09-10, projeto `ru-sistema`
 (`smlsuwvrvjelzgsplrou`). Nada aqui bloqueia o deploy; documentado pra
 vocês decidirem o que tratar.
 
@@ -353,7 +352,7 @@ terminam, CSP, banco fechado para a chave anônima — ver
 depende de ajustes que só dá para fazer nos painéis:
 
 1. ~~**Migration `021`** (`backend/sql/021_revoke_data_api_privileges.sql`)
-   aplicada no Supabase~~ — feito em 16/10/2026 pelo MCP. Conferido no
+   aplicada no Supabase~~ — feito em 16/10/2026. Conferido no
    catálogo: `anon`/`authenticated` sem nenhum privilégio em tabela, coluna,
    sequência ou função do `public`; a `service_role` continua com todas as
    tabelas e as 7 funções; backend de produção respondendo normalmente e
