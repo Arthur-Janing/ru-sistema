@@ -1,7 +1,7 @@
 {
   "name": "api",
   "version": "1.0.0",
-  "description": "",
+  "description": "API do RU Sistema: cardápio, avaliações e painel de gestão do Restaurante Universitário (UFSC Araranguá).",
   "main": "dist/index.js",
   "private": true,
   "scripts": {
@@ -13,9 +13,8 @@
     "test": "vitest run",
     "compare-report": "tsx --env-file=.env scripts/compare-report.ts"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "Arthur Janing e Arthur (Kobetech)",
+  "license": "UNLICENSED",
   "type": "commonjs",
   "dependencies": {
     "@supabase/supabase-js": "^2.116.0",
