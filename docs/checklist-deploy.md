@@ -74,8 +74,12 @@ o catálogo); depois de aplicada, os mesmos totais por seção, e `anon` e
 As 031 e 032 (removem `meal_production` e `comment_themes`) foram aplicadas
 no Supabase em 06/11/2026, **depois** do deploy do código que não usa mais as
 tabelas, e logo depois de um backup manual (`backup-database.yml`) concluído.
-Desta vez o `apply_migration` aceitou o `drop`. Conferido: as duas tabelas
-não existem mais e o backend continua respondendo.
+Conferido: as duas tabelas não existem mais e o backend continua respondendo.
+
+A 033 (`report_public_summary`, resumo público da denúncia no mural, RF08)
+foi aplicada no Supabase em 12/11/2026, **antes** do deploy do código que lê
+a coluna. Conferido no catálogo: coluna `text` com check de 1 a 300
+caracteres e nenhum privilégio para `anon`/`authenticated`.
 
 **Limpeza pré-lançamento (06/11/2026)**, feita depois do mesmo backup:
 apagadas as 1.048 avaliações da carga simulada (`dedupe_key` com o prefixo
