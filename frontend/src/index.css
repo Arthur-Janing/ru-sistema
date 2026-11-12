@@ -3130,6 +3130,19 @@ details > summary {
   background: var(--color-panel);
 }
 
+/* atalhos de período do Histórico: linha inteira acima dos campos */
+.filters-bar__presets {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.filters-bar__presets .field__label {
+  font-size: var(--text-xs);
+}
+
 .filters-bar .field label {
   font-size: var(--text-xs);
 }
@@ -3686,6 +3699,46 @@ details > summary {
   font-size: var(--text-xs);
   color: var(--color-ink-soft);
   white-space: nowrap;
+}
+
+/* avaliação recolhida: só o cabeçalho, sem a linha que o separa do corpo */
+.evaluation-item__head--collapsed {
+  border-bottom: none;
+}
+
+.evaluation-item__aside {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+/* seta que expande e recolhe os detalhes da avaliação */
+.evaluation-item__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  border: 1px solid var(--color-steel);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-ufsc-blue);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.evaluation-item__toggle:hover {
+  background: var(--color-ufsc-blue-soft);
+  border-color: var(--color-ufsc-blue);
+}
+
+.evaluation-item__toggle svg {
+  transition: transform 0.15s var(--ease);
+}
+
+.evaluation-item__toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
 }
 
 .evaluation-item__body {
@@ -5187,6 +5240,11 @@ fieldset.flag-fields:disabled {
   .week-nav__date .input,
   .segmented--compact button {
     min-height: 2.75rem;
+  }
+
+  .evaluation-item__toggle {
+    width: 2.75rem;
+    height: 2.75rem;
   }
 
   .checkbox-field {
