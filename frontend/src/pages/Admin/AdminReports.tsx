@@ -7,10 +7,11 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   TriangleAlert,
 } from 'lucide-react';
 import { api, ApiError, downloadAuthenticated } from '../../lib/api';
-import { todayISO } from '../../lib/dates';
+import { formatDatePtBr, todayISO } from '../../lib/dates';
 import { addDays } from '../../lib/evaluation';
 import { MEAL_LABELS, MEALS } from '../../lib/meals';
 import {
@@ -64,9 +65,11 @@ interface Props {
 // RF08 Comentários dos Usuários (canal Avaliar / Denunciar) — gestão das
 // denúncias no estilo CRM. Cada denúncia é um chamado com protocolo,
 // situação, prioridade, categoria, responsável e prazo de 7 dias (o mesmo
-// SLA do Dashboard). A tela abre com os indicadores do período, o funil em
-// quadro (arrastar entre colunas muda a situação) ou em lista, e a ficha de
-// cada denúncia com a linha do tempo do que foi feito (sql/019).
+// SLA do Dashboard). A tela abre com os indicadores do período, a busca com
+// os atalhos do dia a dia ("Minhas", "Sem responsável") e o funil em quadro
+// (arrastar entre colunas muda a situação) ou em lista; os demais filtros
+// ficam recolhidos em "Mais filtros". A ficha de cada denúncia guia o
+// tratamento etapa por etapa (sql/019).
 export function AdminReports({ questions, currentUser }: Props) {
   const [period, setPeriod] = useState(() => {
     const to = todayISO();
@@ -90,6 +93,7 @@ export function AdminReports({ questions, currentUser }: Props) {
     initialStatus?: ReportTreatmentStatus;
   } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [moreFilters, setMoreFilters] = useState(false);
 
   // sempre baixa todas as denúncias do período e filtra aqui: indicadores,
   // colunas e contadores saem da mesma resposta
@@ -161,6 +165,21 @@ export function AdminReports({ questions, currentUser }: Props) {
       const open = isOpen(treatmentOf(r).status);
       return listScope === 'todas' || (listScope === 'abertas' ? open : !open);
     }) ?? null;
+
+  // atalhos: quantas denúncias em aberto cada um mostraria
+  const quickCounts = useMemo(() => {
+    const open = all?.filter((r) => isOpen(treatmentOf(r).status)) ?? [];
+    return {
+      meus: open.filter((r) => treatmentOf(r).assignee?.id === currentUser.id).length,
+      sem: open.filter((r) => !treatmentOf(r).assignee).length,
+    };
+  }, [all, currentUser.id]);
+  // filtros que ficam dentro de "Mais filtros" e estão valendo
+  const hiddenActive =
+    Number(filters.priority !== 'todas') +
+    Number(filters.category !== 'todas') +
+    Number(filters.meal !== 'todas') +
+    Number(!['todos', 'meus', 'sem'].includes(filters.assignee));
 
   const selectedRow = selected && all ? all.find((r) => r.id === selected.id) : undefined;
 
@@ -315,119 +334,45 @@ export function AdminReports({ questions, currentUser }: Props) {
         !error && <div className="skeleton" style={{ height: 76 }} aria-busy="true" />
       )}
 
-      <div className="filters-bar report-filters" role="group" aria-label="Filtros das denúncias">
-        <div className="field report-filters__search">
-          <label htmlFor="denuncias-busca">Buscar</label>
-          <div className="input-icon">
-            <Search size={15} aria-hidden="true" />
-            <input
-              id="denuncias-busca"
-              type="search"
-              className="input"
-              placeholder="Protocolo, texto ou anotação"
-              value={filters.search}
-              onChange={(e) => setFilter('search', e.target.value)}
-            />
-          </div>
-        </div>
-        <div className="field">
-          <label htmlFor="denuncias-de">De</label>
+      <div className="report-toolbar" role="group" aria-label="Filtros das denúncias">
+        <div className="input-icon report-toolbar__search">
+          <Search size={15} aria-hidden="true" />
           <input
-            id="denuncias-de"
-            type="date"
+            type="search"
             className="input"
-            value={period.from}
-            max={period.to}
-            onChange={(e) => e.target.value && changeFrom(e.target.value)}
+            aria-label="Buscar"
+            placeholder="Buscar por protocolo, texto ou anotação"
+            value={filters.search}
+            onChange={(e) => setFilter('search', e.target.value)}
           />
         </div>
-        <div className="field">
-          <label htmlFor="denuncias-ate">Até</label>
-          <input
-            id="denuncias-ate"
-            type="date"
-            className="input"
-            value={period.to}
-            min={period.from}
-            onChange={(e) => e.target.value && changeTo(e.target.value)}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="denuncias-prioridade">Prioridade</label>
-          <select
-            id="denuncias-prioridade"
-            className="input"
-            value={filters.priority}
-            onChange={(e) => setFilter('priority', e.target.value as ReportFilters['priority'])}
+        <div className="report-toolbar__quick">
+          {(
+            [
+              ['meus', 'Minhas', quickCounts.meus],
+              ['sem', 'Sem responsável', quickCounts.sem],
+            ] as const
+          ).map(([value, label, count]) => (
+            <button
+              key={value}
+              type="button"
+              className="toggle-chip"
+              aria-pressed={filters.assignee === value}
+              onClick={() => setFilter('assignee', filters.assignee === value ? 'todos' : value)}
+            >
+              {label} <span className="toggle-chip__count">{count}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className="toggle-chip"
+            aria-expanded={moreFilters}
+            aria-controls="denuncias-mais-filtros"
+            onClick={() => setMoreFilters((v) => !v)}
           >
-            <option value="todas">Todas</option>
-            {REPORT_PRIORITY_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="denuncias-categoria">Categoria</label>
-          <select
-            id="denuncias-categoria"
-            className="input"
-            value={filters.category}
-            onChange={(e) => setFilter('category', e.target.value as ReportFilters['category'])}
-          >
-            <option value="todas">Todas</option>
-            <option value="sem">Sem categoria</option>
-            {REPORT_CATEGORY_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="denuncias-responsavel">Responsável</label>
-          <select
-            id="denuncias-responsavel"
-            className="input"
-            value={filters.assignee}
-            onChange={(e) => setFilter('assignee', e.target.value)}
-          >
-            <option value="todos">Todos</option>
-            <option value="meus">Minhas</option>
-            <option value="sem">Sem responsável</option>
-            {assigneeChoices.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="denuncias-refeicao">Refeição</label>
-          <select
-            id="denuncias-refeicao"
-            className="input"
-            value={filters.meal}
-            onChange={(e) => setFilter('meal', e.target.value as ReportFilters['meal'])}
-          >
-            <option value="todas">Todas</option>
-            {MEALS.map((meal) => (
-              <option key={meal} value={meal}>
-                {MEAL_LABELS[meal]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field report-filters__actions">
-          <label className="checkbox-field">
-            <input
-              type="checkbox"
-              checked={filters.onlyOverdue}
-              onChange={(e) => setFilter('onlyOverdue', e.target.checked)}
-            />
-            Só atrasadas
-          </label>
+            <SlidersHorizontal size={14} aria-hidden="true" /> Mais filtros{' '}
+            {hiddenActive > 0 && <span className="toggle-chip__count">{hiddenActive}</span>}
+          </button>
           {hasActiveFilters(filters) && (
             <button
               type="button"
@@ -438,7 +383,109 @@ export function AdminReports({ questions, currentUser }: Props) {
             </button>
           )}
         </div>
+        <span className="report-toolbar__period muted small">
+          Período: {formatDatePtBr(period.from)} a {formatDatePtBr(period.to)}
+        </span>
       </div>
+
+      {moreFilters && (
+        <div
+          id="denuncias-mais-filtros"
+          className="filters-bar report-filters"
+          role="group"
+          aria-label="Mais filtros"
+        >
+          <div className="field">
+            <label htmlFor="denuncias-de">De</label>
+            <input
+              id="denuncias-de"
+              type="date"
+              className="input"
+              value={period.from}
+              max={period.to}
+              onChange={(e) => e.target.value && changeFrom(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="denuncias-ate">Até</label>
+            <input
+              id="denuncias-ate"
+              type="date"
+              className="input"
+              value={period.to}
+              min={period.from}
+              onChange={(e) => e.target.value && changeTo(e.target.value)}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="denuncias-prioridade">Prioridade</label>
+            <select
+              id="denuncias-prioridade"
+              className="input"
+              value={filters.priority}
+              onChange={(e) => setFilter('priority', e.target.value as ReportFilters['priority'])}
+            >
+              <option value="todas">Todas</option>
+              {REPORT_PRIORITY_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="denuncias-categoria">Categoria</label>
+            <select
+              id="denuncias-categoria"
+              className="input"
+              value={filters.category}
+              onChange={(e) => setFilter('category', e.target.value as ReportFilters['category'])}
+            >
+              <option value="todas">Todas</option>
+              <option value="sem">Sem categoria</option>
+              {REPORT_CATEGORY_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="denuncias-responsavel">Responsável</label>
+            <select
+              id="denuncias-responsavel"
+              className="input"
+              value={filters.assignee}
+              onChange={(e) => setFilter('assignee', e.target.value)}
+            >
+              <option value="todos">Todos</option>
+              <option value="meus">Minhas</option>
+              <option value="sem">Sem responsável</option>
+              {assigneeChoices.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="denuncias-refeicao">Refeição</label>
+            <select
+              id="denuncias-refeicao"
+              className="input"
+              value={filters.meal}
+              onChange={(e) => setFilter('meal', e.target.value as ReportFilters['meal'])}
+            >
+              <option value="todas">Todas</option>
+              {MEALS.map((meal) => (
+                <option key={meal} value={meal}>
+                  {MEAL_LABELS[meal]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
 
       {all && all.length === 0 && (
         <div className="empty-state panel">

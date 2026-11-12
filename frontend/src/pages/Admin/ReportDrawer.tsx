@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import {
   ArrowRight,
   CalendarClock,
+  Check,
   CircleDot,
   Flag,
+  Megaphone,
   MessageSquareText,
+  RotateCcw,
   Sparkles,
   Tag,
   TriangleAlert,
@@ -42,11 +45,21 @@ import { EvaluationAnswers, EvaluationComment } from './EvaluationDetails';
 import { PublicResponseEditor } from './PublicResponseEditor';
 
 const MAX_NOTE = 1000;
+const MAX_RESPONSE = 600;
+// mesmo limite do backend e do check no SQL (sql/033)
+const MAX_SUMMARY = 300;
 
 export interface AdminOption {
   id: string;
   name: string;
 }
+
+type PublicFields = Pick<
+  ReportTreatment,
+  'publicResponse' | 'publicResponseAt' | 'publicSummary' | 'onMural'
+>;
+// onde o erro aparece: junto do bloco em que a pessoa estava mexendo
+type Area = 'etapa' | 'classificacao' | 'anotacao';
 
 interface Props {
   row: EvaluationRow;
@@ -55,19 +68,22 @@ interface Props {
   admins: AdminOption[];
   me: AdminOption;
   now: Date;
-  // situação já escolhida ao abrir (arrastar para "Resolvida" pede a anotação)
+  // situação já escolhida ao abrir (arrastar para "Resolvida" abre a conclusão)
   initialStatus?: ReportTreatmentStatus;
   onSaved: (id: string, treatment: ReportTreatment) => void;
   onClose: () => void;
 }
 
-// RF08 — ficha da denúncia no estilo CRM: primeiro o relato (texto, fotos e
-// respostas), depois a gestão (situação, prioridade, categoria — com
-// sugestão pelo relato —, responsável, anotação), a resposta pública e a
-// linha do tempo de tudo o que os admins fizeram (GET
-// /evaluations/:id/report-events). Salvar manda só o que mudou (PATCH
-// /evaluations/:id/treatment) e cada mudança vira um evento. Fechar com
-// algo não salvo pergunta antes de descartar.
+// RF08 — ficha da denúncia, na ordem em que se trabalha nela: primeiro o
+// relato (o que a pessoa contou, com fotos), depois o próximo passo da etapa
+// em que ela está (triagem → apuração → conclusão), a classificação, a
+// resposta pública e o histórico com as anotações internas.
+//
+// Não há um "Salvar" geral: cada ação grava na hora (PATCH
+// /evaluations/:id/treatment só com o que mudou) e vira um evento na linha do
+// tempo. Concluir junta, num passo só, o que foi feito (interno) e a resposta
+// para quem denunciou (PATCH /evaluations/:id/public-response). Fechar com
+// algo digitado e não salvo pergunta antes de descartar.
 export function ReportDrawer({
   row,
   questionsById,
@@ -80,22 +96,38 @@ export function ReportDrawer({
   onClose,
 }: Props) {
   const treatment = treatmentOf(row);
-  const [status, setStatus] = useState<ReportTreatmentStatus>(initialStatus ?? treatment.status);
+  const open = isOpen(treatment.status);
+
   const [priority, setPriority] = useState<ReportPriority>(treatment.priority);
   const [category, setCategory] = useState<ReportCategory | ''>(treatment.category ?? '');
   const [assigneeId, setAssigneeId] = useState(treatment.assignee?.id ?? '');
   const [note, setNote] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+
+  // conclusão: o que foi feito (interno) + resposta para quem denunciou
+  const [concluding, setConcluding] = useState(initialStatus === 'resolvida' && open);
+  const [doneNote, setDoneNote] = useState('');
+  const [publicText, setPublicText] = useState(treatment.publicResponse ?? '');
+  const [mural, setMural] = useState(treatment.onMural === true);
+  // resumo público do que foi relatado: o mural só publica com ele (sql/033)
+  const [summary, setSummary] = useState(treatment.publicSummary ?? '');
+  // resposta pública digitada na conclusão que não chegou a ser salva: volta
+  // para o editor de baixo, para a pessoa não redigitar
+  const [publicDraft, setPublicDraft] = useState<string | undefined>(undefined);
+  const [publicVersion, setPublicVersion] = useState(0);
+
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ area: Area; message: string } | null>(null);
+  const [savedArea, setSavedArea] = useState<Area | null>(null);
   const [events, setEvents] = useState<ReportEvent[] | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
   const [eventsVersion, setEventsVersion] = useState(0);
+  // uma gravação por vez, na ordem dos cliques: trocar dois campos em
+  // seguida não deixa a resposta mais lenta sobrescrever a mais nova
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   // resposta pública digitada e não salva (PublicResponseEditor avisa)
   const [publicDirty, setPublicDirty] = useState(false);
-  // tentou fechar com alterações não salvas: o rodapé pergunta antes
+  // tentou fechar com algo não salvo: o rodapé pergunta antes
   const [confirmClose, setConfirmClose] = useState(false);
-  const noteRef = useRef<HTMLTextAreaElement>(null);
   const onPublicDirty = useCallback((value: boolean) => setPublicDirty(value), []);
 
   useEffect(() => {
@@ -120,7 +152,7 @@ export function ReportDrawer({
     };
   }, [row.id, eventsVersion]);
 
-  // responsável atual e eu mesmo sempre na lista, mesmo se /auth/users falhou
+  // responsável atual e eu mesmo sempre na lista, mesmo se /auth/assignees falhou
   const assigneeOptions = useMemo(() => {
     const map = new Map(admins.map((a) => [a.id, a.name]));
     map.set(me.id, me.name);
@@ -130,88 +162,140 @@ export function ReportDrawer({
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
   }, [admins, me, treatment.assignee]);
 
-  function buildUpdate(): ReportUpdate {
-    const update: ReportUpdate = {};
-    if (status !== treatment.status) update.status = status;
-    if (priority !== treatment.priority) update.priority = priority;
-    if ((category || null) !== treatment.category) update.category = category || null;
-    if ((assigneeId || null) !== (treatment.assignee?.id ?? null)) {
-      update.assigneeId = assigneeId || null;
-    }
-    if (note.trim()) update.note = note.trim();
-    return update;
+  // Grava e devolve o tratamento novo (ou null se falhou, com o erro na área).
+  function patch(update: ReportUpdate, area: Area): Promise<ReportTreatment | null> {
+    const run = async () => {
+      setBusy(true);
+      setError(null);
+      setSavedArea(null);
+      try {
+        const result = await api.patch<ReportTreatment>(`/evaluations/${row.id}/treatment`, update);
+        onSaved(row.id, result);
+        // os seletores acompanham o que o servidor gravou
+        setPriority(result.priority);
+        setCategory(result.category ?? '');
+        setAssigneeId(result.assignee?.id ?? '');
+        setSavedArea(area);
+        setEventsVersion((v) => v + 1);
+        return result;
+      } catch (err) {
+        setError({
+          area,
+          message: err instanceof ApiError ? err.message : 'Não foi possível salvar.',
+        });
+        // o seletor volta para o que está valendo de verdade
+        setPriority(treatment.priority);
+        setCategory(treatment.category ?? '');
+        setAssigneeId(treatment.assignee?.id ?? '');
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    };
+    const next = queue.current.then(run, run);
+    queue.current = next;
+    return next;
   }
 
-  const pending = buildUpdate();
-  const dirty = Object.keys(pending).length > 0;
-  const resolving = status === 'resolvida' && treatment.status !== 'resolvida';
-  const unsaved = dirty || publicDirty;
-  // categoria pelo relato, enquanto ninguém escolheu uma
-  const suggestion = category === '' ? suggestCategory(row.comment) : null;
-
-  // escolheu "Resolvida": o próximo passo é dizer o que foi feito
-  useEffect(() => {
-    if (resolving) noteRef.current?.focus();
-  }, [resolving]);
-
-  // fechar (botão, Esc ou fundo) com alterações não salvas pergunta antes
-  function requestClose() {
-    if (unsaved) setConfirmClose(true);
-    else onClose();
+  // Triagem → apuração. Sem responsável, quem inicia assume.
+  function startInvestigation() {
+    const update: ReportUpdate = { status: 'em_apuracao' };
+    if (!treatment.assignee) update.assigneeId = me.id;
+    patch(update, 'etapa');
   }
 
-  async function save(update: ReportUpdate) {
-    setSaving(true);
-    setError(null);
-    setSaved(false);
-    try {
-      const result = await api.patch<ReportTreatment>(`/evaluations/${row.id}/treatment`, update);
-      onSaved(row.id, result);
-      // só o que foi enviado volta ao que o servidor gravou: antes, "Assumir"
-      // apagava a anotação já digitada (e desfazia prioridade/categoria
-      // escolhidas) sem salvar nada disso
-      if (update.status !== undefined) setStatus(result.status);
-      if (update.priority !== undefined) setPriority(result.priority);
-      if (update.category !== undefined) setCategory(result.category ?? '');
-      if (update.assigneeId !== undefined) setAssigneeId(result.assignee?.id ?? '');
-      if (update.note !== undefined) setNote('');
-      setSaved(true);
-      setEventsVersion((v) => v + 1);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Não foi possível salvar as alterações.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function handleSubmit(e: FormEvent) {
+  async function conclude(e: FormEvent) {
     e.preventDefault();
-    if (!dirty) return;
+    const done = doneNote.trim();
     // fechar o chamado sem dizer o que foi feito não deixa rastro para a CIAE
-    if (resolving && !note.trim()) {
-      setError('Para resolver, descreva o que foi feito na anotação.');
+    if (!done) {
+      setError({ area: 'etapa', message: 'Para concluir, descreva o que foi feito.' });
       return;
     }
-    save(pending);
+    const response = publicText.trim();
+    const toMural = mural && !!response;
+    const publicSummary = summary.trim();
+    // o backend recusa o mural sem o resumo: avisa antes de concluir
+    if (toMural && !publicSummary) {
+      setError({
+        area: 'etapa',
+        message: 'Para publicar no mural, escreva o que foi relatado.',
+      });
+      return;
+    }
+    const result = await patch({ status: 'resolvida', note: done }, 'etapa');
+    if (!result) return;
+
+    const responseChanged = response !== (treatment.publicResponse ?? '');
+    const muralChanged = toMural !== (treatment.onMural === true);
+    const summaryChanged = toMural && publicSummary !== (treatment.publicSummary ?? '');
+    if (responseChanged || muralChanged || summaryChanged) {
+      try {
+        const fields = await api.patch<PublicFields>(`/evaluations/${row.id}/public-response`, {
+          response: response || null,
+          // sem mural, o resumo salvo fica como está
+          ...(toMural ? { summary: publicSummary } : {}),
+          mural: toMural,
+        });
+        onSaved(row.id, { ...result, ...fields });
+      } catch (err) {
+        setPublicDraft(response);
+        setError({
+          area: 'etapa',
+          message: `A denúncia foi concluída, mas a resposta para quem denunciou não foi salva${
+            err instanceof ApiError ? ` (${err.message})` : ''
+          }. Tente de novo em “Resposta pública”, logo abaixo.`,
+        });
+      }
+    }
+    setConcluding(false);
+    setDoneNote('');
+    setPublicVersion((v) => v + 1);
   }
 
-  // um clique: fico responsável e, se ainda estava recebida, começa a apuração
-  function takeOver() {
-    const update: ReportUpdate = { assigneeId: me.id };
-    if (treatment.status === 'recebida') update.status = 'em_apuracao';
-    save(update);
+  async function addNote(e: FormEvent) {
+    e.preventDefault();
+    const text = note.trim();
+    if (!text) return;
+    if (await patch({ note: text }, 'anotacao')) setNote('');
   }
 
   const sla = slaInfo(row, now);
   const dueLabel = sla.dueAt.toLocaleDateString('pt-BR');
   const protocol = reportProtocol(row);
+  // categoria pelo relato, enquanto ninguém escolheu uma
+  const suggestion = category === '' ? suggestCategory(row.comment) : null;
+  const original = row.comment?.trim() ?? '';
+  // texto digitado que se perderia ao fechar (a classificação grava na hora)
+  // (na conclusão o editor de resposta pública não está na tela)
+  const unsaved = concluding ? !!doneNote.trim() || !!note.trim() : publicDirty || !!note.trim();
+
+  // fechar (botão, Esc ou fundo) com algo não salvo pergunta antes
+  function requestClose() {
+    if (unsaved) setConfirmClose(true);
+    else onClose();
+  }
   const ids = {
     priority: `report-priority-${row.id}`,
     category: `report-category-${row.id}`,
     assignee: `report-assignee-${row.id}`,
     note: `report-note-${row.id}`,
-    status: `report-status-${row.id}`,
+    done: `report-done-${row.id}`,
+    response: `report-response-${row.id}`,
+    summary: `report-summary-${row.id}`,
   };
+  const stepIndex = REPORT_TREATMENT_OPTIONS.findIndex((o) => o.value === treatment.status);
+
+  function areaError(area: Area) {
+    return (
+      error?.area === area && (
+        <p className="notice notice--error" role="alert">
+          <TriangleAlert size={18} />
+          {error.message}
+        </p>
+      )
+    );
+  }
 
   return (
     <Dialog
@@ -222,9 +306,7 @@ export function ReportDrawer({
       actions={
         confirmClose && unsaved ? (
           <div className="report-drawer__confirm" role="alert">
-            <span>
-              Há alterações não salvas{publicDirty && !dirty ? ' na resposta pública' : ''}.
-            </span>
+            <span>Há alterações não salvas.</span>
             <button type="button" className="btn" onClick={() => setConfirmClose(false)}>
               Continuar editando
             </button>
@@ -240,34 +322,47 @@ export function ReportDrawer({
       }
     >
       <div className="report-drawer__summary">
+        <ol className="report-steps" aria-label="Etapas do tratamento">
+          {REPORT_TREATMENT_OPTIONS.map((o, i) => (
+            <li
+              key={o.value}
+              className={`report-steps__step${
+                i < stepIndex ? ' report-steps__step--done' : ''
+              }${i === stepIndex ? ` report-steps__step--current report-steps__step--${o.value}` : ''}`}
+              aria-current={i === stepIndex ? 'step' : undefined}
+            >
+              <span className="report-steps__mark" aria-hidden="true">
+                {i < stepIndex || (i === stepIndex && !open) ? <Check size={12} /> : i + 1}
+              </span>
+              {o.label}
+            </li>
+          ))}
+        </ol>
         <div className="row row--wrap" style={{ gap: '0.4rem' }}>
-          <span className={`badge badge--solid badge-treatment--${treatment.status}`}>
-            {REPORT_TREATMENT_LABELS[treatment.status]}
-          </span>
-          <span className={`badge priority-badge priority-badge--${treatment.priority}`}>
-            <Flag size={12} aria-hidden="true" /> {REPORT_PRIORITY_LABELS[treatment.priority]}
-          </span>
           <span className={`sla-chip sla-chip--${sla.tone}`}>
             <CalendarClock size={13} aria-hidden="true" /> {sla.label}
           </span>
+          {open && (
+            <span className="muted small">
+              {sla.state === 'atrasada' ? 'prazo era' : 'prazo até'} {dueLabel} (7 dias após o
+              envio)
+            </span>
+          )}
         </div>
+      </div>
+
+      <section className="report-drawer__section" aria-labelledby={`report-relato-${row.id}`}>
+        <h3 id={`report-relato-${row.id}`}>O que foi relatado</h3>
         <p className="report-drawer__meal">
           <span className={`meal-tone--${row.meal}`}>
             <MealIcon meal={row.meal} size={15} />
           </span>
           {MEAL_LABELS[row.meal]} de {formatDatePtBr(row.meal_date)}
-          <span className="muted"> · enviada em {formatDateTimePtBr(row.created_at)}</span>
+          <span className="muted">
+            {' '}
+            · enviada em {formatDateTimePtBr(row.created_at)} · anônima
+          </span>
         </p>
-        {isOpen(treatment.status) && (
-          <p className="muted small">
-            {sla.state === 'atrasada' ? 'Prazo era' : 'Prazo de tratamento:'} {dueLabel} (7 dias
-            após o envio)
-          </p>
-        )}
-      </div>
-
-      <section className="report-drawer__section" aria-labelledby={`report-relato-${row.id}`}>
-        <h3 id={`report-relato-${row.id}`}>Relato</h3>
         {row.comment ? (
           <EvaluationComment comment={row.comment} kind="denuncia" />
         ) : (
@@ -288,164 +383,339 @@ export function ReportDrawer({
         )}
       </section>
 
-      <section className="report-drawer__section" aria-labelledby={`${ids.status}-title`}>
-        <div className="report-drawer__section-head">
-          <h3 id={`${ids.status}-title`}>Gestão</h3>
-          {isOpen(treatment.status) && treatment.assignee?.id !== me.id && (
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary"
-              onClick={takeOver}
-              disabled={saving}
-            >
-              <UserRound size={15} />
-              {treatment.status === 'recebida' ? 'Assumir e iniciar apuração' : 'Assumir'}
-            </button>
-          )}
-        </div>
+      <section
+        className={`report-next report-next--${concluding ? 'concluir' : treatment.status}`}
+        aria-labelledby={`report-next-${row.id}`}
+      >
+        <span className="eyebrow eyebrow--blue">Próximo passo</span>
 
-        <form className="report-drawer__form" onSubmit={handleSubmit}>
-          <div className="field">
-            <label id={ids.status}>Situação</label>
-            <div className="segmented" role="group" aria-labelledby={ids.status}>
-              {REPORT_TREATMENT_OPTIONS.map((o) => (
-                <button
-                  key={o.value}
-                  type="button"
-                  aria-pressed={status === o.value}
-                  onClick={() => setStatus(o.value)}
-                >
-                  {o.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="report-drawer__grid">
+        {concluding ? (
+          <form className="report-drawer__form" onSubmit={conclude}>
+            <h3 id={`report-next-${row.id}`}>Concluir a denúncia</h3>
             <div className="field">
-              <label htmlFor={ids.priority}>Prioridade</label>
-              <select
-                id={ids.priority}
+              <label htmlFor={ids.done}>O que foi feito</label>
+              <textarea
+                id={ids.done}
                 className="input"
-                value={priority}
-                onChange={(e) => setPriority(e.target.value as ReportPriority)}
-              >
-                {REPORT_PRIORITY_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
+                rows={3}
+                maxLength={MAX_NOTE}
+                placeholder="Ex.: equipe orientada, limpeza reforçada no dia seguinte."
+                value={doneNote}
+                onChange={(e) => setDoneNote(e.target.value)}
+                aria-invalid={error?.area === 'etapa' && !doneNote.trim()}
+              />
+              <span className="field__hint">
+                Interno e obrigatório: só a equipe do painel vê. {doneNote.length}/{MAX_NOTE}
+              </span>
             </div>
             <div className="field">
-              <label htmlFor={ids.category}>Categoria</label>
-              <select
-                id={ids.category}
+              <label htmlFor={ids.response}>Resposta para quem denunciou (opcional)</label>
+              <textarea
+                id={ids.response}
                 className="input"
-                value={category}
-                onChange={(e) => setCategory(e.target.value as ReportCategory | '')}
-              >
-                <option value="">Sem categoria</option>
-                {REPORT_CATEGORY_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-              {suggestion && (
-                <button
-                  type="button"
-                  className="link-button report-suggestion"
-                  onClick={() => setCategory(suggestion)}
-                >
-                  <Sparkles size={14} aria-hidden="true" />
-                  Usar sugestão: {REPORT_CATEGORY_LABELS[suggestion]}
-                </button>
-              )}
+                rows={3}
+                maxLength={MAX_RESPONSE}
+                placeholder="Ex.: Reforçamos a higienização das bandejas e o uso de touca na cozinha."
+                value={publicText}
+                onChange={(e) => setPublicText(e.target.value)}
+              />
+              <span className="field__hint">
+                Pública: aparece para quem consultar pelo código. Não cite nomes nem detalhes
+                internos. {publicText.length}/{MAX_RESPONSE}
+              </span>
             </div>
-            <div className="field">
-              <label htmlFor={ids.assignee}>Responsável</label>
-              <select
-                id={ids.assignee}
-                className="input"
-                value={assigneeId}
-                onChange={(e) => setAssigneeId(e.target.value)}
-              >
-                <option value="">Ninguém</option>
-                {assigneeOptions.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.id === me.id ? `${a.name} (eu)` : a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="field">
-            <label htmlFor={ids.note}>
-              {resolving ? 'O que foi feito (obrigatório para resolver)' : 'Nova anotação'}
+            <label className="checkbox-field">
+              <input
+                type="checkbox"
+                checked={mural && !!publicText.trim()}
+                disabled={!publicText.trim()}
+                onChange={(e) => setMural(e.target.checked)}
+              />
+              <Megaphone size={16} aria-hidden="true" /> Publicar a resposta no mural “Você falou,
+              nós fizemos”
             </label>
+            {mural && !!publicText.trim() && (
+              <div className="field">
+                <label htmlFor={ids.summary}>O que foi relatado (resumo público)</label>
+                <textarea
+                  id={ids.summary}
+                  className="input"
+                  rows={2}
+                  maxLength={MAX_SUMMARY}
+                  placeholder="Ex.: Bandejas chegando molhadas e com resto de comida no almoço."
+                  value={summary}
+                  onChange={(e) => setSummary(e.target.value)}
+                  aria-invalid={error?.area === 'etapa' && !summary.trim()}
+                />
+                <span className="field__hint">
+                  Aparece no mural, acima da resposta. Não cite nomes, horários nem detalhes que
+                  identifiquem alguém. {summary.length}/{MAX_SUMMARY}
+                </span>
+                {original && (
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => setSummary(original.slice(0, MAX_SUMMARY))}
+                  >
+                    Usar o texto do relato para revisar
+                  </button>
+                )}
+              </div>
+            )}
+            {areaError('etapa')}
+            <div className="row row--wrap">
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                <Check size={16} /> {busy ? 'Concluindo…' : 'Concluir denúncia'}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={busy}
+                onClick={() => {
+                  setConcluding(false);
+                  setError(null);
+                }}
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        ) : (
+          <>
+            {treatment.status === 'recebida' && (
+              <>
+                <h3 id={`report-next-${row.id}`}>Fazer a triagem</h3>
+                <p className="report-next__text">
+                  Leia o relato, ajuste a classificação abaixo e inicie a apuração
+                  {treatment.assignee
+                    ? `. Responsável: ${treatment.assignee.name}.`
+                    : ' — você fica como responsável.'}
+                </p>
+                <div className="row row--wrap">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={startInvestigation}
+                    disabled={busy}
+                  >
+                    <UserRound size={16} />
+                    {treatment.assignee ? 'Iniciar apuração' : 'Assumir e iniciar apuração'}
+                  </button>
+                </div>
+              </>
+            )}
+            {treatment.status === 'em_apuracao' && (
+              <>
+                <h3 id={`report-next-${row.id}`}>Apurar e concluir</h3>
+                <p className="report-next__text">
+                  {treatment.assignee
+                    ? `Em apuração com ${treatment.assignee.id === me.id ? 'você' : treatment.assignee.name}.`
+                    : 'Em apuração, ainda sem responsável.'}{' '}
+                  Registre o andamento nas anotações; quando terminar, conclua dizendo o que foi
+                  feito.
+                </p>
+                <div className="row row--wrap">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      setConcluding(true);
+                      setError(null);
+                    }}
+                    disabled={busy}
+                  >
+                    <Check size={16} /> Concluir denúncia
+                  </button>
+                  {!treatment.assignee && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => patch({ assigneeId: me.id }, 'etapa')}
+                      disabled={busy}
+                    >
+                      <UserRound size={16} /> Assumir
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+            {treatment.status === 'resolvida' && (
+              <>
+                <h3 id={`report-next-${row.id}`}>Denúncia concluída</h3>
+                <p className="report-next__text">
+                  {treatment.resolvedAt
+                    ? `Resolvida em ${formatDateTimePtBr(treatment.resolvedAt)}. `
+                    : ''}
+                  {treatment.publicResponse
+                    ? treatment.onMural
+                      ? 'Quem denunciou já tem resposta, e ela está no mural.'
+                      : 'Quem denunciou já tem resposta.'
+                    : 'Quem denunciou ainda não tem resposta — escreva em “Resposta pública”, abaixo.'}
+                </p>
+                <div className="row row--wrap">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => patch({ status: 'em_apuracao' }, 'etapa')}
+                    disabled={busy}
+                  >
+                    <RotateCcw size={15} /> Reabrir denúncia
+                  </button>
+                </div>
+              </>
+            )}
+            {areaError('etapa')}
+          </>
+        )}
+      </section>
+
+      <section className="report-drawer__section" aria-labelledby={`report-class-${row.id}`}>
+        <div className="report-drawer__section-head">
+          <h3 id={`report-class-${row.id}`}>Classificação</h3>
+          <span className="muted small" role="status">
+            {savedArea === 'classificacao' ? 'Salvo.' : 'Salva ao escolher.'}
+          </span>
+        </div>
+        <div className="report-drawer__grid">
+          <div className="field">
+            <label htmlFor={ids.priority}>Prioridade</label>
+            <select
+              id={ids.priority}
+              className="input"
+              value={priority}
+              onChange={(e) => {
+                const value = e.target.value as ReportPriority;
+                setPriority(value);
+                patch({ priority: value }, 'classificacao');
+              }}
+            >
+              {REPORT_PRIORITY_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor={ids.category}>Categoria</label>
+            <select
+              id={ids.category}
+              className="input"
+              value={category}
+              onChange={(e) => {
+                const value = e.target.value as ReportCategory | '';
+                setCategory(value);
+                patch({ category: value || null }, 'classificacao');
+              }}
+            >
+              <option value="">Sem categoria</option>
+              {REPORT_CATEGORY_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            {suggestion && (
+              <button
+                type="button"
+                className="link-button report-suggestion"
+                disabled={busy}
+                onClick={() => {
+                  setCategory(suggestion);
+                  patch({ category: suggestion }, 'classificacao');
+                }}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                Usar sugestão: {REPORT_CATEGORY_LABELS[suggestion]}
+              </button>
+            )}
+          </div>
+          <div className="field">
+            <label htmlFor={ids.assignee}>Responsável</label>
+            <select
+              id={ids.assignee}
+              className="input"
+              value={assigneeId}
+              onChange={(e) => {
+                setAssigneeId(e.target.value);
+                patch({ assigneeId: e.target.value || null }, 'classificacao');
+              }}
+            >
+              <option value="">Ninguém</option>
+              {assigneeOptions.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.id === me.id ? `${a.name} (eu)` : a.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {areaError('classificacao')}
+      </section>
+
+      {!concluding && (
+        <section className="report-drawer__section" aria-labelledby={`report-publica-${row.id}`}>
+          <div className="report-drawer__section-head">
+            <h3 id={`report-publica-${row.id}`}>Resposta pública</h3>
+            <span className="badge badge-blue">Visível para quem denunciou</span>
+          </div>
+          <PublicResponseEditor
+            key={publicVersion}
+            evaluationId={row.id}
+            treatment={treatment}
+            initialText={publicDraft}
+            category={category || null}
+            comment={row.comment}
+            onSaved={(fields) => onSaved(row.id, { ...treatment, ...fields })}
+            onDirtyChange={onPublicDirty}
+          />
+        </section>
+      )}
+
+      <section className="report-drawer__section" aria-labelledby={`report-timeline-${row.id}`}>
+        <div className="report-drawer__section-head">
+          <h3 id={`report-timeline-${row.id}`}>Anotações e histórico</h3>
+          <span className="badge">Só a equipe vê</span>
+        </div>
+        <form className="report-drawer__form" onSubmit={addNote}>
+          <div className="field">
+            <label htmlFor={ids.note}>Nova anotação</label>
             <textarea
               id={ids.note}
-              ref={noteRef}
               className="input"
-              rows={3}
+              rows={2}
               maxLength={MAX_NOTE}
-              placeholder={
-                resolving
-                  ? 'Ex.: equipe orientada, limpeza reforçada no dia seguinte.'
-                  : 'Ex.: falei com a nutricionista, aguardando retorno da empresa.'
-              }
+              placeholder="Ex.: falei com a nutricionista, aguardando retorno da empresa."
               value={note}
               onChange={(e) => setNote(e.target.value)}
               onKeyDown={(e) => {
-                // Ctrl/Cmd + Enter salva sem tirar a mão do teclado
+                // Ctrl/Cmd + Enter registra sem tirar a mão do teclado
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                   e.preventDefault();
                   e.currentTarget.form?.requestSubmit();
                 }
               }}
-              aria-invalid={error !== null && resolving && !note.trim()}
             />
             <span className="field__hint">
-              {note.length}/{MAX_NOTE} · fica na linha do tempo, com seu nome · Ctrl+Enter salva
+              {note.length}/{MAX_NOTE} · entra no histórico com seu nome · Ctrl+Enter registra
             </span>
           </div>
-
-          {error && (
-            <p className="notice notice--error" role="alert">
-              <TriangleAlert size={18} />
-              {error}
-            </p>
-          )}
-          {saved && !dirty && (
-            <p className="muted small" role="status">
-              Alterações salvas.
-            </p>
-          )}
-
+          {areaError('anotacao')}
           <div className="row row--wrap">
-            <button type="submit" className="btn btn-primary btn-sm" disabled={saving || !dirty}>
-              {saving ? 'Salvando…' : 'Salvar alterações'}
+            <button
+              type="submit"
+              className="btn btn-secondary btn-sm"
+              disabled={busy || !note.trim()}
+            >
+              <MessageSquareText size={15} /> Adicionar anotação
             </button>
+            {savedArea === 'anotacao' && !note && (
+              <span className="muted small" role="status">
+                Anotação registrada.
+              </span>
+            )}
           </div>
         </form>
-      </section>
-
-      <section className="report-drawer__section" aria-labelledby={`report-publica-${row.id}`}>
-        <h3 id={`report-publica-${row.id}`}>Resposta pública</h3>
-        <PublicResponseEditor
-          evaluationId={row.id}
-          treatment={treatment}
-          category={category || null}
-          comment={row.comment}
-          onSaved={(fields) => onSaved(row.id, { ...treatment, ...fields })}
-          onDirtyChange={onPublicDirty}
-        />
-      </section>
-
-      <section className="report-drawer__section" aria-labelledby={`report-timeline-${row.id}`}>
-        <h3 id={`report-timeline-${row.id}`}>Linha do tempo</h3>
         {eventsError && (
           <p className="notice notice--error">
             <TriangleAlert size={18} />

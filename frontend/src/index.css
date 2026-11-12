@@ -3968,27 +3968,84 @@ details > summary {
   padding-bottom: 0.2rem;
 }
 
-/* Filtros: a busca ocupa a linha toda no celular e duas colunas no desktop */
-.report-filters__search {
-  grid-column: 1 / -1;
-}
-
-@media (min-width: 720px) {
-  .report-filters__search {
-    grid-column: span 2;
-  }
-}
-
-.report-filters__actions {
-  flex-direction: row;
-  align-items: center;
+/* Barra do dia a dia: busca + atalhos; o resto fica em "Mais filtros" */
+.report-toolbar {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2) var(--space-3);
-  min-height: 2rem;
 }
 
-.report-filters__actions .checkbox-field {
+.report-toolbar__search {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.report-toolbar__search .input {
+  min-height: var(--control-h-sm);
   font-size: var(--text-sm);
+}
+
+.report-toolbar__quick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.report-toolbar__period {
+  flex-basis: 100%;
+}
+
+/* Botão de filtro liga/desliga (atalhos da barra de denúncias) */
+.toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: var(--control-h-sm);
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--color-steel-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s var(--ease),
+    border-color 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+
+.toggle-chip:hover {
+  border-color: var(--color-ufsc-blue);
+}
+
+.toggle-chip[aria-pressed='true'],
+.toggle-chip[aria-expanded='true'] {
+  border-color: var(--color-ufsc-blue);
+  background: var(--color-ufsc-blue-soft);
+  color: var(--color-ufsc-blue);
+}
+
+.toggle-chip[aria-pressed='true'] {
+  background: var(--color-ufsc-blue);
+  color: var(--color-on-blue);
+}
+
+.toggle-chip__count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.3rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-paper-strong);
+  color: var(--color-ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .input-icon {
@@ -4389,6 +4446,11 @@ details > summary {
   font-size: var(--text-sm);
 }
 
+/* o complemento (enviada em…, anônima) fica do tamanho da linha */
+.report-drawer__meal .muted {
+  font-size: inherit;
+}
+
 .report-drawer__section {
   display: flex;
   flex-direction: column;
@@ -4446,6 +4508,119 @@ details > summary {
   font-size: var(--text-sm);
   color: var(--color-red-ink);
   font-weight: 600;
+}
+
+/* Etapas do tratamento no topo da ficha: onde a denúncia está no fluxo */
+.report-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.report-steps__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-ink-faint);
+}
+
+/* traço ligando uma etapa à seguinte */
+.report-steps__step:not(:last-child)::after {
+  content: '';
+  width: 1.25rem;
+  height: 2px;
+  margin-left: 0.1rem;
+  background: var(--color-steel);
+}
+
+.report-steps__step--done::after {
+  background: var(--color-green);
+}
+
+.report-steps__mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 1px solid var(--color-steel-strong);
+  border-radius: 50%;
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.report-steps__step--done {
+  color: var(--color-ink-soft);
+}
+
+.report-steps__step--done .report-steps__mark {
+  border-color: var(--color-green);
+  background: var(--color-green);
+  color: var(--color-on-blue);
+}
+
+.report-steps__step--current {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.report-steps__step--recebida .report-steps__mark {
+  border-color: var(--color-red);
+  background: var(--color-red);
+  color: var(--color-on-blue);
+}
+
+.report-steps__step--em_apuracao .report-steps__mark {
+  border-color: var(--color-mustard);
+  background: var(--color-mustard);
+  color: var(--color-charcoal);
+}
+
+.report-steps__step--resolvida .report-steps__mark {
+  border-color: var(--color-green);
+  background: var(--color-green);
+  color: var(--color-on-blue);
+}
+
+/* "Próximo passo": a única ação principal da ficha, destacada do resto */
+.report-next {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-ufsc-blue);
+  border-left-width: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--color-ufsc-blue-soft);
+}
+
+.report-next h3 {
+  font-size: var(--text-lg);
+}
+
+.report-next__text {
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+
+.report-next--resolvida {
+  border-color: var(--color-green);
+  background: var(--color-green-soft);
+}
+
+.report-next--concluir {
+  background: var(--color-surface);
+}
+
+.report-next .report-drawer__form {
+  gap: var(--space-3);
 }
 
 /* Linha do tempo */

@@ -948,6 +948,36 @@ denúncia sem repetir texto continua possível pela API). As regras (SLA,
 filtros, ordenação, indicadores) ficam em `frontend/src/lib/reports.ts`,
 funções puras testadas à parte.
 
+**Ficha guiada por etapa (nov/2026).** A ficha anterior abria com dois
+formulários (gestão e resposta pública), cada um com o seu "Salvar", e só
+depois mostrava o relato; a situação podia mudar por três caminhos (controle
+segmentado, "Assumir" e o quadro). Ela passou a seguir a ordem do trabalho:
+**relato primeiro** (texto, fotos, respostas), depois um único bloco
+**"Próximo passo"** conforme a etapa — triagem ("Assumir e iniciar
+apuração"; se já há responsável, só "Iniciar apuração"), apuração ("Concluir
+denúncia") e concluída ("Reabrir") —, a classificação, a resposta pública e
+as anotações junto do histórico. Decisões:
+
+- **Sem "Salvar alterações".** Prioridade, categoria e responsável gravam ao
+  escolher (cada mudança já era um evento na linha do tempo, então é
+  reversível e auditável); a anotação tem o próprio botão. As gravações vão
+  em fila, uma por vez, e se uma falha o seletor volta ao valor que vale.
+- **Concluir é um passo só:** o que foi feito (interno, obrigatório) e a
+  resposta para quem denunciou (pública, opcional) com a opção do mural, que
+  antes exigia resolver, salvar e voltar ao outro formulário. Marcar o mural
+  abre ali mesmo o campo "O que foi relatado" (resumo público, obrigatório
+  para publicar — ver sql/033), e sem ele a conclusão nem começa. São duas
+  chamadas (`/treatment` e depois `/public-response`); se a segunda falha, a
+  denúncia fica resolvida e o texto digitado reaparece no editor de resposta
+  pública para tentar de novo.
+- **Rótulos de quem vê o quê:** "Visível para quem denunciou" na resposta
+  pública e "Só a equipe vê" nas anotações, para ninguém escrever detalhe
+  interno no campo público.
+- **Filtros:** a busca e os atalhos "Minhas" / "Sem responsável" (com a
+  contagem das abertas) ficam sempre à vista; período, prioridade, categoria,
+  responsável e refeição ficam em "Mais filtros", que mostra quantos estão
+  valendo quando recolhido.
+
 **Continua anônimo (RF14).** Eventos, responsável e "quem tratou" apontam só
 para admins; a denúncia segue sem identidade de quem a enviou.
 

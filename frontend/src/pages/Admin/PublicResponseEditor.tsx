@@ -22,6 +22,9 @@ interface Props {
   // texto original da denúncia: só serve de ponto de partida para o resumo
   // público ("Usar o texto do relato"); nunca é publicado sozinho
   comment?: string | null;
+  // rascunho que ainda não foi salvo (a conclusão da denúncia gravou a
+  // situação, mas a resposta falhou): abre no campo, pronto para salvar
+  initialText?: string;
   onSaved: (fields: PublicFields) => void;
   // avisa a ficha que há texto não salvo (para não perder ao fechar)
   onDirtyChange?: (dirty: boolean) => void;
@@ -38,10 +41,11 @@ export function PublicResponseEditor({
   treatment,
   category,
   comment,
+  initialText,
   onSaved,
   onDirtyChange,
 }: Props) {
-  const [text, setText] = useState(treatment.publicResponse ?? '');
+  const [text, setText] = useState(initialText ?? treatment.publicResponse ?? '');
   const [summary, setSummary] = useState(treatment.publicSummary ?? '');
   const [mural, setMural] = useState(treatment.onMural === true);
   const [saving, setSaving] = useState(false);
