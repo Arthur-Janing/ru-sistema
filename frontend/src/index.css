@@ -3130,7 +3130,7 @@ details > summary {
   background: var(--color-panel);
 }
 
-/* atalhos de período do Histórico: linha inteira acima dos campos */
+/* atalhos de período (Dashboard e Histórico): linha inteira acima dos campos */
 .filters-bar__presets {
   grid-column: 1 / -1;
   display: flex;

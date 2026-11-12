@@ -2,6 +2,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { daysBetween } from '../../lib/dates';
 import type { EvaluationReport } from '../../types';
 import { AdminDashboard } from './AdminDashboard';
 import { ESCALA_REPORT_OPTIONS } from '../../test-utils/answerTypes';
@@ -198,6 +199,19 @@ describe('AdminDashboard', () => {
   });
 
   // RF10 — comparativo com o período imediatamente anterior, do mesmo tamanho
+  it('atalhos de período trocam só as datas e mantêm os outros filtros (RF09)', async () => {
+    const onFiltersChange = vi.fn();
+    const user = userEvent.setup();
+    renderDashboard({ onFiltersChange });
+
+    const periodo = screen.getByRole('group', { name: 'Período' });
+    await user.click(within(periodo).getByRole('button', { name: '15 dias' }));
+
+    const next = onFiltersChange.mock.calls.at(-1)![0];
+    expect(next).toEqual({ ...filters, from: next.from, to: next.to });
+    expect(daysBetween(next.from, next.to)).toBe(14);
+  });
+
   it('busca o período anterior de mesmo tamanho e mostra a variação', async () => {
     const previous: EvaluationReport = {
       ...report,
