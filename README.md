@@ -17,9 +17,51 @@ levantamento de requisitos, modelagem de dados e implementação de um backend
 próprio sobre banco relacional, no lugar do protótipo de referência (que usa
 armazenamento em memória).
 
-Visão geral do projeto, stack e requisitos funcionais/não funcionais: ver
-[CLAUDE.md](CLAUDE.md). Arquitetura, rastreabilidade de requisitos e decisões
-técnicas: ver [docs/](docs/).
+## Funcionalidades
+
+- **Cardápio** (RF01–RF04): cadastro e atualização pelo painel, consulta
+  pública da semana (segunda a domingo) e por data, com informação
+  nutricional.
+- **Avaliar / Denunciar** (RF05–RF08, RF14): pesquisa de satisfação anônima
+  por refeição, com perguntas configuráveis, comentário ou denúncia e até 3
+  fotos.
+- **Painel administrativo** (RF09–RF13, RF16): dashboard com gráficos,
+  relatórios, histórico, exportação em CSV e gestão de usuários com papéis
+  (`admin`, `nutricionista`, `usuario`).
+- **Avisos** (RF15): central de notificações no app e Web Push opcional.
+
+A lista completa dos requisitos (RF01–RF16), com o endpoint e a tela que
+atendem cada um, está em
+[docs/requisitos-rastreabilidade.md](docs/requisitos-rastreabilidade.md).
+
+## Stack
+
+| Camada        | Tecnologia                                                         |
+| ------------- | ------------------------------------------------------------------ |
+| Frontend      | React + Vite + TypeScript, empacotado como PWA (`vite-plugin-pwa`) |
+| Backend       | Node.js + Express + TypeScript                                     |
+| Banco e login | Supabase (Postgres + Supabase Auth), acessado só pelo backend      |
+| Gráficos      | Recharts                                                           |
+| Testes        | Vitest, Testing Library e supertest                                |
+| Hospedagem    | Vercel (frontend e backend) e Supabase (banco)                     |
+
+O frontend nunca fala direto com o Supabase: toda leitura e escrita passa
+pela API Express, que valida o token e o papel do usuário em cada rota
+protegida.
+
+## Documentação
+
+- [docs/arquitetura.md](docs/arquitetura.md) — as camadas (frontend → backend
+  → Supabase) e o porquê da separação.
+- [docs/requisitos-rastreabilidade.md](docs/requisitos-rastreabilidade.md) —
+  cada RF ligado ao endpoint e à tela.
+- [docs/decisoes-tecnicas.md](docs/decisoes-tecnicas.md) — decisões não
+  óbvias e o raciocínio por trás delas.
+- [docs/checklist-deploy.md](docs/checklist-deploy.md) — passo a passo da
+  publicação.
+- [backend/sql/README.md](backend/sql/README.md) — as migrations do banco.
+- [CONTRIBUTING.md](CONTRIBUTING.md) e [SECURITY.md](SECURITY.md) — fluxo de
+  trabalho da dupla e política de segurança.
 
 ## Pré-requisitos
 
