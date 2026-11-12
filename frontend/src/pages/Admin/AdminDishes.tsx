@@ -215,9 +215,9 @@ export function AdminDishes({ dishes, onDishesChange }: Props) {
       <form className="panel stack" onSubmit={handleCreate}>
         <h2>Cadastrar prato</h2>
         <p className="muted">
-          Os pratos daqui aparecem na lista dos campos do cardápio, em “Uma refeição” e “Semana
-          inteira”. Escolher um prato já marca lácteos, glúten e origem animal. Prato digitado no
-          cardápio que não estava aqui entra sozinho ao salvar.
+          Os pratos daqui aparecem na lista dos campos de “Cardápio da semana”. Escolher um prato já
+          marca lácteos, glúten e origem animal. Prato digitado no cardápio que não estava aqui
+          entra sozinho ao salvar.
         </p>
 
         <div className="field">
