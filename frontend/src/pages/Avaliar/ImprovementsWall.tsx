@@ -7,7 +7,8 @@ import type { MuralItem } from '../../types';
 const VISIBLE = 3;
 
 // RF08/RF16 — "Você falou, nós fizemos": denúncias resolvidas cuja resposta
-// o painel publicou. Só a categoria e a resposta; o texto da denúncia nunca
+// o painel publicou. A categoria, o resumo público do que foi relatado
+// (escrito pelo painel) e a resposta; o texto original da denúncia nunca
 // aparece. Sem nada publicado (ou se a consulta falhar), não ocupa espaço —
 // a não ser com showEmpty (aba "Respostas públicas"), que mostra o estado
 // vazio para a aba não ficar em branco.
@@ -49,7 +50,20 @@ export function ImprovementsWall({ showEmpty = false }: { showEmpty?: boolean } 
           {shown.map((item, i) => (
             <li key={i} className="stack--tight">
               {item.category && <span className="badge">{item.category}</span>}
-              <p>{item.response}</p>
+              {item.summary ? (
+                <>
+                  <div className="mural__said">
+                    <span className="mural__label">O que foi relatado</span>
+                    <p>{item.summary}</p>
+                  </div>
+                  <div className="mural__done">
+                    <span className="mural__label">O que fizemos</span>
+                    <p>{item.response}</p>
+                  </div>
+                </>
+              ) : (
+                <p>{item.response}</p>
+              )}
               {item.resolvedOn && (
                 <span className="muted text-xs">
                   Resolvido em {formatDatePtBr(item.resolvedOn)}

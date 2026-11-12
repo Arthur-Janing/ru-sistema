@@ -264,6 +264,9 @@ export interface ReportTreatment {
   // onMural, vai para o mural do app
   publicResponse?: string | null;
   publicResponseAt?: string | null;
+  // resumo público do que foi relatado (sql/033): o mural mostra isto, nunca
+  // o texto original da denúncia
+  publicSummary?: string | null;
   onMural?: boolean;
 }
 
@@ -281,6 +284,9 @@ export interface TrackedReport {
 // GET /evaluations/improvements — mural "você falou, nós fizemos"
 export interface MuralItem {
   category: string | null;
+  // o que foi relatado, no resumo público do painel (null nas publicações
+  // antigas, de antes do resumo existir)
+  summary?: string | null;
   response: string;
   resolvedOn: string | null;
 }

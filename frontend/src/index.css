@@ -5920,6 +5920,24 @@ fieldset.flag-fields:disabled {
   margin: 0;
 }
 
+/* o relato (resumo público) e a resposta, um embaixo do outro */
+.mural__label {
+  display: block;
+  font-family: var(--font-display);
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.mural__said p {
+  color: var(--color-ink-soft);
+}
+
+.mural__done .mural__label {
+  color: var(--color-green);
+}
+
 /* ---------- Relatório mensal (RF10) ---------- */
 
 .report-notice {

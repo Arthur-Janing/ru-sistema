@@ -95,6 +95,24 @@ describe('ImprovementsWall', () => {
     render(<ImprovementsWall />);
     expect(await screen.findByText('Trocamos o balcão.')).toBeTruthy();
     expect(screen.getByText('Você falou, nós fizemos')).toBeTruthy();
+    // publicação antiga, sem resumo: só a resposta
+    expect(screen.queryByText('O que foi relatado')).toBeNull();
+  });
+
+  it('diz qual foi a denúncia respondida (resumo público)', async () => {
+    get.mockResolvedValue([
+      {
+        category: 'Estrutura e equipamentos',
+        summary: 'Comida fria no balcão do almoço.',
+        response: 'Trocamos o balcão.',
+        resolvedOn: '2026-10-25',
+      },
+    ]);
+    render(<ImprovementsWall />);
+    expect(await screen.findByText('Comida fria no balcão do almoço.')).toBeTruthy();
+    expect(screen.getByText('O que foi relatado')).toBeTruthy();
+    expect(screen.getByText('O que fizemos')).toBeTruthy();
+    expect(screen.getByText('Trocamos o balcão.')).toBeTruthy();
   });
 
   it('sem nada publicado, não aparece', async () => {

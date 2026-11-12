@@ -257,10 +257,21 @@ export async function improvements(_req: Request, res: Response) {
 
 // mesmo limite do check no SQL (sql/025)
 const MAX_PUBLIC_RESPONSE = 600;
+// mesmo limite do check no SQL (sql/033)
+const MAX_PUBLIC_SUMMARY = 300;
 
 // RF08 — resposta para quem denunciou e publicação no mural (aba Denúncias).
+// O mural mostra a resposta junto com um resumo público do que foi relatado,
+// escrito pelo painel — sem ele quem lê não sabe do que a resposta fala.
 export async function updatePublicResponse(req: Request, res: Response) {
-  const { response, mural } = (req.body ?? {}) as Record<string, unknown>;
+  const { response, summary, mural } = (req.body ?? {}) as Record<string, unknown>;
+
+  const summaryText = optionalShortText(summary, MAX_PUBLIC_SUMMARY);
+  if (summaryText === undefined) {
+    return res
+      .status(400)
+      .json({ error: `summary deve ser um texto de até ${MAX_PUBLIC_SUMMARY} caracteres` });
+  }
 
   const text = optionalShortText(response, MAX_PUBLIC_RESPONSE);
   if (text === undefined) {
@@ -278,6 +289,8 @@ export async function updatePublicResponse(req: Request, res: Response) {
   try {
     const result = await evaluationsService.updatePublicResponse(req.params.id as string, {
       response: text || null,
+      // sem o campo no body (app antigo em cache), o resumo salvo fica
+      summary: summary === undefined ? undefined : summaryText || null,
       mural: mural === true,
     });
     return res.json(result);

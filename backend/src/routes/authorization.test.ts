@@ -1537,6 +1537,7 @@ describe('usuário logado com papel "admin"', () => {
         resolvedAt: null,
         publicResponse: null,
         publicResponseAt: null,
+        publicSummary: null,
         onMural: false,
       });
     });
@@ -1718,6 +1719,7 @@ describe('usuário logado com papel "admin"', () => {
         resolvedAt: null,
         publicResponse: null,
         publicResponseAt: null,
+        publicSummary: null,
         onMural: false,
       });
       expect(res.body.items[1].treatment).toBeNull();
@@ -1954,13 +1956,20 @@ describe('acompanhamento da denúncia pelo código (RF08, RF14)', () => {
     expect(res.status).toBe(404);
   });
 
-  it('GET /evaluations/improvements devolve só categoria e resposta', async () => {
+  it('GET /evaluations/improvements devolve categoria, resumo público e resposta', async () => {
     mocks.list.mockReturnValueOnce({
       data: [
         {
           report_category: 'estrutura',
+          report_public_summary: 'Comida fria no balcão do almoço.',
           report_public_response: 'Trocamos o balcão térmico.',
           report_resolved_at: '2026-10-25T12:00:00Z',
+        },
+        {
+          // publicada antes da sql/033: sem resumo
+          report_category: null,
+          report_public_response: 'Reforçamos a limpeza.',
+          report_resolved_at: '2026-10-24T12:00:00Z',
         },
       ],
       error: null,
@@ -1970,8 +1979,15 @@ describe('acompanhamento da denúncia pelo código (RF08, RF14)', () => {
     expect(res.body).toEqual([
       {
         category: 'Estrutura e equipamentos',
+        summary: 'Comida fria no balcão do almoço.',
         response: 'Trocamos o balcão térmico.',
         resolvedOn: '2026-10-25',
+      },
+      {
+        category: null,
+        summary: null,
+        response: 'Reforçamos a limpeza.',
+        resolvedOn: '2026-10-24',
       },
     ]);
   });
@@ -2007,13 +2023,22 @@ describe('PATCH /evaluations/:id/public-response (resposta pública e mural, RF0
         error: null,
       });
 
-    const res = await patch({ response: '  Trocamos o balcão térmico.  ', mural: true });
+    const res = await patch({
+      response: '  Trocamos o balcão térmico.  ',
+      summary: '  Comida fria no balcão.  ',
+      mural: true,
+    });
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ publicResponse: 'Trocamos o balcão térmico.', onMural: true });
+    expect(res.body).toMatchObject({
+      publicResponse: 'Trocamos o balcão térmico.',
+      publicSummary: 'Comida fria no balcão.',
+      onMural: true,
+    });
     expect(mocks.update).toHaveBeenCalledWith(
       'evaluations',
       expect.objectContaining({
         report_public_response: 'Trocamos o balcão térmico.',
+        report_public_summary: 'Comida fria no balcão.',
         report_on_mural: true,
       })
     );
@@ -2030,8 +2055,33 @@ describe('PATCH /evaluations/:id/public-response (resposta pública e mural, RF0
         data: { comment_kind: 'denuncia', treatment_status: 'em_apuracao' },
         error: null,
       });
-    const res = await patch({ response: 'Estamos apurando.', mural: true });
+    const res = await patch({
+      response: 'Estamos apurando.',
+      summary: 'Comida fria no balcão.',
+      mural: true,
+    });
     expect(res.status).toBe(409);
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it('mural sem dizer o que foi relatado devolve 400', async () => {
+    authenticateAs('admin');
+    mocks.single
+      .mockResolvedValueOnce({
+        data: { name: 'Fulano', role: 'admin', permissions: [] },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          comment_kind: 'denuncia',
+          treatment_status: 'resolvida',
+          report_public_summary: null,
+        },
+        error: null,
+      });
+    const res = await patch({ response: 'Trocamos o balcão térmico.', mural: true });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/o que foi relatado/);
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
@@ -2040,6 +2090,8 @@ describe('PATCH /evaluations/:id/public-response (resposta pública e mural, RF0
     [{ response: 123 }],
     [{ response: 'Ok', mural: 'sim' }],
     [{ response: '', mural: true }],
+    [{ response: 'Ok', summary: 'x'.repeat(301) }],
+    [{ response: 'Ok', summary: 42 }],
   ])('body inválido %o devolve 400', async (body) => {
     authenticateAs('admin');
     expect((await patch(body)).status).toBe(400);

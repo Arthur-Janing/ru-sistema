@@ -237,6 +237,7 @@ export function summarizeAudit(entry: AuditEntry): string {
     case 'denuncia_resposta_publica':
       parts.push(
         body.response ? 'resposta escrita' : 'resposta apagada',
+        body.summary ? 'com resumo do relato' : null,
         body.mural ? 'no mural' : null
       );
       break;

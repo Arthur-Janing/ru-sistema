@@ -183,6 +183,9 @@ export interface ReportTreatment {
   // pelo código e, com onMural, no mural "você falou, nós fizemos"
   publicResponse: string | null;
   publicResponseAt: string | null;
+  // resumo público do que foi relatado (sql/033), escrito pelo painel: é o
+  // que o mural mostra no lugar do texto original da denúncia
+  publicSummary: string | null;
   onMural: boolean;
 }
 
@@ -198,9 +201,11 @@ export interface TrackedReport {
   updates: { status: ReportTreatmentStatus; on: string }[];
 }
 
-// GET /evaluations/improvements — mural: só a categoria e a resposta pública
+// GET /evaluations/improvements — mural: a categoria, o resumo público do que
+// foi relatado (null nas publicações anteriores à sql/033) e a resposta
 export interface MuralItem {
   category: string | null;
+  summary: string | null;
   response: string;
   resolvedOn: string | null;
 }
@@ -238,6 +243,7 @@ export interface EvaluationRow {
   report_resolved_at?: string | null;
   report_public_response?: string | null;
   report_public_response_at?: string | null;
+  report_public_summary?: string | null;
   report_on_mural?: boolean | null;
   evaluation_attachments?: { id: string; storage_path: string; content_type: string }[];
   evaluation_answers: {

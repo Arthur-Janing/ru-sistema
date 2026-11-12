@@ -42,19 +42,54 @@ describe('PublicResponseEditor', () => {
     patch.mockResolvedValue({
       publicResponse: 'Trocamos o balcão.',
       publicResponseAt: '2026-10-22T14:00:00Z',
+      publicSummary: 'Comida fria no balcão.',
       onMural: true,
     });
     render(<PublicResponseEditor evaluationId="ev-1" treatment={treatment()} onSaved={onSaved} />);
 
+    await user.type(
+      screen.getByLabelText('O que foi relatado (resumo público)'),
+      'Comida fria no balcão.'
+    );
     await user.type(screen.getByLabelText('Resposta para quem denunciou'), 'Trocamos o balcão.');
     await user.click(screen.getByLabelText(/Publicar no mural/));
     await user.click(screen.getByRole('button', { name: 'Salvar resposta' }));
 
     expect(patch).toHaveBeenCalledWith('/evaluations/ev-1/public-response', {
       response: 'Trocamos o balcão.',
+      summary: 'Comida fria no balcão.',
       mural: true,
     });
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ onMural: true }));
+  });
+
+  it('não publica no mural sem dizer o que foi relatado', async () => {
+    const user = userEvent.setup();
+    render(<PublicResponseEditor evaluationId="ev-1" treatment={treatment()} onSaved={vi.fn()} />);
+
+    await user.type(screen.getByLabelText('Resposta para quem denunciou'), 'Trocamos o balcão.');
+    await user.click(screen.getByLabelText(/Publicar no mural/));
+    await user.click(screen.getByRole('button', { name: 'Salvar resposta' }));
+
+    expect(patch).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('Escreva o que foi relatado');
+  });
+
+  it('o texto do relato serve de ponto de partida para o resumo', async () => {
+    const user = userEvent.setup();
+    render(
+      <PublicResponseEditor
+        evaluationId="ev-1"
+        treatment={treatment()}
+        comment="  Achei um fio de cabelo na salada.  "
+        onSaved={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Usar o texto do relato para revisar' }));
+    expect(
+      screen.getByLabelText<HTMLTextAreaElement>('O que foi relatado (resumo público)').value
+    ).toBe('Achei um fio de cabelo na salada.');
   });
 
   it('denúncia ainda aberta não vai para o mural', () => {
@@ -112,6 +147,7 @@ describe('PublicResponseEditor', () => {
 
     expect(patch).toHaveBeenCalledWith('/evaluations/ev-1/public-response', {
       response: 'Trocamos o balcão de novo.',
+      summary: null,
       mural: false,
     });
   });

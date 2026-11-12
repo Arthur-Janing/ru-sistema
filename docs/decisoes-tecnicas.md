@@ -1394,9 +1394,19 @@ aparelho (`localStorage`, `lib/trackingCodes.ts`), com opção de remover.
 **Resposta pública e mural.** Na ficha da denúncia, "Resposta pública" é
 um texto separado da anotação interna (até 600 caracteres), escrito para
 quem denunciou. Com a denúncia resolvida, dá para publicar no mural
-"Você falou, nós fizemos", que aparece no Avaliar. O mural mostra só a
-categoria e essa resposta — o texto da denúncia pode ter nome, horário ou
-descrição de alguém e nunca sai. Se a denúncia voltar a ficar em aberto,
+"Você falou, nós fizemos", que aparece no Avaliar. O mural mostra a
+categoria, **o que foi relatado** e a resposta. O texto original da denúncia
+pode ter nome, horário ou descrição de alguém e nunca sai sozinho: o que
+aparece é um **resumo público** (`report_public_summary`, até 300
+caracteres, `sql/033`) que o painel escreve na mesma ficha — o botão "Usar
+o texto do relato para revisar" copia o original para o campo, mas nada vai
+a público sem alguém do painel ler e salvar. A primeira versão do mural
+mostrava só categoria e resposta, e quem lia não sabia do que a resposta
+falava ("Trocamos o balcão" — por quê?); por isso o resumo passou a ser
+obrigatório para publicar (o backend recusa com 400). Publicações
+anteriores à 033 continuam no mural só com a resposta, até alguém editar.
+Quem acompanha pelo código não recebe o resumo: já sabe o que denunciou.
+Se a denúncia voltar a ficar em aberto,
 sai do mural sozinha (a consulta filtra por resolvida); o banco recusa
 mural sem resposta (`evaluations_report_on_mural_check`). A mudança entra
 no log do super admin (`denuncia_resposta_publica`).

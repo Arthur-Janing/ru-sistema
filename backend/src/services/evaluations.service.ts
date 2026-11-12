@@ -294,7 +294,7 @@ export async function submitEvaluation(body: unknown, userId: string | null, ip:
 // tratou e do responsável vêm do profiles pelas FKs — são admins, nunca quem
 // denunciou (RF14).
 const TREATMENT_SELECT =
-  'treatment_status, treatment_note, treatment_updated_at, treatment_updated_by:profiles!evaluations_treatment_updated_by_id_fkey(name), report_number, report_priority, report_category, report_assignee_id, report_assignee:profiles!evaluations_report_assignee_id_fkey(name), report_first_action_at, report_resolved_at, report_public_response, report_public_response_at, report_on_mural';
+  'treatment_status, treatment_note, treatment_updated_at, treatment_updated_by:profiles!evaluations_treatment_updated_by_id_fkey(name), report_number, report_priority, report_category, report_assignee_id, report_assignee:profiles!evaluations_report_assignee_id_fkey(name), report_first_action_at, report_resolved_at, report_public_response, report_public_response_at, report_public_summary, report_on_mural';
 
 // embed to-one do profiles: objeto em runtime, lista só nos tipos do cliente
 function embeddedName(embed: { name: string } | { name: string }[] | null | undefined) {
@@ -321,6 +321,7 @@ function treatmentOf(row: EvaluationRow): ReportTreatment | null {
     resolvedAt: row.report_resolved_at ?? null,
     publicResponse: row.report_public_response ?? null,
     publicResponseAt: row.report_public_response_at ?? null,
+    publicSummary: row.report_public_summary ?? null,
     onMural: row.report_on_mural === true,
   };
 }
@@ -809,12 +810,13 @@ export async function trackReport(rawCode: unknown): Promise<TrackedReport> {
 const MURAL_LIMIT = 20;
 
 // RF08/RF16 — mural "você falou, nós fizemos": denúncias resolvidas cuja
-// resposta pública o painel publicou. Sai só a categoria e essa resposta —
-// nunca o texto da denúncia.
+// resposta pública o painel publicou. Sai a categoria, o resumo público do
+// que foi relatado (escrito pelo painel, sql/033) e a resposta — nunca o
+// texto original da denúncia.
 export async function listImprovements(): Promise<MuralItem[]> {
   const { data, error } = await supabase
     .from('evaluations')
-    .select('report_category, report_public_response, report_resolved_at')
+    .select('report_category, report_public_summary, report_public_response, report_resolved_at')
     .eq('report_on_mural', true)
     .eq('treatment_status', 'resolvida')
     .order('report_resolved_at', { ascending: false })
@@ -829,6 +831,7 @@ export async function listImprovements(): Promise<MuralItem[]> {
     const category = row.report_category as keyof typeof REPORT_CATEGORY_LABELS | null;
     return {
       category: category ? REPORT_CATEGORY_LABELS[category] : null,
+      summary: (row.report_public_summary as string | null) ?? null,
       response: row.report_public_response as string,
       resolvedOn: ruDay(row.report_resolved_at),
     };
@@ -838,8 +841,16 @@ export async function listImprovements(): Promise<MuralItem[]> {
 export interface PublicResponseInput {
   // null = apagar a resposta (e tirar do mural)
   response: string | null;
+  // resumo público do que foi relatado; null = apagar, undefined = manter o
+  // que está salvo. Obrigatório para ir ao mural.
+  summary?: string | null;
   mural: boolean;
 }
+
+type PublicResponseFields = Pick<
+  ReportTreatment,
+  'publicResponse' | 'publicResponseAt' | 'publicSummary' | 'onMural'
+>;
 
 // RF08 — resposta para quem denunciou, escrita pelo painel. O mural só
 // aceita denúncia resolvida com resposta (o banco também confere a resposta,
@@ -848,10 +859,12 @@ export interface PublicResponseInput {
 export async function updatePublicResponse(
   id: string,
   input: PublicResponseInput
-): Promise<Pick<ReportTreatment, 'publicResponse' | 'publicResponseAt' | 'onMural'>> {
+): Promise<PublicResponseFields> {
   const { data: current, error: currentError } = await supabase
     .from('evaluations')
-    .select('comment_kind, treatment_status, report_public_response, report_public_response_at')
+    .select(
+      'comment_kind, treatment_status, report_public_response, report_public_response_at, report_public_summary'
+    )
     .eq('id', id)
     .maybeSingle();
 
@@ -866,6 +879,11 @@ export async function updatePublicResponse(
   if (input.mural && (current.treatment_status ?? 'recebida') !== 'resolvida') {
     throw new ServiceError(409, 'Só denúncia resolvida vai para o mural de melhorias.');
   }
+  const summary: string | null =
+    input.summary === undefined ? (current.report_public_summary ?? null) : input.summary;
+  if (input.mural && !summary) {
+    throw new ServiceError(400, 'Escreva o que foi relatado antes de publicar no mural.');
+  }
 
   const changed = input.response !== current.report_public_response;
   const update = {
@@ -875,6 +893,7 @@ export async function updatePublicResponse(
         ? null
         : new Date().toISOString()
       : current.report_public_response_at,
+    report_public_summary: summary,
     report_on_mural: input.mural && input.response !== null,
   };
 
@@ -887,6 +906,7 @@ export async function updatePublicResponse(
   return {
     publicResponse: update.report_public_response,
     publicResponseAt: update.report_public_response_at ?? null,
+    publicSummary: update.report_public_summary,
     onMural: update.report_on_mural,
   };
 }

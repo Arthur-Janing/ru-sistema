@@ -438,6 +438,7 @@ export function ReportDrawer({
           evaluationId={row.id}
           treatment={treatment}
           category={category || null}
+          comment={row.comment}
           onSaved={(fields) => onSaved(row.id, { ...treatment, ...fields })}
           onDirtyChange={onPublicDirty}
         />
