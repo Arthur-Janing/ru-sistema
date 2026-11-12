@@ -10,6 +10,8 @@ import App from './App';
 // limpar o token da URL depois.
 
 const post = vi.fn();
+// o jsdom não implementa window.scrollTo (o App volta ao topo ao trocar de aba)
+const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
 
 vi.mock('./hooks/useAuth', () => ({
   useAuth: () => ({ user: null, loading: false, error: null, login: vi.fn(), logout: vi.fn() }),
@@ -134,5 +136,28 @@ describe('App — abrir numa aba pela URL (RF15, clique na notificação push)',
     expect(screen.getByRole('button', { name: 'Cardápio' }).getAttribute('aria-current')).toBe(
       'page'
     );
+  });
+});
+
+// RNF Usabilidade — no celular, trocar de tela pela barra inferior começa do
+// topo; abrir o app não mexe na rolagem (o navegador restaura num refresh).
+describe('App — rolagem ao trocar de tela', () => {
+  beforeEach(() => {
+    scrollTo.mockClear();
+  });
+  afterEach(cleanup);
+
+  it('volta ao topo só quando a aba muda', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Recarga' }));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+
+    // tocar na aba em que já está não rola de novo
+    await user.click(screen.getByRole('button', { name: 'Recarga' }));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 });

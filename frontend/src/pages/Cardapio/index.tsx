@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   CalendarDays,
   ChevronLeft,
@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { MealIcon } from '../../components/MealIcon';
 import { MenuEntryDetails } from '../../components/MenuEntryDetails';
+import { useScrollEdges } from '../../hooks/useScrollEdges';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr, formatWeekdayLong, toISO, todayISO, weekRange } from '../../lib/dates';
 import { MEAL_LABELS, MEAL_SHORT_LABELS, MEALS } from '../../lib/meals';
@@ -473,8 +474,17 @@ function WeekBoard({
     (row) => row.key === 'carne' || entries.some((e) => e && row.render(e) !== null)
   );
 
+  // no celular o quadro rola para o lado: a borda direita esmaece enquanto
+  // houver dias fora da tela
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const edges = useScrollEdges(wrapRef, meal);
+
   return (
-    <div className={`week-board-wrap meal-tone-scope--${meal}`}>
+    <div
+      ref={wrapRef}
+      className={`week-board-wrap meal-tone-scope--${meal}`}
+      data-more-end={edges.end || undefined}
+    >
       <table className="week-board">
         <caption className="visually-hidden">
           {MEAL_LABELS[meal]} de {formatDatePtBr(days[0])} a {formatDatePtBr(days[days.length - 1])}

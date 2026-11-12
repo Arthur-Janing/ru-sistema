@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavBar } from './components/NavBar';
 import { NotificationBanner } from './components/NotificationBanner';
 import { InstallBanner } from './components/InstallBanner';
@@ -105,6 +105,16 @@ export default function App() {
   const { notifications, unreadIds, markAllRead } = useNotifications();
   const { user } = useAuth();
   const install = useInstallPrompt();
+
+  // RNF Usabilidade — trocar de tela começa do topo: sem isso, quem rolou o
+  // cardápio até o fim e toca em "Avaliar" cai no meio do formulário. Só na
+  // troca, não na abertura (o navegador restaura a rolagem num refresh).
+  const shownTab = useRef(tab);
+  useEffect(() => {
+    if (shownTab.current === tab) return;
+    shownTab.current = tab;
+    window.scrollTo(0, 0);
+  }, [tab]);
 
   if (passwordLink) {
     return (
