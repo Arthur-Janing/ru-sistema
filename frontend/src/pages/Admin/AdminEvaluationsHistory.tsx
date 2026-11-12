@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Camera, Download, History, ThumbsUp, TriangleAlert } from 'lucide-react';
+import {
+  Camera,
+  ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Download,
+  History,
+  MessageSquare,
+  ThumbsUp,
+  TriangleAlert,
+} from 'lucide-react';
 import { MealIcon } from '../../components/MealIcon';
 import { api, ApiError, downloadAuthenticated } from '../../lib/api';
 import { formatDateTimePtBr, formatDatePtBr } from '../../lib/dates';
@@ -60,6 +70,9 @@ export function AdminEvaluationsHistory({
   const [exporting, setExporting] = useState(false);
   const [visible, setVisible] = useState(PAGE_SIZE);
   const [scope, setScope] = useState<Scope>('todas');
+  // a lista abre recolhida (só o cabeçalho de cada avaliação, com os
+  // selos); a seta de cada item mostra respostas, comentário e fotos
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const query = filtersQuery(filters);
 
   useEffect(() => {
@@ -128,6 +141,21 @@ export function AdminEvaluationsHistory({
     setVisible(PAGE_SIZE);
   }
 
+  function toggleExpanded(id: string) {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  const visibleRows = shown ? shown.slice(0, visible) : [];
+  const allExpanded = visibleRows.length > 0 && visibleRows.every((r) => expanded.has(r.id));
+
+  function toggleAll() {
+    setExpanded(allExpanded ? new Set() : new Set(visibleRows.map((r) => r.id)));
+  }
+
   function updateTreatment(id: string, treatment: ReportTreatment) {
     setLoaded((current) =>
       current
@@ -155,7 +183,12 @@ export function AdminEvaluationsHistory({
 
   return (
     <div className="stack">
-      <EvaluationFiltersBar filters={filters} onChange={onFiltersChange} questions={questions} />
+      <EvaluationFiltersBar
+        filters={filters}
+        onChange={onFiltersChange}
+        questions={questions}
+        showPresets
+      />
 
       <div className="section-head">
         <div className="section-head__text">
@@ -183,6 +216,15 @@ export function AdminEvaluationsHistory({
               Com negativas{summary && ` (${summary.withNegatives.length})`}
             </button>
           </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={toggleAll}
+            disabled={visibleRows.length === 0}
+          >
+            {allExpanded ? <ChevronsDownUp size={16} /> : <ChevronsUpDown size={16} />}
+            {allExpanded ? 'Recolher todas' : 'Expandir todas'}
+          </button>
           <button
             className="btn btn-sm btn-secondary"
             onClick={handleExport}
@@ -227,19 +269,23 @@ export function AdminEvaluationsHistory({
 
       {shown && shown.length > 0 && (
         <ul className="evaluation-list">
-          {shown.slice(0, visible).map((row) => {
+          {visibleRows.map((row) => {
             const negatives = summary?.negatives.get(row.id) ?? 0;
             // só diz "nenhuma negativa" se as perguntas já estão carregadas
             const answersKnown = row.evaluation_answers.some((a) =>
               questionsById.has(a.question_id)
             );
             const photos = row.attachments.length;
+            const open = expanded.has(row.id);
+            const what = `${MEAL_LABELS[row.meal]} de ${formatDatePtBr(row.meal_date)}`;
             return (
               <li
                 key={row.id}
                 className={`panel panel--flush evaluation-item${row.comment_kind === 'denuncia' ? ' panel--report' : ''}`}
               >
-                <div className="evaluation-item__head">
+                <div
+                  className={`evaluation-item__head${open ? '' : ' evaluation-item__head--collapsed'}`}
+                >
                   <div className="evaluation-item__title">
                     <strong>
                       <span className={`meal-tone--${row.meal}`}>
@@ -263,34 +309,54 @@ export function AdminEvaluationsHistory({
                         {REPORT_TREATMENT_LABELS[row.treatment.status]}
                       </span>
                     )}
+                    {row.comment && row.comment_kind !== 'denuncia' && (
+                      <span className="badge">
+                        <MessageSquare size={12} /> Comentário
+                      </span>
+                    )}
                     {photos > 0 && (
                       <span className="badge">
                         <Camera size={12} /> {plural(photos, 'foto', 'fotos')}
                       </span>
                     )}
                   </div>
-                  <span className="evaluation-item__when">
-                    respondida em {formatDateTimePtBr(row.created_at)}
-                  </span>
+                  <div className="evaluation-item__aside">
+                    <span className="evaluation-item__when">
+                      respondida em {formatDateTimePtBr(row.created_at)}
+                    </span>
+                    <button
+                      type="button"
+                      className="evaluation-item__toggle"
+                      aria-expanded={open}
+                      aria-controls={`avaliacao-${row.id}`}
+                      aria-label={`${open ? 'Recolher' : 'Mostrar'} detalhes — ${what}`}
+                      title={open ? 'Recolher detalhes' : 'Mostrar detalhes'}
+                      onClick={() => toggleExpanded(row.id)}
+                    >
+                      <ChevronDown size={20} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
-                <div className="evaluation-item__body">
-                  <EvaluationAnswers
-                    answers={row.evaluation_answers}
-                    questionsById={questionsById}
-                    reasonLabels={reasonLabels}
-                  />
-                  {row.comment && (
-                    <EvaluationComment comment={row.comment} kind={row.comment_kind} />
-                  )}
-                  <EvaluationAttachments attachments={row.attachments} />
-                  {canTreat && row.treatment && (
-                    <TreatmentPanel
-                      evaluationId={row.id}
-                      treatment={row.treatment}
-                      onSaved={(t) => updateTreatment(row.id, t)}
+                {open && (
+                  <div className="evaluation-item__body" id={`avaliacao-${row.id}`}>
+                    <EvaluationAnswers
+                      answers={row.evaluation_answers}
+                      questionsById={questionsById}
+                      reasonLabels={reasonLabels}
                     />
-                  )}
-                </div>
+                    {row.comment && (
+                      <EvaluationComment comment={row.comment} kind={row.comment_kind} />
+                    )}
+                    <EvaluationAttachments attachments={row.attachments} />
+                    {canTreat && row.treatment && (
+                      <TreatmentPanel
+                        evaluationId={row.id}
+                        treatment={row.treatment}
+                        onSaved={(t) => updateTreatment(row.id, t)}
+                      />
+                    )}
+                  </div>
+                )}
               </li>
             );
           })}
