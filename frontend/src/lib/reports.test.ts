@@ -9,6 +9,8 @@ import {
   matchesReportFilters,
   reportProtocol,
   slaInfo,
+  suggestCategory,
+  suggestedPublicResponse,
 } from './reports';
 
 // RF08 — regras do CRM de denúncias: prazo de 7 dias, fila de trabalho,
@@ -214,5 +216,38 @@ describe('indicadores', () => {
     expect(formatHours(0.5)).toBe('menos de 1 h');
     expect(formatHours(6)).toBe('6 h');
     expect(formatHours(60)).toBe('2,5 dias');
+  });
+});
+
+describe('prazo em dias de calendário', () => {
+  it('conta do dia do prazo até hoje, não em blocos de 24 h', () => {
+    // enviada 28/09 às 11:17 (Brasília), prazo 05/10; hoje 04/11 de manhã
+    const now = new Date('2026-11-04T12:40:00Z');
+    expect(slaInfo(report('a', '2026-09-28T14:17:00Z'), now).label).toBe('Atrasada há 30 dias');
+    // o prazo venceu hoje mais cedo
+    expect(slaInfo(report('a', '2026-10-28T11:00:00Z'), now).label).toBe('Venceu hoje');
+  });
+});
+
+describe('triagem rápida', () => {
+  it('sugere a categoria pelo relato, sem acento e pelo começo da palavra', () => {
+    expect(suggestCategory('Encontrei um cabelo na comida.')).toBe('corpo_estranho');
+    expect(suggestCategory('Tinha uma BARATA perto do buffet')).toBe('corpo_estranho');
+    expect(suggestCategory('A carne estava crua por dentro.')).toBe('qualidade');
+    expect(suggestCategory('Talheres sujos no recipiente.')).toBe('higiene');
+    expect(suggestCategory('Acabou a carne antes das 13h')).toBe('quantidade');
+    expect(suggestCategory('Atendente foi grosseiro comigo')).toBe('atendimento');
+    expect(suggestCategory('Piso molhado, quase escorreguei.')).toBe('estrutura');
+    // a mais grave ganha: cabelo numa bandeja suja é corpo estranho
+    expect(suggestCategory('Cabelo na bandeja suja')).toBe('corpo_estranho');
+    // "pelo" (por + o) não é pelo na comida
+    expect(suggestCategory('O atendente falou pelo microfone')).toBe('atendimento');
+    expect(suggestCategory('Achei estranho')).toBeNull();
+    expect(suggestCategory(null)).toBeNull();
+  });
+
+  it('texto sugerido da resposta pública por categoria, e um geral', () => {
+    expect(suggestedPublicResponse('higiene')).toMatch(/higienização/);
+    expect(suggestedPublicResponse(null)).toMatch(/Obrigado por avisar/);
   });
 });

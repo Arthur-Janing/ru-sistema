@@ -69,6 +69,69 @@ describe('PublicResponseEditor', () => {
     expect(screen.getByText('O mural é só para denúncias já resolvidas.')).toBeTruthy();
   });
 
+  it('resolvida sem resposta: o mural espera o texto, e há um texto sugerido pela categoria', async () => {
+    const user = userEvent.setup();
+    render(<PublicResponseEditor evaluationId="ev-1" treatment={treatment()} onSaved={vi.fn()} />);
+    const mural = screen.getByLabelText<HTMLInputElement>(/Publicar no mural/);
+    expect(mural.disabled).toBe(true);
+    expect(screen.getByText('Escreva a resposta para poder publicar no mural.')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /Usar texto sugerido/ }));
+    // categoria higiene
+    expect(
+      screen.getByLabelText<HTMLTextAreaElement>('Resposta para quem denunciou').value
+    ).toMatch(/higienização de bandejas/);
+    expect(mural.disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: /Usar texto sugerido/ })).toBeNull();
+  });
+
+  it('reaberta que estava no mural: salvar a resposta não pede o mural (o backend recusaria)', async () => {
+    const user = userEvent.setup();
+    patch.mockResolvedValue({
+      publicResponse: 'Trocamos o balcão de novo.',
+      publicResponseAt: '2026-10-23T14:00:00Z',
+      onMural: false,
+    });
+    render(
+      <PublicResponseEditor
+        evaluationId="ev-1"
+        treatment={treatment({
+          status: 'em_apuracao',
+          publicResponse: 'Trocamos o balcão.',
+          onMural: true,
+        })}
+        onSaved={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/Fora do mural enquanto a denúncia estiver em aberto/)).toBeTruthy();
+
+    const field = screen.getByLabelText('Resposta para quem denunciou');
+    await user.clear(field);
+    await user.type(field, 'Trocamos o balcão de novo.');
+    await user.click(screen.getByRole('button', { name: 'Salvar resposta' }));
+
+    expect(patch).toHaveBeenCalledWith('/evaluations/ev-1/public-response', {
+      response: 'Trocamos o balcão de novo.',
+      mural: false,
+    });
+  });
+
+  it('avisa quem usa que há texto não salvo', async () => {
+    const user = userEvent.setup();
+    const onDirtyChange = vi.fn();
+    render(
+      <PublicResponseEditor
+        evaluationId="ev-1"
+        treatment={treatment()}
+        onSaved={vi.fn()}
+        onDirtyChange={onDirtyChange}
+      />
+    );
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    await user.type(screen.getByLabelText('Resposta para quem denunciou'), 'Ok');
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+  });
+
   it('sem mudança, não deixa salvar', () => {
     render(
       <PublicResponseEditor

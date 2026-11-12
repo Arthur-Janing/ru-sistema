@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   CalendarClock,
   CircleDot,
   Flag,
   MessageSquareText,
+  Sparkles,
   Tag,
   TriangleAlert,
   UserRound,
@@ -23,6 +24,7 @@ import {
   REPORT_PRIORITY_OPTIONS,
   reportProtocol,
   slaInfo,
+  suggestCategory,
   treatmentOf,
 } from '../../lib/reports';
 import type {
@@ -59,11 +61,13 @@ interface Props {
   onClose: () => void;
 }
 
-// RF08 — ficha da denúncia no estilo CRM: gestão (situação, prioridade,
-// categoria, responsável, anotação), o relato com fotos e respostas, e a
+// RF08 — ficha da denúncia no estilo CRM: primeiro o relato (texto, fotos e
+// respostas), depois a gestão (situação, prioridade, categoria — com
+// sugestão pelo relato —, responsável, anotação), a resposta pública e a
 // linha do tempo de tudo o que os admins fizeram (GET
 // /evaluations/:id/report-events). Salvar manda só o que mudou (PATCH
-// /evaluations/:id/treatment) e cada mudança vira um evento.
+// /evaluations/:id/treatment) e cada mudança vira um evento. Fechar com
+// algo não salvo pergunta antes de descartar.
 export function ReportDrawer({
   row,
   questionsById,
@@ -87,6 +91,12 @@ export function ReportDrawer({
   const [events, setEvents] = useState<ReportEvent[] | null>(null);
   const [eventsError, setEventsError] = useState<string | null>(null);
   const [eventsVersion, setEventsVersion] = useState(0);
+  // resposta pública digitada e não salva (PublicResponseEditor avisa)
+  const [publicDirty, setPublicDirty] = useState(false);
+  // tentou fechar com alterações não salvas: o rodapé pergunta antes
+  const [confirmClose, setConfirmClose] = useState(false);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
+  const onPublicDirty = useCallback((value: boolean) => setPublicDirty(value), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -135,6 +145,20 @@ export function ReportDrawer({
   const pending = buildUpdate();
   const dirty = Object.keys(pending).length > 0;
   const resolving = status === 'resolvida' && treatment.status !== 'resolvida';
+  const unsaved = dirty || publicDirty;
+  // categoria pelo relato, enquanto ninguém escolheu uma
+  const suggestion = category === '' ? suggestCategory(row.comment) : null;
+
+  // escolheu "Resolvida": o próximo passo é dizer o que foi feito
+  useEffect(() => {
+    if (resolving) noteRef.current?.focus();
+  }, [resolving]);
+
+  // fechar (botão, Esc ou fundo) com alterações não salvas pergunta antes
+  function requestClose() {
+    if (unsaved) setConfirmClose(true);
+    else onClose();
+  }
 
   async function save(update: ReportUpdate) {
     setSaving(true);
@@ -179,6 +203,7 @@ export function ReportDrawer({
   }
 
   const sla = slaInfo(row, now);
+  const dueLabel = sla.dueAt.toLocaleDateString('pt-BR');
   const protocol = reportProtocol(row);
   const ids = {
     priority: `report-priority-${row.id}`,
@@ -193,11 +218,25 @@ export function ReportDrawer({
       open
       variant="drawer"
       title={`Denúncia ${protocol}`}
-      onClose={onClose}
+      onClose={requestClose}
       actions={
-        <button type="button" className="btn" onClick={onClose}>
-          Fechar
-        </button>
+        confirmClose && unsaved ? (
+          <div className="report-drawer__confirm" role="alert">
+            <span>
+              Há alterações não salvas{publicDirty && !dirty ? ' na resposta pública' : ''}.
+            </span>
+            <button type="button" className="btn" onClick={() => setConfirmClose(false)}>
+              Continuar editando
+            </button>
+            <button type="button" className="btn btn-danger" onClick={onClose}>
+              Descartar e fechar
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="btn" onClick={requestClose}>
+            Fechar
+          </button>
+        )
       }
     >
       <div className="report-drawer__summary">
@@ -221,10 +260,33 @@ export function ReportDrawer({
         </p>
         {isOpen(treatment.status) && (
           <p className="muted small">
-            Prazo de tratamento: {sla.dueAt.toLocaleDateString('pt-BR')}
+            {sla.state === 'atrasada' ? 'Prazo era' : 'Prazo de tratamento:'} {dueLabel} (7 dias
+            após o envio)
           </p>
         )}
       </div>
+
+      <section className="report-drawer__section" aria-labelledby={`report-relato-${row.id}`}>
+        <h3 id={`report-relato-${row.id}`}>Relato</h3>
+        {row.comment ? (
+          <EvaluationComment comment={row.comment} kind="denuncia" />
+        ) : (
+          <p className="muted">Denúncia sem texto.</p>
+        )}
+        <EvaluationAttachments attachments={row.attachments} />
+        {row.evaluation_answers.length > 0 && (
+          <details>
+            <summary className="details-summary">
+              Respostas da avaliação ({row.evaluation_answers.length})
+            </summary>
+            <EvaluationAnswers
+              answers={row.evaluation_answers}
+              questionsById={questionsById}
+              reasonLabels={reasonLabels}
+            />
+          </details>
+        )}
+      </section>
 
       <section className="report-drawer__section" aria-labelledby={`${ids.status}-title`}>
         <div className="report-drawer__section-head">
@@ -290,6 +352,16 @@ export function ReportDrawer({
                   </option>
                 ))}
               </select>
+              {suggestion && (
+                <button
+                  type="button"
+                  className="link-button report-suggestion"
+                  onClick={() => setCategory(suggestion)}
+                >
+                  <Sparkles size={14} aria-hidden="true" />
+                  Usar sugestão: {REPORT_CATEGORY_LABELS[suggestion]}
+                </button>
+              )}
             </div>
             <div className="field">
               <label htmlFor={ids.assignee}>Responsável</label>
@@ -315,6 +387,7 @@ export function ReportDrawer({
             </label>
             <textarea
               id={ids.note}
+              ref={noteRef}
               className="input"
               rows={3}
               maxLength={MAX_NOTE}
@@ -325,10 +398,17 @@ export function ReportDrawer({
               }
               value={note}
               onChange={(e) => setNote(e.target.value)}
+              onKeyDown={(e) => {
+                // Ctrl/Cmd + Enter salva sem tirar a mão do teclado
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
               aria-invalid={error !== null && resolving && !note.trim()}
             />
             <span className="field__hint">
-              {note.length}/{MAX_NOTE} · fica na linha do tempo, com seu nome
+              {note.length}/{MAX_NOTE} · fica na linha do tempo, com seu nome · Ctrl+Enter salva
             </span>
           </div>
 
@@ -357,28 +437,10 @@ export function ReportDrawer({
         <PublicResponseEditor
           evaluationId={row.id}
           treatment={treatment}
+          category={category || null}
           onSaved={(fields) => onSaved(row.id, { ...treatment, ...fields })}
+          onDirtyChange={onPublicDirty}
         />
-      </section>
-
-      <section className="report-drawer__section" aria-labelledby={`report-relato-${row.id}`}>
-        <h3 id={`report-relato-${row.id}`}>Relato</h3>
-        {row.comment ? (
-          <EvaluationComment comment={row.comment} kind="denuncia" />
-        ) : (
-          <p className="muted">Denúncia sem texto.</p>
-        )}
-        <EvaluationAttachments attachments={row.attachments} />
-        {row.evaluation_answers.length > 0 && (
-          <details>
-            <summary>Respostas da avaliação ({row.evaluation_answers.length})</summary>
-            <EvaluationAnswers
-              answers={row.evaluation_answers}
-              questionsById={questionsById}
-              reasonLabels={reasonLabels}
-            />
-          </details>
-        )}
       </section>
 
       <section className="report-drawer__section" aria-labelledby={`report-timeline-${row.id}`}>
