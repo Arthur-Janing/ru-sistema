@@ -7,6 +7,7 @@ import type {
   Question,
   ReportTreatmentStatus,
 } from '../../types';
+import { activePreset, PERIOD_PRESETS, presetPeriod } from './filters';
 
 interface Props {
   filters: EvaluationFilters;
@@ -14,12 +15,21 @@ interface Props {
   questions: Question[];
   // o dashboard não filtra por motivo (mostra todos); o histórico sim
   showReason?: boolean;
+  // atalhos de período (Hoje, 7, 15, 30 dias, Todos) acima dos campos De/Até
+  showPresets?: boolean;
 }
 
 // Filtros do painel (RF09/RF10/RF16): período da refeição, refeição,
 // indicador e motivo — numa linha só, acima dos resultados.
-export function EvaluationFiltersBar({ filters, onChange, questions, showReason = true }: Props) {
+export function EvaluationFiltersBar({
+  filters,
+  onChange,
+  questions,
+  showReason = true,
+  showPresets = false,
+}: Props) {
   const selectedQuestion = questions.find((q) => q.id === filters.questionId);
+  const currentPreset = showPresets ? activePreset(filters) : null;
 
   // min/max no <input type="date"> não impedem digitar; se "De" passar de
   // "Até" (ou vice-versa), arrasta a outra ponta junto em vez de mandar um
@@ -33,6 +43,32 @@ export function EvaluationFiltersBar({ filters, onChange, questions, showReason 
 
   return (
     <div className="filters-bar" role="group" aria-label="Filtros">
+      {showPresets && (
+        <div className="filters-bar__presets">
+          <span className="field__label" id="filtro-periodo-rotulo">
+            Período
+          </span>
+          <div
+            className="segmented segmented--compact segmented--wrap"
+            role="group"
+            aria-labelledby="filtro-periodo-rotulo"
+          >
+            {PERIOD_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={currentPreset === preset.id}
+                title={
+                  preset.id === 'todos' ? 'Os últimos 12 meses (o máximo da consulta)' : undefined
+                }
+                onClick={() => onChange({ ...filters, ...presetPeriod(preset.days) })}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="field">
         <label htmlFor="filtro-de">De</label>
         <input

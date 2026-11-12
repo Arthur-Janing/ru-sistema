@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Question } from '../../types';
-import { defaultFilters } from './filters';
+import { defaultFilters, presetPeriod } from './filters';
 import { AdminEvaluationsHistory } from './AdminEvaluationsHistory';
 import { answered, ESCALA, SIM_NAO } from '../../test-utils/answerTypes';
 
@@ -52,6 +52,59 @@ function renderHistory(questions: Question[] = []) {
   );
 }
 
+// a lista abre recolhida; os testes que olham respostas, comentário, fotos
+// ou tratamento abrem tudo antes
+async function expandAll() {
+  const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Expandir todas' });
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+}
+
+describe('AdminEvaluationsHistory — expandir e recolher (RF16)', () => {
+  beforeEach(() => get.mockReset());
+  afterEach(cleanup);
+
+  it('abre recolhida: o cabeçalho avisa do comentário, a seta mostra o texto', async () => {
+    get.mockResolvedValue([row({ comment: 'Muito bom', comment_kind: 'comentario' })]);
+    const user = userEvent.setup();
+    render(
+      <AdminEvaluationsHistory
+        filters={defaultFilters()}
+        onFiltersChange={vi.fn()}
+        questions={[]}
+      />
+    );
+
+    const toggle = await screen.findByRole('button', { name: /Mostrar detalhes — Almoço/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByText('Comentário')).toBeTruthy();
+    expect(screen.queryByText('“Muito bom”')).toBeNull();
+
+    await user.click(toggle);
+    expect(screen.getByText('“Muito bom”')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /Recolher detalhes — Almoço/ }));
+    expect(screen.queryByText('“Muito bom”')).toBeNull();
+  });
+
+  it('"Expandir todas" abre tudo e vira "Recolher todas"', async () => {
+    get.mockResolvedValue([
+      row({ id: 'ev-a', comment: 'Primeiro', comment_kind: 'comentario' }),
+      row({ id: 'ev-b', comment: 'Segundo', comment_kind: 'comentario' }),
+    ]);
+    const user = userEvent.setup();
+    renderHistory();
+    await expandAll();
+
+    expect(screen.getByText('“Primeiro”')).toBeTruthy();
+    expect(screen.getByText('“Segundo”')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Recolher todas' }));
+    expect(screen.queryByText('“Primeiro”')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Expandir todas' })).toBeTruthy();
+  });
+});
+
 describe('AdminEvaluationsHistory — período maior que o teto da lista', () => {
   beforeEach(() => get.mockReset());
   afterEach(cleanup);
@@ -59,14 +112,69 @@ describe('AdminEvaluationsHistory — período maior que o teto da lista', () =>
   it('avisa que a lista mostra só as mais recentes, em vez de cortar calado', async () => {
     get.mockResolvedValue({ items: [row()], truncated: true });
     renderHistory();
+    await expandAll();
     expect(await screen.findByText(/mais de 5\.000 avaliações/)).toBeTruthy();
   });
 
   it('sem corte, sem aviso', async () => {
     get.mockResolvedValue([row()]);
     renderHistory();
+    await expandAll();
     await screen.findAllByText(/almoço/i);
     expect(screen.queryByText(/mais de 5\.000 avaliações/)).toBeNull();
+  });
+});
+
+describe('AdminEvaluationsHistory — atalhos de período (RF16)', () => {
+  beforeEach(() => get.mockReset());
+  afterEach(cleanup);
+
+  it('marca "30 dias" no período padrão e troca o período ao clicar em outro atalho', async () => {
+    get.mockResolvedValue([row()]);
+    const onFiltersChange = vi.fn();
+    const filters = { ...defaultFilters(), meal: 'almoco' as const };
+    const user = userEvent.setup();
+    render(
+      <AdminEvaluationsHistory filters={filters} onFiltersChange={onFiltersChange} questions={[]} />
+    );
+
+    const periodo = screen.getByRole('group', { name: 'Período' });
+    expect(
+      within(periodo).getByRole('button', { name: '30 dias' }).getAttribute('aria-pressed')
+    ).toBe('true');
+
+    await user.click(within(periodo).getByRole('button', { name: 'Hoje' }));
+    // mantém os outros filtros; só o período muda
+    expect(onFiltersChange).toHaveBeenLastCalledWith({
+      ...filters,
+      from: filters.to,
+      to: filters.to,
+    });
+
+    await user.click(within(periodo).getByRole('button', { name: '7 dias' }));
+    expect(onFiltersChange).toHaveBeenLastCalledWith({
+      ...filters,
+      ...presetPeriod(7),
+    });
+  });
+
+  it('período escolhido à mão não marca nenhum atalho', async () => {
+    get.mockResolvedValue([row()]);
+    const { to } = defaultFilters();
+    render(
+      <AdminEvaluationsHistory
+        filters={{ from: presetPeriod(4).from, to }}
+        onFiltersChange={vi.fn()}
+        questions={[]}
+      />
+    );
+
+    const periodo = screen.getByRole('group', { name: 'Período' });
+    for (const button of within(periodo).getAllByRole('button')) {
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+    }
+    expect(screen.getByLabelText('De')).toBeTruthy();
+    expect(screen.getByLabelText('Até')).toBeTruthy();
   });
 });
 
@@ -84,6 +192,7 @@ describe('AdminEvaluationsHistory — imagens anexadas', () => {
     ]);
 
     renderHistory();
+    await expandAll();
 
     const baixar = await screen.findByRole('link', { name: /baixar imagem 1/i });
     expect(baixar.getAttribute('href')).toBe('https://download/x.jpg');
@@ -97,6 +206,7 @@ describe('AdminEvaluationsHistory — imagens anexadas', () => {
     get.mockResolvedValue([row({ attachments: [{ id: 'att-1', url: null, downloadUrl: null }] })]);
 
     renderHistory();
+    await expandAll();
 
     expect(await screen.findByText(/imagem 1 indisponível/i)).toBeTruthy();
     expect(screen.queryByRole('link', { name: /baixar/i })).toBeNull();
@@ -119,6 +229,7 @@ describe('AdminEvaluationsHistory — tratamento da denúncia (RF08)', () => {
   it('comentário comum não tem painel de tratamento', async () => {
     get.mockResolvedValue([row({ comment: 'Muito bom', comment_kind: 'comentario' })]);
     renderHistory();
+    await expandAll();
 
     await screen.findByText('“Muito bom”');
     expect(screen.queryByText('Tratamento da denúncia')).toBeNull();
@@ -127,6 +238,7 @@ describe('AdminEvaluationsHistory — tratamento da denúncia (RF08)', () => {
   it('denúncia nova aparece como "Recebida", sem tratamento registrado', async () => {
     get.mockResolvedValue([denuncia]);
     renderHistory();
+    await expandAll();
 
     const item = (await screen.findByText('Tratamento da denúncia')).closest('li')!;
     expect(within(item).getByText('Recebida')).toBeTruthy();
@@ -144,6 +256,7 @@ describe('AdminEvaluationsHistory — tratamento da denúncia (RF08)', () => {
     });
     const user = userEvent.setup();
     renderHistory();
+    await expandAll();
 
     await user.click(await screen.findByRole('button', { name: 'Registrar tratamento' }));
     await user.click(screen.getByRole('button', { name: 'Em apuração' }));
@@ -164,6 +277,7 @@ describe('AdminEvaluationsHistory — tratamento da denúncia (RF08)', () => {
     get.mockResolvedValue([denuncia]);
     const user = userEvent.setup();
     renderHistory();
+    await expandAll();
 
     await user.click(await screen.findByRole('button', { name: 'Registrar tratamento' }));
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
@@ -279,6 +393,7 @@ describe('AdminEvaluationsHistory — leitura rápida das respostas (RF10/RF16)'
   it('colore a resposta pelo tom: Regular é neutro, não positivo', async () => {
     get.mockResolvedValue([comProblema]);
     renderHistory(questions);
+    await expandAll();
 
     const ruim = await screen.findByText('Ruim');
     expect(ruim.className).toContain('badge-red');
@@ -292,6 +407,7 @@ describe('AdminEvaluationsHistory — leitura rápida das respostas (RF10/RF16)'
   it('cada avaliação diz no cabeçalho quantas negativas teve', async () => {
     get.mockResolvedValue([comProblema, semProblema]);
     renderHistory(questions);
+    await expandAll();
 
     expect(await screen.findByText('2 negativas')).toBeTruthy();
     expect(screen.getByText('Nenhuma negativa')).toBeTruthy();
@@ -304,6 +420,7 @@ describe('AdminEvaluationsHistory — leitura rápida das respostas (RF10/RF16)'
     get.mockResolvedValue([comProblema, semProblema]);
     const user = userEvent.setup();
     renderHistory(questions);
+    await expandAll();
 
     await screen.findByText('Nenhuma negativa');
     await user.click(screen.getByRole('button', { name: 'Com negativas (1)' }));
@@ -326,6 +443,7 @@ describe('AdminEvaluationsHistory — leitura rápida das respostas (RF10/RF16)'
       }),
     ]);
     renderHistory(questions);
+    await expandAll();
 
     const comentario = (await screen.findByText('“Muito bom”')).closest('figure')!;
     expect(within(comentario).getByText('Comentário')).toBeTruthy();

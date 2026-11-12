@@ -18,6 +18,33 @@ export function defaultFilters(): EvaluationFilters {
   return { from: addDays(to, -29), to };
 }
 
+// Atalhos de período do Dashboard e do Histórico (RF09/RF16): sempre
+// terminam hoje. "Todos" é
+// o maior período que a API aceita (MAX_PERIOD_DAYS = 366 no backend).
+export const PERIOD_PRESETS = [
+  { id: 'hoje', label: 'Hoje', days: 1 },
+  { id: '7d', label: '7 dias', days: 7 },
+  { id: '15d', label: '15 dias', days: 15 },
+  { id: '30d', label: '30 dias', days: 30 },
+  { id: 'todos', label: 'Todos', days: 367 },
+] as const;
+
+export type PeriodPresetId = (typeof PERIOD_PRESETS)[number]['id'];
+
+export function presetPeriod(days: number, today = todayISO()) {
+  return { from: addDays(today, -(days - 1)), to: today };
+}
+
+// Qual atalho corresponde ao período atual; null = período escolhido à mão.
+export function activePreset(
+  filters: Pick<EvaluationFilters, 'from' | 'to'>,
+  today = todayISO()
+): PeriodPresetId | null {
+  if (filters.to !== today) return null;
+  const match = PERIOD_PRESETS.find((p) => presetPeriod(p.days, today).from === filters.from);
+  return match?.id ?? null;
+}
+
 // Query string dos filtros para GET /evaluations, /report e /export.
 export function filtersQuery(filters: EvaluationFilters) {
   const params = new URLSearchParams({ from: filters.from, to: filters.to });
