@@ -18,7 +18,8 @@ export function defaultFilters(): EvaluationFilters {
   return { from: addDays(to, -29), to };
 }
 
-// Atalhos de período do Histórico (RF16): sempre terminam hoje. "Todos" é
+// Atalhos de período do Dashboard e do Histórico (RF09/RF16): sempre
+// terminam hoje. "Todos" é
 // o maior período que a API aceita (MAX_PERIOD_DAYS = 366 no backend).
 export const PERIOD_PRESETS = [
   { id: 'hoje', label: 'Hoje', days: 1 },
