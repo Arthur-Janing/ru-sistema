@@ -1,6 +1,6 @@
 // Cliente HTTP para a API em backend/. O frontend nunca fala direto com o
 // Supabase (nem com a chave anônima) — toda leitura/escrita passa por aqui,
-// que por sua vez chama a API Express (ver CLAUDE.md).
+// que por sua vez chama a API Express (ver docs/visao-geral.md).
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3333';
 

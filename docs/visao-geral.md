@@ -34,7 +34,7 @@ relacional.
   do Supabase em cada rota protegida antes de executar qualquer lógica.
 - **Gráficos**: Recharts (mesma lib do protótipo).
 - **Hospedagem**: backend e frontend na Vercel (zero-config Express desde
-  ago/2026 — ver [docs/decisoes-tecnicas.md](docs/decisoes-tecnicas.md));
+  ago/2026 — ver [docs/decisoes-tecnicas.md](decisoes-tecnicas.md));
   banco + auth no Supabase.
 
 > Importante: manter o backend Express como camada obrigatória — a Lista de
@@ -71,11 +71,11 @@ raiz, um único `node_modules`/`package-lock.json`, `npm install` uma vez só
   arquitetura.md               -> diagrama frontend -> backend -> Supabase e o porquê
   requisitos-rastreabilidade.md -> RF01-RF16 -> endpoint/tela
   decisoes-tecnicas.md          -> decisões não óbvias e o raciocínio por trás delas
+  visao-geral.md                -> este documento
 README.md
-CLAUDE.md
 ```
 
-Ver [docs/arquitetura.md](docs/arquitetura.md) para o detalhamento de cada
+Ver [docs/arquitetura.md](arquitetura.md) para o detalhamento de cada
 camada e o porquê da separação.
 
 ## Requisitos funcionais (RF) — escopo obrigatório
@@ -150,7 +150,7 @@ AdminAuditLog { id, actorId, actorName, action, targetId?, details (jsonb), crea
   `#D9A62E` (badges, destaques, almoço), verde `#3F6B4A` (jantar/sucesso),
   vermelho `#B5432F` (erro), marrom café `#7A4A2A` (café da manhã).
 - Camada institucional (adicionada no redesign "premium" — ver
-  [decisoes-tecnicas.md](docs/decisoes-tecnicas.md#camada-institucional-ufsc-azul-oficial-sobre-a-paleta-do-protótipo)):
+  [decisoes-tecnicas.md](decisoes-tecnicas.md#camada-institucional-ufsc-azul-oficial-sobre-a-paleta-do-protótipo)):
   azul UFSC `#004F80` como cor de "chrome" oficial — cabeçalho, barra de
   identificação institucional, ações primárias, navegação ativa, foco. Valor
   extraído do CSS público de `identidade.ufsc.br`/`ru.ufsc.br` (mesmo tema
@@ -182,7 +182,7 @@ AdminAuditLog { id, actorId, actorName, action, targetId?, details (jsonb), crea
 - Linguagem visual: painéis quase retos (sem cantos muito arredondados), bordas
   finas, sem o kit genérico de cards com sombra suave.
 
-## Convenções de trabalho para o Claude Code
+## Convenções de trabalho
 
 - Trabalhar de forma incremental: um recurso por vez, com commits pequenos e
   descritivos (em português, no imperativo: "adiciona rota de cadastro de cardápio").

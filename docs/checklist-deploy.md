@@ -6,10 +6,10 @@ integração com o GitHub a cada push em `main`. Este documento fica como
 referência em caso de reconfiguração (ex.: outro integrante, nova máquina,
 projeto Vercel recriado).
 
-> Por que este checklist foi escrito por fora do deploy em si: o ambiente que
-> preparou boa parte do código (Claude Code) não tem sessão da Vercel
-> autenticada nem acesso interativo pra login OAuth — os passos de link/login
-> abaixo foram rodados por vocês, não por ele.
+> Por que este checklist existe à parte do deploy em si: os passos de
+> link/login na Vercel dependem de uma sessão autenticada (login OAuth
+> interativo) e são feitos à mão — ficam registrados aqui para repetir numa
+> máquina nova sem redescobrir a ordem.
 
 ## 1. Migrations no Supabase
 

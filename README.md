@@ -51,6 +51,8 @@ protegida.
 
 ## Documentação
 
+- [docs/visao-geral.md](docs/visao-geral.md) — escopo, requisitos (RF e RNF),
+  modelo de dados e identidade visual.
 - [docs/arquitetura.md](docs/arquitetura.md) — as camadas (frontend → backend
   → Supabase) e o porquê da separação.
 - [docs/requisitos-rastreabilidade.md](docs/requisitos-rastreabilidade.md) —

@@ -182,7 +182,7 @@ verdade" no sentido de alta disponibilidade:
 
 ## Hospedagem: Vercel para frontend e backend, em vez de Railway/Render para a API
 
-A proposta original (ver [CLAUDE.md](../CLAUDE.md)) sugeria backend em
+A proposta original (ver [visao-geral.md](visao-geral.md)) sugeria backend em
 Railway/Render e frontend na Vercel — dois provedores. Trocamos para
 hospedar os dois na Vercel.
 
@@ -251,7 +251,7 @@ aqui:
   `--color-coffee`, pelo mesmo motivo — não usar azul em refeição),
   sucesso/erro. Não foram substituídos por azul nesses usos porque
   descaracterizaria a identidade "quadro de cardápio" que é parte do
-  requisito original (ver CLAUDE.md).
+  requisito original (ver visao-geral.md).
 
 **Rodapé institucional**: `Footer.tsx` cita o RU do **Campus Araranguá**
 como serviço da Pró-Reitoria de Permanência e Assuntos Estudantis (PRAE),
@@ -1023,7 +1023,7 @@ mudou de desenho, e por quê:
   `--color-coffee-soft`) e utilitários (`.eyebrow`, `.section-head`,
   `.field__hint`, `.badge--solid`, `.btn-icon`, `.btn-secondary`), para
   tirar os `style={{ fontSize }}` espalhados pelas telas.
-- Continua sem sombras suaves e sem cantos muito arredondados (CLAUDE.md):
+- Continua sem sombras suaves e sem cantos muito arredondados (visao-geral.md):
   a hierarquia vem de faixas tingidas, bordas finas e tipografia.
 
 Verificação: testes do frontend (155) passando, `tsc` limpo, e screenshots

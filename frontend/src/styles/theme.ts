@@ -1,4 +1,4 @@
-// Tokens de design do RU Sistema (ver CLAUDE.md — paleta e tipografia).
+// Tokens de design do RU Sistema (ver docs/visao-geral.md — paleta e tipografia).
 //
 // A fonte principal dos tokens é o CSS (index.css, :root) — todo estilo via
 // className/style comum deve usar var(--color-...) de lá. Este arquivo só
@@ -19,7 +19,7 @@ export const colors = {
   greenSoft: '#DFE9E0',
   coffee: '#7A4A2A', // café da manhã
   // Azul institucional UFSC — "chrome" oficial, não usar em elementos de
-  // personalidade do RU (estrelas, badges de refeição). Ver CLAUDE.md.
+  // personalidade do RU (estrelas, badges de refeição). Ver docs/visao-geral.md.
   ufscBlue: '#004F80',
   ufscBlueDeep: '#021A33',
 } as const;

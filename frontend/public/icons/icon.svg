@@ -3,7 +3,7 @@
     Ícone do PWA do RU Sistema — fonte para geração dos PNGs
     (ver frontend/scripts/generate-icons.mjs).
 
-    Paleta do CLAUDE.md: fundo carvão (#22241F), "prato" em mostarda (#D9A62E)
+    Paleta de docs/visao-geral.md: fundo carvão (#22241F), "prato" em mostarda (#D9A62E)
     com o monograma RU em carvão por cima, remetendo a um quadro de cardápio
     de refeitório. Conteúdo relevante mantido dentro da safe zone de ícones
     "maskable" (raio de 0.4 * tamanho a partir do centro).

@@ -17,7 +17,7 @@ export default defineConfig({
         lang: 'pt-BR',
         start_url: '/',
         display: 'standalone',
-        // Paleta do CLAUDE.md: papel (fundo da tela de splash) e azul
+        // Paleta de docs/visao-geral.md: papel (fundo da tela de splash) e azul
         // institucional UFSC (cor de tema — cabeçalho, barra do navegador).
         background_color: '#EDE8D8',
         theme_color: '#004F80',
