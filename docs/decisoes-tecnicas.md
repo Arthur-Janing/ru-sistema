@@ -1493,8 +1493,21 @@ texto menor que 12 px. Nenhuma tela estourava na horizontal; o que mudou:
   ainda há abas esmaece (`data-more-start`/`data-more-end`, postos pelo hook
   `useScrollEdges` e usados numa `mask-image`) e a aba ativa rola para o
   centro da faixa. Mantivemos a faixa rolável em vez de uma grade 4×2: ela
-  custa metade da altura em toda tela do painel. O mesmo esmaecimento vale
-  para o quadro da semana no cardápio público.
+  custa metade da altura em toda tela do painel.
+- **Semana do cardápio como lista, não tabela.** O quadro da semana (dias nas
+  colunas, como o PDF do RU) mostrava dois dias por vez em 360 px e pedia
+  rolar para o lado e para baixo ao mesmo tempo. Abaixo de 720 px a visão
+  "Semana" passa a ser o `WeekList`: um cartão por dia, na vertical, com a
+  refeição escolhida inteira (prato, guarnição, saladas, acompanhamentos,
+  sobremesa e as declarações de lácteos/glúten), rótulo e conteúdo na mesma
+  linha para a semana caber em poucas telas. Os itens fixos, iguais a semana
+  toda, aparecem uma vez no topo (só entram no cartão quando algum dia tem
+  lista diferente); o seletor Café/Almoço/Jantar fica preso abaixo do
+  cabeçalho enquanto a lista rola; e o cartão inteiro abre o dia. É outra
+  marcação, não só outro CSS, então a escolha é feita em JS
+  (`useMediaQuery`) — renderizar as duas e esconder uma duplicaria o
+  conteúdo para leitor de tela. A tabela continua no desktop, com a borda
+  esmaecida quando os sete dias não cabem.
 - **Menos rolagem até o conteúdo.** Os filtros do Dashboard/Histórico/Logs
   empilhavam um campo por linha (uma tela inteira antes do primeiro número);
   até 560 px viram duas colunas (De | Até, Refeição | Indicador), com os

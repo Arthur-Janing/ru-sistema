@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { MealIcon } from '../../components/MealIcon';
 import { MenuEntryDetails } from '../../components/MenuEntryDetails';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useScrollEdges } from '../../hooks/useScrollEdges';
 import { api, ApiError } from '../../lib/api';
 import { formatDatePtBr, formatWeekdayLong, toISO, todayISO, weekRange } from '../../lib/dates';
@@ -94,6 +95,10 @@ export function CardapioPage() {
   // itens fixos, nutricionista e aviso (GET /menu/settings); null = sem info
   const [settings, setSettings] = useState<MenuSettings | null>(null);
 
+  // no celular a semana é uma lista de dias (WeekList); o quadro em tabela
+  // (WeekBoard) fica para telas largas — mesmo corte da navegação (720px)
+  const isNarrow = useMediaQuery('(max-width: 719px)');
+
   const { from, to, days } = weekRange(selectedDate);
 
   useEffect(() => {
@@ -159,6 +164,31 @@ export function CardapioPage() {
   function entryFor(date: string, meal: Meal) {
     return entries.find((e) => e.date === date && e.meal === meal);
   }
+
+  function openDay(date: string) {
+    setSelectedDate(date);
+    setView('dia');
+  }
+
+  const weekMealSwitch = (
+    <div
+      className={isNarrow ? 'segmented' : 'segmented segmented--compact'}
+      role="group"
+      aria-label="Refeição exibida no quadro da semana"
+    >
+      {MEALS.map((meal) => (
+        <button
+          key={meal}
+          type="button"
+          aria-pressed={weekMeal === meal}
+          onClick={() => setWeekMeal(meal)}
+        >
+          <MealIcon meal={meal} size={14} />
+          {MEAL_SHORT_LABELS[meal]}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <div className="page page--wide page--menu">
@@ -330,38 +360,35 @@ export function CardapioPage() {
           <div className="day-head">
             <h2>
               Semana inteira{' '}
-              <span className="muted">· toque num dia para ver o quadro completo</span>
+              <span className="muted">
+                · toque num dia para ver {isNarrow ? 'todas as refeições' : 'o quadro completo'}
+              </span>
             </h2>
-            <div
-              className="segmented segmented--compact"
-              role="group"
-              aria-label="Refeição exibida no quadro da semana"
-            >
-              {MEALS.map((meal) => (
-                <button
-                  key={meal}
-                  type="button"
-                  aria-pressed={weekMeal === meal}
-                  onClick={() => setWeekMeal(meal)}
-                >
-                  <MealIcon meal={meal} size={14} />
-                  {MEAL_SHORT_LABELS[meal]}
-                </button>
-              ))}
-            </div>
+            {!isNarrow && weekMealSwitch}
           </div>
 
-          <WeekBoard
-            meal={weekMeal}
-            days={days}
-            today={today}
-            entryFor={entryFor}
-            fixedItems={settings?.fixedItems}
-            onOpenDay={(date) => {
-              setSelectedDate(date);
-              setView('dia');
-            }}
-          />
+          {/* no celular o seletor de refeição acompanha a rolagem da lista */}
+          {isNarrow && <div className="week-list__switch">{weekMealSwitch}</div>}
+
+          {isNarrow ? (
+            <WeekList
+              meal={weekMeal}
+              days={days}
+              today={today}
+              entryFor={entryFor}
+              fixedItems={settings?.fixedItems}
+              onOpenDay={openDay}
+            />
+          ) : (
+            <WeekBoard
+              meal={weekMeal}
+              days={days}
+              today={today}
+              entryFor={entryFor}
+              fixedItems={settings?.fixedItems}
+              onOpenDay={openDay}
+            />
+          )}
         </section>
       )}
     </div>
@@ -397,22 +424,9 @@ interface BoardRow {
 // os dias nas colunas (segunda a domingo) e as seções do quadro nas linhas
 // (Fixo, Carne, Guarnição, Saladas, Sobremesa), uma refeição por vez.
 // Linha sem nada a semana toda (ex.: acompanhamentos) não aparece. No
-// celular a tabela rola para o lado com a coluna das seções fixa.
-function WeekBoard({
-  meal,
-  days,
-  today,
-  entryFor,
-  fixedItems,
-  onOpenDay,
-}: {
-  meal: Meal;
-  days: string[];
-  today: string;
-  entryFor: (date: string, meal: Meal) => MenuEntry | undefined;
-  fixedItems?: string[];
-  onOpenDay: (date: string) => void;
-}) {
+// celular quem aparece é o WeekList (abaixo); em tela larga mas estreita para
+// os sete dias, a tabela rola para o lado com a coluna das seções fixa.
+function WeekBoard({ meal, days, today, entryFor, fixedItems, onOpenDay }: WeekViewProps) {
   const entries = days.map((date) => entryFor(date, meal));
 
   const rows: BoardRow[] = [
@@ -540,6 +554,136 @@ function WeekBoard({
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+interface WeekViewProps {
+  meal: Meal;
+  days: string[];
+  today: string;
+  entryFor: (date: string, meal: Meal) => MenuEntry | undefined;
+  fixedItems?: string[];
+  onOpenDay: (date: string) => void;
+}
+
+// "Lácteos: sim · Glúten: não" numa linha só, com o "sim" em destaque
+function FlagInline({ chips }: { chips: FlagChip[] }) {
+  if (chips.length === 0) return null;
+  return (
+    <ul className="week-list__flags" aria-label="Declaração de lácteos, glúten e origem animal">
+      {chips.map((c) => (
+        <li key={c.key} className={c.contains ? 'is-contains' : undefined}>
+          {c.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// RF03/RF04, RNF Usabilidade — a semana no celular: um cartão por dia, um
+// abaixo do outro, com a refeição escolhida inteira (prato, guarnição,
+// saladas, sobremesa e as declarações de lácteos/glúten). A tabela do
+// WeekBoard mostrava dois dias por vez e pedia rolar para o lado e para
+// baixo ao mesmo tempo. Os itens fixos, iguais a semana toda, aparecem uma
+// vez no topo; só entram no cartão do dia que tiver uma lista diferente.
+function WeekList({ meal, days, today, entryFor, fixedItems, onOpenDay }: WeekViewProps) {
+  const entries = days.map((date) => entryFor(date, meal));
+  const fixedOf = (e: MenuEntry) => (e.fixed_items ?? fixedItems ?? []).join(' · ');
+  const published = entries.filter((e): e is MenuEntry => e !== undefined);
+  const fixedLists = new Set(published.map(fixedOf));
+  // uma lista só na semana: vai para o topo; listas diferentes: em cada dia
+  const commonFixed = fixedLists.size === 1 ? [...fixedLists][0] : null;
+
+  return (
+    <div className={`week-list meal-tone-scope--${meal}`}>
+      {commonFixed && (
+        <p className="week-list__fixed">
+          <span className="menu-block__label">Fixo · todos os dias</span>
+          {commonFixed}
+        </p>
+      )}
+
+      <ol className="week-list__days">
+        {days.map((date, i) => {
+          const e = entries[i];
+          const isToday = date === today;
+          const dayFixed = e && commonFixed === null ? fixedOf(e) : '';
+          return (
+            <li
+              key={date}
+              className={`week-list__day${isToday ? ' is-today' : ''}`}
+              aria-current={isToday ? 'date' : undefined}
+            >
+              <div className="week-list__date" aria-hidden="true">
+                <span>{weekdayShort(date)}</span>
+                <strong>{dayNumber(date)}</strong>
+                {isToday && <span className="week-board__today">Hoje</span>}
+              </div>
+
+              <div className="week-list__body">
+                {/* o botão cobre o cartão inteiro (::after): tocar em
+                    qualquer ponto abre o dia */}
+                <button type="button" className="week-list__open" onClick={() => onOpenDay(date)}>
+                  <span className="visually-hidden">
+                    {formatWeekdayLong(date)}, {dayMonth(date)}
+                    {isToday ? ' (hoje)' : ''}:{' '}
+                  </span>
+                  {e ? (
+                    <span className="week-list__dish">{e.main_dish}</span>
+                  ) : (
+                    <span className="week-list__empty">Não divulgado</span>
+                  )}
+                  <span className="visually-hidden"> — ver todas as refeições do dia</span>
+                </button>
+
+                {e && (
+                  <>
+                    <FlagInline chips={dishFlagChips(e.item_flags?.main_dish)} />
+                    <dl className="week-list__rest">
+                      {e.garnish && (
+                        <div>
+                          <dt>Guarnição</dt>
+                          <dd>
+                            {e.garnish}
+                            <FlagInline chips={garnishFlagChips(e.item_flags?.garnish)} />
+                          </dd>
+                        </div>
+                      )}
+                      {e.salads && (
+                        <div>
+                          <dt>Saladas</dt>
+                          <dd>{e.salads}</dd>
+                        </div>
+                      )}
+                      {e.sides && (
+                        <div>
+                          <dt>Acompanhamentos</dt>
+                          <dd>{e.sides}</dd>
+                        </div>
+                      )}
+                      {e.dessert && (
+                        <div>
+                          <dt>Sobremesa</dt>
+                          <dd>{e.dessert}</dd>
+                        </div>
+                      )}
+                      {dayFixed && (
+                        <div>
+                          <dt>Fixo</dt>
+                          <dd>{dayFixed}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  </>
+                )}
+              </div>
+
+              <ChevronRight className="week-list__chevron" size={18} aria-hidden="true" />
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

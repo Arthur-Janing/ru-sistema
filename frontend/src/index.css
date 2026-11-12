@@ -5765,25 +5765,14 @@ html {
     padding-left: 0.55rem;
     padding-right: 0.45rem;
   }
+}
 
-  /* quadro da semana: a coluna das seções cede espaço aos dias, e as colunas
-     estreitam para o 3º dia aparecer cortado — com a borda direita
-     esmaecida enquanto houver dias para o lado (data-more-end) */
-  .week-board {
-    min-width: 50rem;
-  }
-
-  .week-board-wrap[data-more-end] {
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
-  }
-
-  .week-board tbody th,
-  .week-board__corner {
-    width: 5.9rem;
-    hyphens: auto;
-    overflow-wrap: anywhere;
-  }
+/* quadro da semana (tabela, telas de 720px ou mais): a borda direita esmaece
+   enquanto houver dias para o lado (data-more-end, do useScrollEdges). No
+   celular a semana é a lista .week-list, no fim do arquivo. */
+.week-board-wrap[data-more-end] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
 }
 
 @media (max-width: 400px) {
@@ -5875,4 +5864,216 @@ html {
   .choice input:active + span {
     background-color: var(--color-paper-strong);
   }
+}
+
+/* ==========================================================================
+   Semana do cardápio no celular (WeekList — RF03/RF04, RNF Usabilidade)
+   Um cartão por dia, na vertical: data à esquerda, a refeição inteira à
+   direita. O cartão todo abre o dia (o ::after do botão cobre o cartão).
+   ========================================================================== */
+
+.week-list {
+  --meal-color: var(--color-mustard-ink);
+  --meal-soft: var(--color-mustard-soft);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.week-list__fixed {
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--meal-color);
+  background: var(--color-panel);
+  font-size: var(--text-md);
+  line-height: 1.4;
+  color: var(--color-ink-soft);
+}
+
+.week-list__days {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* seletor Café/Almoço/Jantar preso abaixo do cabeçalho enquanto a lista rola */
+.week-list__switch {
+  position: sticky;
+  top: var(--header-size);
+  z-index: 5;
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-paper);
+  border-bottom: 1px solid var(--color-steel);
+}
+
+/* data ao lado do prato (duas primeiras linhas); guarnição, saladas e
+   sobremesa usam a largura toda do cartão, logo abaixo */
+.week-list__day {
+  position: relative;
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  gap: 0.25rem var(--space-3);
+  align-items: start;
+  padding: var(--space-3);
+  border: 1px solid var(--color-steel-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.week-list__day.is-today {
+  border-color: var(--color-ufsc-blue);
+  box-shadow: inset 3px 0 0 var(--color-ufsc-blue);
+}
+
+.week-list__day:active {
+  background: var(--color-panel);
+}
+
+.week-list__date {
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.35rem 0;
+  border-radius: var(--radius-sm);
+  background: var(--meal-soft);
+  color: var(--meal-color);
+  font-family: var(--font-display);
+  line-height: 1;
+}
+
+.week-list__date > span:first-child {
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.week-list__date strong {
+  font-size: 1.5rem;
+  font-weight: 500;
+  color: var(--color-charcoal);
+}
+
+/* os filhos entram direto na grade do cartão */
+.week-list__body {
+  display: contents;
+}
+
+.week-list__body > .week-list__flags {
+  grid-column: 2;
+}
+
+.week-list__open {
+  display: block;
+  width: 100%;
+  border: none;
+  background: none;
+  /* à direita, o espaço da seta no canto do cartão */
+  padding: 0 1.5rem 0 0;
+  align-self: end;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.week-list__open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.week-list__open:focus-visible {
+  outline: none;
+}
+
+.week-list__open:focus-visible::after {
+  outline: 2px solid var(--color-ufsc-blue);
+  outline-offset: 2px;
+  border-radius: var(--radius-md);
+}
+
+.week-list__dish {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--color-charcoal);
+  text-wrap: balance;
+}
+
+.week-list__empty {
+  display: block;
+  padding: 0.6rem 0;
+  color: var(--color-ink-faint);
+}
+
+.week-list__flags {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--color-ink-soft);
+}
+
+.week-list__flags li:not(:last-child)::after {
+  content: '·';
+  margin: 0 0.3rem;
+  font-weight: 400;
+  color: var(--color-ink-faint);
+}
+
+.week-list__flags .is-contains {
+  color: var(--color-mustard-ink);
+  font-weight: 600;
+}
+
+/* rótulo e conteúdo na mesma linha: a semana inteira cabe em poucas telas */
+.week-list__rest {
+  grid-column: 1 / -1;
+  margin: 0.35rem 0 0;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--color-steel);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: var(--text-md);
+  line-height: 1.35;
+  color: var(--color-ink-soft);
+}
+
+.week-list__rest:empty {
+  display: none;
+}
+
+.week-list__rest dt {
+  display: inline;
+  margin-right: 0.4rem;
+  font-family: var(--font-display);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-ink-soft);
+}
+
+.week-list__rest dd {
+  display: inline;
+  margin: 0;
+  color: var(--color-ink);
+}
+
+.week-list__chevron {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-2);
+  color: var(--color-ink-faint);
 }
