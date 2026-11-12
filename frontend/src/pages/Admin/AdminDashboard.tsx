@@ -237,6 +237,7 @@ export function AdminDashboard({
         onChange={onFiltersChange}
         questions={questions}
         showReason={false}
+        showPresets
       />
 
       {error && (

@@ -75,6 +75,21 @@ export function parseNutritionForm(fields: NutritionFormFields): {
   return Object.keys(info).length > 0 ? { info } : {};
 }
 
+// Caminho de volta: o que está gravado vira os campos do formulário (o painel
+// abre uma refeição já cadastrada para editar). Ponto como separador decimal —
+// é o que o <input type="number"> aceita.
+export function nutritionFormFields(info: NutritionInfo | null | undefined): NutritionFormFields {
+  if (!info) return { ...emptyNutritionFields };
+  const amount = (value: number | undefined) => (value == null ? '' : String(value));
+  return {
+    calorias: amount(info.calorias),
+    proteinas: amount(info.proteinas),
+    carboidratos: amount(info.carboidratos),
+    gorduras: amount(info.gorduras),
+    alergenos: (info.alergenos ?? []).join(', '),
+  };
+}
+
 function formatAmount(value: number): string {
   return String(value).replace('.', ',');
 }

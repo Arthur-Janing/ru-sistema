@@ -763,20 +763,41 @@ do RU) com `meal_date`. Serve para a CIAE calibrar a janela retroativa
 (`janela_retroativa_dias`): se quase ninguém usa a janela, ela pode ser
 menor; se muita gente avalia no dia seguinte, não pode.
 
-## Cadastro da semana inteira (`POST /menu/bulk`)
+## Cardápio numa tela só: planejador semanal (`POST /menu/bulk`)
 
-A aba Cardápio tem dois modos: "Uma refeição" (formulário original, com
-informação nutricional) e "Semana inteira" (`AdminMenuWeek.tsx`): 7 dias ×
-3 refeições com prato, acompanhamentos e sobremesa, navegação por semana e
-"Copiar semana anterior" (preenche só as refeições vazias — o cardápio do
-RU se repete muito). Só o que mudou vai para `POST /menu/bulk`, um upsert
-único por (data, refeição): ou grava tudo ou nada. Cada item passa pela
-mesma validação de `POST /menu` (`parseMenuEntry`), com o índice do item
-inválido na mensagem; refeição repetida no lote é 400 (o Postgres recusaria
-o upsert com "cannot affect row a second time"). A informação nutricional
-já cadastrada de uma refeição é preservada quando ela é editada pela
-semana (o painel reenvia o `nutrition_info` que leu), porque o upsert
-sobrescreve a linha inteira.
+A aba Cardápio tinha dois modos de cadastro — "Uma refeição" (formulário
+com todos os campos, mais a lista "Próximos dias") e "Semana inteira" (grade
+de 7 dias, sem acompanhamentos, nutrição nem remoção). Quem preenchia
+precisava escolher o modo antes de saber qual servia, e para acertar a
+nutrição de uma refeição da grade tinha de trocar de tela. Viraram uma só,
+`AdminMenuPlanner.tsx` ("Cardápio da semana"):
+
+- **A semana é a unidade, o dia é o que se edita.** Um navegador de dias
+  mostra o que já está no ar em cada um (lista com o prato de cada refeição
+  no desktop; pílulas com um ponto por refeição no celular) e o dia escolhido
+  abre com café, almoço e jantar e todos os campos: prato, guarnição,
+  saladas, sobremesa, marcações, itens fixos, acompanhamentos e informação
+  nutricional. Acertar uma refeição e montar a semana são o mesmo gesto.
+- **Rascunho da semana, salvo em lote.** O que é digitado em qualquer dia
+  fica num rascunho; só o que mudou vai para `POST /menu/bulk`, um upsert
+  único por (data, refeição): ou grava tudo ou nada. Cada item passa pela
+  mesma validação de `POST /menu` (`parseMenuEntry`), com o índice do item
+  inválido na mensagem; refeição repetida no lote é 400 (o Postgres
+  recusaria o upsert com "cannot affect row a second time"). A barra de
+  salvar gruda no pé da tela enquanto há alteração pendente; trocar de
+  semana ou fechar a aba com alteração pendente pede confirmação, e visitar
+  "Pratos"/"Configurações" não perde o rascunho (o planejador fica montado).
+- **A tela abre igual ao que está no ar.** "Jantar igual ao almoço" começa
+  ligado só no dia em que isso é verdade no banco (os dois vazios, ou jantar
+  idêntico ao almoço). Antes, um almoço sem jantar já abria como "1 refeição
+  alterada" sem ninguém ter mexido.
+- **Remover é ação explícita** (`DELETE /menu/:id`, com confirmação, no
+  cabeçalho da refeição). Apagar o prato principal não remove nem grava: a
+  tela avisa e aponta o botão.
+- "Copiar semana anterior" preenche só as refeições vazias (o cardápio do RU
+  se repete muito) e deixa tudo como rascunho para revisar.
+
+`POST /menu` (uma refeição) continua na API, mas o painel não usa mais.
 
 ## Cardápio consultável sem rede (cache da última semana)
 
@@ -962,8 +983,8 @@ feijão. Em vez de obrigar o admin a mexer na configuração global (e lembrar
 de voltar), `menu_entries.fixed_items` (jsonb, lista de textos) guarda a lista
 só daquela refeição: `null` = usa o padrão; lista (mesmo vazia) = substitui o
 padrão nessa refeição. O Cardápio público resolve
-`entry.fixed_items ?? settings.fixedItems`, e o painel ("Uma refeição" e
-"Semana inteira") tem um botão "Ajustar itens fixos" que abre o campo já
+`entry.fixed_items ?? settings.fixedItems`, e o painel ("Cardápio da
+semana") tem um botão "Ajustar itens fixos" que abre o campo já
 preenchido com a lista padrão, com "Voltar ao padrão" para gravar `null` de
 novo. Mesmos limites da lista padrão (20 itens de até 60 caracteres),
 validados em `normalizeFixedItems`. Alternativa descartada: uma lista padrão
