@@ -128,7 +128,8 @@ export function EvaluationFiltersBar({
           ))}
         </select>
       </div>
-      <div className="field">
+      {/* field--wide: linha inteira no celular (o texto da opção não cabe em meia) */}
+      <div className="field field--wide">
         <label htmlFor="filtro-tipo">Comentário / denúncia</label>
         <select
           id="filtro-tipo"
@@ -149,7 +150,7 @@ export function EvaluationFiltersBar({
         </select>
       </div>
       {filters.commentKind === 'denuncia' && (
-        <div className="field">
+        <div className="field field--wide">
           <label htmlFor="filtro-situacao">Situação da denúncia</label>
           <select
             id="filtro-situacao"
@@ -172,7 +173,7 @@ export function EvaluationFiltersBar({
         </div>
       )}
       {showReason && (
-        <div className="field">
+        <div className="field field--wide">
           <label htmlFor="filtro-motivo">Motivo</label>
           <select
             id="filtro-motivo"

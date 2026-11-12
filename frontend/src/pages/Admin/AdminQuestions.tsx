@@ -350,6 +350,7 @@ function SettingsPanel() {
         <input
           id="janela-retroativa"
           type="number"
+          inputMode="numeric"
           className="input"
           min={0}
           max={30}

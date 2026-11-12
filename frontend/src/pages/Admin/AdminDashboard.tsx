@@ -540,6 +540,7 @@ function TargetEditor({ target, onSaved }: { target: number; onSaved: (t: number
         id="meta-indice"
         className="input input--sm"
         type="number"
+        inputMode="numeric"
         min={0}
         max={100}
         value={draft}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   FileText,
@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import { useScrollEdges } from '../../hooks/useScrollEdges';
 import { api, ApiError } from '../../lib/api';
 import { initials } from '../../lib/text';
 import type { AdminPermission, AnswerType, EvaluationFilters, Question } from '../../types';
@@ -123,6 +124,20 @@ export function AdminPage() {
   const activeTab = tab === 'relatorio' ? 'dashboard' : tab;
   const needsQuestions = hasPanelAccess && QUESTION_TABS.some((p) => permissions.includes(p));
 
+  // RNF Usabilidade — no celular a faixa de abas rola na horizontal: a borda
+  // esmaece do lado em que ainda há abas e a aba ativa fica sempre à vista
+  // (ex.: ao chegar em Denúncias pelo atalho do Dashboard)
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const tabsEdges = useScrollEdges(tabsRef, `${visibleTabs.length}:${loading}`);
+  useEffect(() => {
+    const strip = tabsRef.current;
+    const current = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!strip || !current) return;
+    // só a faixa rola (scrollIntoView também rolaria a página)
+    const target = current.offsetLeft - (strip.clientWidth - current.offsetWidth) / 2;
+    strip.scrollTo?.({ left: Math.max(0, target), behavior: 'smooth' });
+  }, [activeTab]);
+
   useEffect(() => {
     if (!needsQuestions) return;
     Promise.all([api.get<Question[]>('/questions'), api.get<AnswerType[]>('/answer-types')])
@@ -219,7 +234,10 @@ export function AdminPage() {
       {/* .admin-tabs rola na horizontal no celular (todas as abas alcançáveis
           com um deslize, ícone sobre o rótulo) e vira linha de abas no desktop */}
       <div
+        ref={tabsRef}
         className="admin-tabs"
+        data-more-start={tabsEdges.start || undefined}
+        data-more-end={tabsEdges.end || undefined}
         role="group"
         aria-label="Seções do painel"
         hidden={visibleTabs.length === 0}

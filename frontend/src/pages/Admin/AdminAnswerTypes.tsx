@@ -458,6 +458,7 @@ function OptionEditor({
               id={`${idPrefix}-score-${d.key}`}
               className="input"
               type="number"
+              inputMode="decimal"
               step="0.5"
               placeholder="Pontos"
               value={d.score}

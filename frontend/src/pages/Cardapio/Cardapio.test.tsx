@@ -277,4 +277,82 @@ describe('CardapioPage', () => {
       expect(screen.getByRole('heading', { level: 2 }).textContent).toMatch(/^Segunda/);
     });
   });
+
+  // RNF Usabilidade — no celular a semana é uma lista de dias (um cartão por
+  // dia, na vertical) em vez da tabela que rolava para o lado
+  describe('semana no celular', () => {
+    beforeEach(() => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(max-width: 719px)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    async function openWeek() {
+      render(<CardapioPage />);
+      await screen.findAllByText(/Cardápio não divulgado|Frango assado/);
+      fireEvent.click(screen.getByRole('button', { name: /^Semana$/ }));
+      return screen
+        .getAllByRole('listitem')
+        .filter((li) => li.className.includes('week-list__day'));
+    }
+
+    it('lista os 7 dias com a refeição inteira e os itens fixos uma vez só', async () => {
+      mockMenu([
+        entry({
+          main_dish: 'Frango assado c/ ervas',
+          garnish: 'Macarrão ao pesto',
+          salads: '2 opções',
+          dessert: '1 opção',
+          item_flags: {
+            main_dish: { lactose: false, gluten: false },
+            garnish: { lactose: false, gluten: true, animal_origin: true },
+          },
+        }),
+      ]);
+      const days = await openWeek();
+
+      expect(screen.queryByRole('table')).toBeNull();
+      expect(days).toHaveLength(7);
+
+      const today = days.find((li) => li.getAttribute('aria-current') === 'date')!;
+      expect(within(today).getByText('Frango assado c/ ervas')).toBeTruthy();
+      expect(within(today).getByText('Macarrão ao pesto')).toBeTruthy();
+      expect(within(today).getByText('2 opções')).toBeTruthy();
+      expect(within(today).getByText('1 opção')).toBeTruthy();
+      expect(within(today).getByText('Glúten: sim').className).toBe('is-contains');
+      // os outros dias da semana não têm almoço divulgado
+      expect(screen.getAllByText('Não divulgado')).toHaveLength(6);
+      // itens fixos no topo, não repetidos em cada cartão
+      expect(screen.getAllByText(/Arroz branco · Feijão/)).toHaveLength(1);
+    });
+
+    it('tocar num dia abre o cardápio completo daquele dia', async () => {
+      mockMenu([entry({ main_dish: 'Frango assado c/ ervas' })]);
+      const days = await openWeek();
+
+      fireEvent.click(within(days[0]).getByRole('button'));
+
+      expect(screen.queryByText('Não divulgado')).toBeNull();
+      expect(screen.getByRole('heading', { level: 2 }).textContent).toMatch(/^Segunda/);
+    });
+
+    it('trocar a refeição mostra o prato daquela refeição', async () => {
+      mockMenu([
+        entry({ main_dish: 'Frango assado c/ ervas' }),
+        entry({ id: 'e2', meal: 'jantar', main_dish: 'Sopa de legumes' }),
+      ]);
+      await openWeek();
+      expect(screen.queryByText('Sopa de legumes')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: /Jantar/ }));
+
+      expect(screen.getByText('Sopa de legumes')).toBeTruthy();
+      expect(screen.queryByText('Frango assado c/ ervas')).toBeNull();
+    });
+  });
 });

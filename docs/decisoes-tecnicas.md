@@ -1516,3 +1516,73 @@ editar algo depois), aí vale um job que grave um snapshot.
 
 E-mail ficou de fora por decisão do projeto: depende de um serviço de
 envio (SMTP ou Resend) que ainda não existe.
+
+## Revisão de usabilidade no celular (11/2026 — RNF Usabilidade, Responsividade)
+
+Todas as telas (públicas e do painel) foram abertas em Chrome headless com
+viewport de celular (320, 360, 390 e 412 px, toque ligado) contra uma API
+falsa com textos compridos, medindo quatro coisas por tela: estouro
+horizontal, alvo de toque menor que 44 px, campo com fonte menor que 16 px e
+texto menor que 12 px. Nenhuma tela estourava na horizontal; o que mudou:
+
+- **Zoom do iOS ao focar um campo.** O Safari amplia a página quando o campo
+  tem fonte menor que 16 px e não volta sozinho. Os campos compactos (filtros
+  do painel, data do cardápio, grade da semana) usavam 13–15 px; em
+  `@media (pointer: coarse)` todos passam a `1rem`. No desktop continuam
+  compactos.
+- **Alvos de toque.** O bloco `pointer: coarse` que já existia ganhou os
+  controles que faltavam: marca do cabeçalho, caixas de seleção, interruptor,
+  chips de itens fixos e campos da grade (>= 44 px). Links-botão no meio do
+  texto ("alterar meta", protocolo do cartão da denúncia) crescem com
+  `padding` + `margin` negativa: a área de toque aumenta sem empurrar o
+  layout.
+- **Abas do painel escondidas.** Em 360 px cabiam exatamente quatro abas
+  cheias, sem nenhuma pista de que havia outras quatro para o lado. As abas
+  ficaram mais estreitas (a próxima aparece cortada), a borda do lado em que
+  ainda há abas esmaece (`data-more-start`/`data-more-end`, postos pelo hook
+  `useScrollEdges` e usados numa `mask-image`) e a aba ativa rola para o
+  centro da faixa. Mantivemos a faixa rolável em vez de uma grade 4×2: ela
+  custa metade da altura em toda tela do painel.
+- **Semana do cardápio como lista, não tabela.** O quadro da semana (dias nas
+  colunas, como o PDF do RU) mostrava dois dias por vez em 360 px e pedia
+  rolar para o lado e para baixo ao mesmo tempo. Abaixo de 720 px a visão
+  "Semana" passa a ser o `WeekList`: um cartão por dia, na vertical, com a
+  refeição escolhida inteira (prato, guarnição, saladas, acompanhamentos,
+  sobremesa e as declarações de lácteos/glúten), rótulo e conteúdo na mesma
+  linha para a semana caber em poucas telas. Os itens fixos, iguais a semana
+  toda, aparecem uma vez no topo (só entram no cartão quando algum dia tem
+  lista diferente); o seletor Café/Almoço/Jantar fica preso abaixo do
+  cabeçalho enquanto a lista rola; e o cartão inteiro abre o dia. É outra
+  marcação, não só outro CSS, então a escolha é feita em JS
+  (`useMediaQuery`) — renderizar as duas e esconder uma duplicaria o
+  conteúdo para leitor de tela. A tabela continua no desktop, com a borda
+  esmaecida quando os sete dias não cabem.
+- **Menos rolagem até o conteúdo.** Os filtros do Dashboard/Histórico/Logs
+  empilhavam um campo por linha (uma tela inteira antes do primeiro número);
+  até 560 px viram duas colunas (De | Até, Refeição | Indicador), com os
+  seletores de texto longo na linha toda (`field--wide`). Em 320 px as datas
+  voltam a ocupar a linha inteira — `dd/mm/aaaa` a 16 px não cabe em meia.
+  O título "Painel administrativo" cabe numa linha, e as respostas de cada
+  avaliação no Histórico ficam em duas colunas (a grade pedia 296 px e o
+  cartão tem 294 em 360 px, então caía para uma).
+- **Escala de 5 opções.** "Péssimo" em negrito saía do botão em 360 px e, em
+  320 px, a quinta opção caía sozinha na segunda linha. Até 400 px os botões
+  perdem o respiro lateral; até 350 px a grade aceita colunas menores.
+- **Trocar de tela começa do topo.** O app troca de aba sem recarregar, então
+  a rolagem ficava onde estava: quem lia o cardápio até o fim e tocava em
+  "Avaliar" caía no meio do formulário. `App.tsx` chama `window.scrollTo(0, 0)`
+  quando a aba muda (não na abertura, para não brigar com a restauração do
+  navegador num refresh).
+- **Texto mínimo de 12 px.** `--text-xs` foi de 0,72 para 0,75 rem, e os
+  selos menores que isso (lácteos/glúten, "hoje", badges) subiram junto.
+- **Detalhes.** E-mail comprido quebra dentro do cartão em Usuários;
+  diálogos usam `100dvh` (a barra do navegador que some e aparece não corta
+  o rodapé); a gaveta da denúncia respeita a área segura; `scroll-padding`
+  evita foco e âncoras atrás do cabeçalho fixo e da barra inferior; teclado
+  numérico (`inputMode`) nos campos de número; realce de toque na cor
+  institucional.
+
+O que ficou como está, de propósito: as pílulas dos dias no cardápio têm
+38–43 px de largura em telas de até 360 px (sete numa linha, 69 px de
+altura) — dividir a semana em duas linhas custaria mais do que os poucos
+pixels que faltam.
